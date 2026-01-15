@@ -9,9 +9,9 @@ interface UpdateProfileData {
     last_name?: string;
     email?: string;
     level?: number;
-    strong_hand?: 'LEFT' | 'RIGHT';
-    preferred_court_side?: 'LEFT' | 'RIGHT';
-    preferred_time_of_day?: 'MORNING' | 'AFTERNOON' | 'EVENING';
+    strong_hand?: 'LEFT' | 'RIGHT' | null;
+    preferred_court_side?: 'LEFT' | 'RIGHT' | null;
+    preferred_time_of_day?: 'MORNING' | 'AFTERNOON' | 'EVENING' | null;
 }
 
 interface UserStats {
@@ -78,7 +78,7 @@ export async function updateProfile(
         }
     }
 
-    // Build update object (only include defined fields)
+    // Build update object (only include defined fields, including null to clear)
     const updateData: Partial<User> = {};
     if (data.first_name !== undefined) updateData.first_name = data.first_name;
     if (data.last_name !== undefined) updateData.last_name = data.last_name;

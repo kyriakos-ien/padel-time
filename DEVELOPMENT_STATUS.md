@@ -1,6 +1,6 @@
 # PadelTime Development Status
 
-**Last Updated:** 2026-01-15
+**Last Updated:** 2026-01-16
 
 ## Overview
 PadelTime is a React Native mobile app for padel sports. Players can find matches, book courts, and track rankings. Court owners can manage their venues and bookings.
@@ -61,7 +61,7 @@ PadelTime is a React Native mobile app for padel sports. Players can find matche
 | Public Games (Events) | Working | HomeScreen shows open events from API |
 | Match Results | In Progress | Submit/confirm flow |
 | Leaderboard | UI Ready | - |
-| User Profile | UI Ready | - |
+| User Profile | Working | Full backend integration with preferences |
 
 ### Backend Services
 
@@ -161,6 +161,127 @@ npx expo start
 ---
 
 ## Changelog
+
+### 2026-01-16 (Session 7)
+**HomeScreen Open Matches & Event Viewing Fixes**
+
+Backend changes:
+- **Updated `getAvailableEvents()` in `events.service.ts`**:
+  - Removed skill level filtering - now returns ALL open events
+  - Previously only showed events matching user's exact skill level
+  - Now shows all open games so users can see all available matches
+  - Added `slot` data (start_at, end_at, price) to response
+  - Added `creator` info (id, first_name, last_name) to response
+  - Added `participants` list with user details
+
+- **Added `getEventById()` function in `events.service.ts`**:
+  - New function to fetch any event by ID
+  - Returns event with slot, creator, participants, club, and court data
+  - Used for viewing open events user hasn't joined yet
+
+- **Updated `GET /events/:id` endpoint in `events.controller.ts`**:
+  - Now uses `getEventById()` instead of `getMyEvents()`
+  - Previously returned 404 for events user wasn't part of
+  - Now allows viewing any event (open events are public)
+  - Fixes "Event not found or you do not have access" error
+
+Frontend changes:
+- **Updated `HomeScreen.tsx` Open Matches section**:
+  - Fixed creator identification logic:
+    - Checks both `creator_user_id` and `creator.id` (Supabase relation aliasing)
+    - Only marks as creator if both user ID and creator ID exist and match
+  - Fixed club name display:
+    - Handles both `club` and `clubs` from backend response
+  - Shows "You're hosting" with Host badge for user's own events
+  - Shows creator name with Join button for other users' events
+  - Redesigned card layout matching FindPlayersScreen style
+
+Bug fixes:
+- Fixed all open matches showing as "You're hosting" (creator ID comparison issue)
+- Fixed "Event not found" error when clicking on other users' matches
+- Fixed club name not displaying (backend returns `clubs` not `club`)
+- Fixed "TBD" time display (backend now returns slot data)
+
+### 2026-01-15 (Session 6)
+**ProfileScreen Backend Integration, HomeScreen & MatchDetailScreen Fixes**
+
+Frontend changes:
+- **Fully connected `MatchDetailScreen.tsx` to backend**:
+  - Fetches event details via `eventsApi.getEvent(matchId)` for public games
+  - Fetches booking details via `bookingsApi.getBooking(bookingId)` for private bookings
+  - Added loading state with spinner
+  - Added error state with retry button
+  - Added pull-to-refresh
+  - **Join Match functionality**:
+    - Shows "Join Match" button for open events where user is not a participant
+    - Team selection modal lets user choose Team 1 or Team 2
+    - Integrates with `eventsApi.joinEvent()` and PaymentCheckout
+    - Shows "You're in this match" indicator when already joined
+  - **Cancel/Leave functionality**:
+    - Participants can leave match via `eventsApi.cancelParticipation()`
+    - Creators can cancel match via `eventsApi.creatorCancel()`
+    - Shows refund information when cancelling
+  - **Players display by team**:
+    - Shows Team 1 vs Team 2 layout with player avatars
+    - Empty spots shown with dashed avatar placeholder
+    - "Host" badge on match creator
+    - "You" displayed for current user
+  - **Match info card** shows:
+    - Club name as title, court name as subtitle
+    - Date/time in blue box
+    - Duration calculated from start/end times
+    - Skill level badge, match type (Competitive/Friendly), gender rule tags
+    - Private bookings show "Private Booking" tag
+
+- Updated `HomeScreen.tsx` "My Upcoming Matches" section:
+  - Now shows only confirmed upcoming matches:
+    - **Private bookings** (confirmed, future)
+    - **Full events** (4 players confirmed, future)
+  - Fetches both `bookingsApi.getUpcomingBookings()` and `eventsApi.getMyEvents()`
+  - Results sorted by start time
+  - **Card layout updated**:
+    - Club name displayed as title
+    - Court name displayed as subtitle
+    - "You" shown first in player names list, followed by other players
+  - Private bookings show "Private" tag with "You" as player
+  - Full events show "Confirmed" tag with sorted participant list
+
+- Updated `HomeScreen.tsx` "Open Matches" section:
+  - Now shows all open matches from any user (not just current user's events)
+  - Fetches open matches via `eventsApi.getOpenEvents()` with location params
+  - **Redesigned card layout** (matching FindPlayersScreen style):
+    - Header: Club name + date/time + skill level badge
+    - Middle: Spots left indicator + price per player
+    - Footer: Organizer avatar + name + Join/Host indicator
+  - **Creator vs other user distinction**:
+    - If current user is the creator: shows "You're hosting" with "Host" badge (no Join button)
+    - If other user is the creator: shows creator name + "Join" button
+  - Join button navigates to MatchDetailScreen for team selection and payment
+
+- Updated `backend/src/events/events.service.ts` - `getAvailableEvents()`:
+  - Now returns `slot` data (start_at, end_at, price) for each event
+  - Now returns `creator` info (first_name, last_name) for display
+  - Now returns `participants` list with user details
+  - Fixes "TBD" time display issue on HomeScreen
+
+- Updated `ProfileScreen.tsx` with full backend integration:
+  - Fetches user profile from `userApi.getProfile()`
+  - Fetches user stats (matches played, win rate, points) from `userApi.getMyStats()`
+  - Fetches match history from `eventsApi.getMyEvents()`
+  - **Player preferences** (hand, court side, time) sync with backend via `updateProfile()`
+  - **Debounced preference updates** - batches multiple changes into single API call (1 second delay)
+  - Preference mapping functions convert between frontend/backend formats (e.g., 'left' ↔ 'LEFT')
+  - Added `useFocusEffect` to refresh profile when returning from Settings screen
+  - Added profile loading indicator during initial fetch
+  - **Fixed logout** - now properly calls `logout()` from AuthContext to clear token and user state
+  - Uses `navigation.reset()` to clear navigation stack on logout
+  - All fetch functions wrapped in `useCallback` for consistency
+  - Displays "Member since" date from user's `created_at` field
+  - Recent matches section shows ended events with win/loss status and scores
+
+Bug fixes:
+- Logout now clears auth state (previously just navigated without clearing token)
+- Profile data refreshes when navigating back from other screens
 
 ### 2026-01-15 (Session 5)
 **Payment Flow Complete with Payment Method Selection**

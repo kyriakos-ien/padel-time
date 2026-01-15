@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   Alert,
   ActivityIndicator,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -19,9 +20,11 @@ import Animated, {
 import { Ionicons } from '@expo/vector-icons';
 import { Card, Avatar, SkillBadge, Section, Button } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
-import { eventsApi, getErrorMessage } from '../../services/api';
+import { eventsApi, userApi } from '../../services/api';
 import { GameEvent } from '../../services/api/types';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLocation } from '../../contexts/LocationContext';
+import { SkillLevel } from '../../types';
 
 interface ProfileScreenProps {
   navigation: any;
@@ -31,86 +34,118 @@ type SidePreference = 'left' | 'right' | 'both';
 type TimePreference = 'morning' | 'afternoon' | 'evening';
 type HandPreference = 'left' | 'right';
 
-// Mock user data
-const userData = {
-  name: 'John Doe',
-  email: 'john.doe@email.com',
-  location: 'Barcelona, Spain',
-  memberSince: 'January 2024',
-  skillLevel: 'intermediate' as const,
-  stats: {
-    matchesPlayed: 45,
-    matchesWon: 28,
-    winRate: 62,
-    ranking: 42,
-    points: 1580,
-  },
+// Helper function to map numeric level (1-10) to SkillLevel
+const mapNumericLevelToSkillLevel = (level: number): SkillLevel => {
+  if (level <= 2) return 'beginner';
+  if (level <= 5) return 'intermediate';
+  if (level <= 8) return 'advanced';
+  return 'professional';
 };
 
-const achievements = [
-  {
-    id: '1',
-    icon: 'trophy',
-    title: 'First Victory',
-    description: 'Win your first match',
-    unlocked: true,
-    unlockedDate: 'Jan 15, 2024',
-    color: '#FBBF24',
-  },
-  {
-    id: '2',
-    icon: 'flame',
-    title: 'On Fire',
-    description: 'Win 5 matches in a row',
-    unlocked: true,
-    unlockedDate: 'Feb 20, 2024',
-    color: '#EF4444',
-  },
-  {
-    id: '3',
-    icon: 'people',
-    title: 'Team Player',
-    description: 'Play with 10 different partners',
-    unlocked: true,
-    unlockedDate: 'Mar 5, 2024',
-    color: '#3B82F6',
-  },
-  {
-    id: '4',
-    icon: 'star',
-    title: 'Rising Star',
-    description: 'Reach top 50 ranking',
-    unlocked: true,
-    unlockedDate: 'Apr 10, 2024',
-    color: '#8B5CF6',
-  },
-  {
-    id: '5',
-    icon: 'medal',
-    title: 'Century',
-    description: 'Play 100 matches',
-    unlocked: false,
-    progress: 45,
-    total: 100,
-    color: '#10B981',
-  },
-  {
-    id: '6',
-    icon: 'ribbon',
-    title: 'Champion',
-    description: 'Win a tournament',
-    unlocked: false,
-    color: '#F59E0B',
-  },
-];
+// Helper function to map backend preference values to frontend
+const mapBackendHandToFrontend = (hand: string | null): HandPreference | null => {
+  if (hand === 'LEFT') return 'left';
+  if (hand === 'RIGHT') return 'right';
+  return null; // No preference set
+};
 
-const friends = [
-  { id: '1', name: 'Carlos M.', skillLevel: 'intermediate' as const, online: true },
-  { id: '2', name: 'Maria L.', skillLevel: 'advanced' as const, online: true },
-  { id: '3', name: 'David G.', skillLevel: 'beginner' as const, online: false },
-  { id: '4', name: 'Elena R.', skillLevel: 'intermediate' as const, online: false },
-  { id: '5', name: 'Miguel S.', skillLevel: 'professional' as const, online: true },
-];
+const mapBackendSideToFrontend = (side: string | null): SidePreference | null => {
+  if (side === 'LEFT') return 'left';
+  if (side === 'RIGHT') return 'right';
+  return null; // No preference set (treat as 'both' in UI but null in state)
+};
+
+const mapBackendTimeToFrontend = (time: string | null): TimePreference | null => {
+  if (!time) return null; // No preference set
+  if (time === 'MORNING') return 'morning';
+  if (time === 'AFTERNOON') return 'afternoon';
+  if (time === 'EVENING') return 'evening';
+  return null; // No preference
+};
+
+// Helper function to map frontend preferences to backend
+const mapFrontendHandToBackend = (hand: HandPreference | null): 'LEFT' | 'RIGHT' | null => {
+  if (hand === null) return null;
+  return hand === 'left' ? 'LEFT' : 'RIGHT';
+};
+
+const mapFrontendSideToBackend = (side: SidePreference | null): 'LEFT' | 'RIGHT' | null => {
+  if (side === null) return null;
+  if (side === 'both') return null; // 'both' means no preference, save as null
+  return side === 'left' ? 'LEFT' : 'RIGHT';
+};
+
+const mapFrontendTimeToBackend = (time: TimePreference | null): 'MORNING' | 'AFTERNOON' | 'EVENING' | null => {
+  if (time === null) return null;
+  if (time === 'morning') return 'MORNING';
+  if (time === 'afternoon') return 'AFTERNOON';
+  if (time === 'evening') return 'EVENING';
+  return null;
+};
+
+// Format date for "Member since"
+const formatMemberSince = (createdAt: string): string => {
+  const date = new Date(createdAt);
+  return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+};
+
+// Achievements section commented out for MVP
+// const achievements = [
+//   {
+//     id: '1',
+//     icon: 'trophy',
+//     title: 'First Victory',
+//     description: 'Win your first match',
+//     unlocked: true,
+//     unlockedDate: 'Jan 15, 2024',
+//     color: '#FBBF24',
+//   },
+//   {
+//     id: '2',
+//     icon: 'flame',
+//     title: 'On Fire',
+//     description: 'Win 5 matches in a row',
+//     unlocked: true,
+//     unlockedDate: 'Feb 20, 2024',
+//     color: '#EF4444',
+//   },
+//   {
+//     id: '3',
+//     icon: 'people',
+//     title: 'Team Player',
+//     description: 'Play with 10 different partners',
+//     unlocked: true,
+//     unlockedDate: 'Mar 5, 2024',
+//     color: '#3B82F6',
+//   },
+//   {
+//     id: '4',
+//     icon: 'star',
+//     title: 'Rising Star',
+//     description: 'Reach top 50 ranking',
+//     unlocked: true,
+//     unlockedDate: 'Apr 10, 2024',
+//     color: '#8B5CF6',
+//   },
+//   {
+//     id: '5',
+//     icon: 'medal',
+//     title: 'Century',
+//     description: 'Play 100 matches',
+//     unlocked: false,
+//     progress: 45,
+//     total: 100,
+//     color: '#10B981',
+//   },
+//   {
+//     id: '6',
+//     icon: 'ribbon',
+//     title: 'Champion',
+//     description: 'Win a tournament',
+//     unlocked: false,
+//     color: '#F59E0B',
+//   },
+// ];
 
 // Match data type for display
 interface MatchDisplayData {
@@ -188,109 +223,109 @@ const PreferenceButton: React.FC<PreferenceButtonProps> = ({
   );
 };
 
-// Achievement Card Component
-interface AchievementCardProps {
-  achievement: typeof achievements[0];
-}
+// Achievement Card Component - Commented out for MVP
+// interface AchievementCardProps {
+//   achievement: typeof achievements[0];
+// }
 
-const AchievementCard: React.FC<AchievementCardProps> = ({ achievement }) => {
-  const scale = useSharedValue(1);
+// const AchievementCard: React.FC<AchievementCardProps> = ({ achievement }) => {
+//   const scale = useSharedValue(1);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
+//   const animatedStyle = useAnimatedStyle(() => ({
+//     transform: [{ scale: scale.value }],
+//   }));
 
-  const handlePress = () => {
-    if (achievement.unlocked) {
-      scale.value = withSequence(
-        withSpring(1.05),
-        withSpring(1)
-      );
-      Alert.alert(
-        achievement.title,
-        `${achievement.description}\n\nUnlocked: ${achievement.unlockedDate}`
-      );
-    } else if (achievement.progress) {
-      Alert.alert(
-        achievement.title,
-        `${achievement.description}\n\nProgress: ${achievement.progress}/${achievement.total}`
-      );
-    }
-  };
+//   const handlePress = () => {
+//     if (achievement.unlocked) {
+//       scale.value = withSequence(
+//         withSpring(1.05),
+//         withSpring(1)
+//       );
+//       Alert.alert(
+//         achievement.title,
+//         `${achievement.description}\n\nUnlocked: ${achievement.unlockedDate}`
+//       );
+//     } else if (achievement.progress) {
+//       Alert.alert(
+//         achievement.title,
+//         `${achievement.description}\n\nProgress: ${achievement.progress}/${achievement.total}`
+//       );
+//     }
+//   };
 
-  return (
-    <TouchableOpacity onPress={handlePress} activeOpacity={0.8}>
-      <Animated.View
-        style={[
-          styles.achievementCard,
-          !achievement.unlocked && styles.achievementLocked,
-          animatedStyle,
-        ]}
-      >
-        <View
-          style={[
-            styles.achievementIcon,
-            { backgroundColor: achievement.unlocked ? achievement.color + '20' : colors.backgroundTertiary },
-          ]}
-        >
-          <Ionicons
-            name={achievement.icon as any}
-            size={24}
-            color={achievement.unlocked ? achievement.color : colors.textTertiary}
-          />
-        </View>
-        <Text
-          style={[
-            styles.achievementTitle,
-            !achievement.unlocked && styles.achievementTitleLocked,
-          ]}
-          numberOfLines={1}
-        >
-          {achievement.title}
-        </Text>
-        {achievement.unlocked ? (
-          <Ionicons name="checkmark-circle" size={16} color={colors.secondary} />
-        ) : achievement.progress ? (
-          <View style={styles.progressContainer}>
-            <View style={styles.progressBar}>
-              <View
-                style={[
-                  styles.progressFill,
-                  { width: `${(achievement.progress / achievement.total!) * 100}%` },
-                ]}
-              />
-            </View>
-            <Text style={styles.progressText}>
-              {achievement.progress}/{achievement.total}
-            </Text>
-          </View>
-        ) : (
-          <Ionicons name="lock-closed" size={14} color={colors.textTertiary} />
-        )}
-      </Animated.View>
-    </TouchableOpacity>
-  );
-};
+//   return (
+//     <TouchableOpacity onPress={handlePress} activeOpacity={0.8}>
+//       <Animated.View
+//         style={[
+//           styles.achievementCard,
+//           !achievement.unlocked && styles.achievementLocked,
+//           animatedStyle,
+//         ]}
+//       >
+//         <View
+//           style={[
+//             styles.achievementIcon,
+//             { backgroundColor: achievement.unlocked ? achievement.color + '20' : colors.backgroundTertiary },
+//           ]}
+//         >
+//           <Ionicons
+//             name={achievement.icon as any}
+//             size={24}
+//             color={achievement.unlocked ? achievement.color : colors.textTertiary}
+//           />
+//         </View>
+//         <Text
+//           style={[
+//             styles.achievementTitle,
+//             !achievement.unlocked && styles.achievementTitleLocked,
+//           ]}
+//           numberOfLines={1}
+//         >
+//           {achievement.title}
+//         </Text>
+//         {achievement.unlocked ? (
+//           <Ionicons name="checkmark-circle" size={16} color={colors.secondary} />
+//         ) : achievement.progress ? (
+//           <View style={styles.progressContainer}>
+//             <View style={styles.progressBar}>
+//               <View
+//                 style={[
+//                   styles.progressFill,
+//                   { width: `${(achievement.progress / achievement.total!) * 100}%` },
+//                 ]}
+//               />
+//             </View>
+//             <Text style={styles.progressText}>
+//               {achievement.progress}/{achievement.total}
+//             </Text>
+//           </View>
+//         ) : (
+//           <Ionicons name="lock-closed" size={14} color={colors.textTertiary} />
+//         )}
+//       </Animated.View>
+//     </TouchableOpacity>
+//   );
+// };
 
-// Friend Card Component
-interface FriendCardProps {
-  friend: typeof friends[0];
-}
+// Friend Card Component - Commented out for MVP (friends section removed)
+// interface FriendCardProps {
+//   friend: typeof friends[0];
+// }
 
-const FriendCard: React.FC<FriendCardProps> = ({ friend }) => {
-  return (
-    <View style={styles.friendCard}>
-      <View style={styles.friendAvatarContainer}>
-        <Avatar name={friend.name} size="medium" />
-        {friend.online && <View style={styles.onlineIndicator} />}
-      </View>
-      <View style={styles.friendInfo}>
-        <Text style={styles.friendName}>{friend.name}</Text>
-        <SkillBadge level={friend.skillLevel} />
-      </View>
-    </View>
-  );
-};
+// const FriendCard: React.FC<FriendCardProps> = ({ friend }) => {
+//   return (
+//     <View style={styles.friendCard}>
+//       <View style={styles.friendAvatarContainer}>
+//         <Avatar name={friend.name} size="medium" />
+//         {friend.online && <View style={styles.onlineIndicator} />}
+//       </View>
+//       <View style={styles.friendInfo}>
+//         <Text style={styles.friendName}>{friend.name}</Text>
+//         <SkillBadge level={friend.skillLevel} />
+//       </View>
+//     </View>
+//   );
+// };
 
 // Match Card Component
 interface MatchCardProps {
@@ -365,19 +400,81 @@ const MatchCard: React.FC<MatchCardProps> = ({ match, onPress, onSubmitScore }) 
 };
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
-  const { user } = useAuth();
-  const [handPreference, setHandPreference] = useState<HandPreference>('right');
-  const [sidePreference, setSidePreference] = useState<SidePreference>('right');
-  const [timePreferences, setTimePreferences] = useState<TimePreference[]>(['afternoon', 'evening']);
+  const { user, updateProfile, logout } = useAuth();
+  const { city, address } = useLocation();
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [userProfile, setUserProfile] = useState<any>(null);
+  const [userStats, setUserStats] = useState<any>(null);
+  const [handPreference, setHandPreference] = useState<HandPreference | null>(null);
+  const [sidePreference, setSidePreference] = useState<SidePreference | null>(null);
+  const [timePreference, setTimePreference] = useState<TimePreference | null>(null);
   const [myEvents, setMyEvents] = useState<GameEvent[]>([]);
   const [matchesLoading, setMatchesLoading] = useState(false);
   const [recentMatches, setRecentMatches] = useState<MatchDisplayData[]>([]);
+  const [updatingPreferences, setUpdatingPreferences] = useState(false);
 
+  // Debounce timer for batching preference updates
+  const preferenceUpdateTimerRef = React.useRef<NodeJS.Timeout | null>(null);
+  const pendingPreferencesRef = React.useRef<{
+    strong_hand?: 'LEFT' | 'RIGHT' | null;
+    preferred_court_side?: 'LEFT' | 'RIGHT' | null;
+    preferred_time_of_day?: 'MORNING' | 'AFTERNOON' | 'EVENING' | null;
+  }>({});
+
+  // Fetch data on initial mount
   useEffect(() => {
+    fetchUserProfile();
+    fetchUserStats();
     fetchMyMatches();
   }, []);
 
-  const fetchMyMatches = async () => {
+  // Refresh profile when screen comes into focus (e.g., returning from Settings)
+  useFocusEffect(
+    useCallback(() => {
+      // Only refresh if we already have a profile (not initial load)
+      if (userProfile) {
+        fetchUserProfile();
+      }
+    }, [userProfile?.id])
+  );
+
+  // Update preferences when profile loads initially
+  useEffect(() => {
+    if (userProfile) {
+      setHandPreference(mapBackendHandToFrontend(userProfile.strong_hand));
+      setSidePreference(mapBackendSideToFrontend(userProfile.preferred_court_side));
+      setTimePreference(mapBackendTimeToFrontend(userProfile.preferred_time_of_day));
+    }
+  }, [userProfile?.id]); // Only on initial load or when user changes
+
+  const fetchUserProfile = React.useCallback(async () => {
+    try {
+      setProfileLoading(true);
+      const profile = await userApi.getProfile();
+      setUserProfile(profile);
+    } catch (error) {
+      console.error('Error fetching user profile:', error);
+      Alert.alert('Error', 'Failed to load profile. Please try again.');
+    } finally {
+      setProfileLoading(false);
+    }
+  }, []);
+
+  const fetchUserStats = useCallback(async () => {
+    try {
+      setStatsLoading(true);
+      const stats = await userApi.getMyStats();
+      setUserStats(stats);
+    } catch (error) {
+      console.error('Error fetching user stats:', error);
+      // Don't show alert for stats, just log error
+    } finally {
+      setStatsLoading(false);
+    }
+  }, []);
+
+  const fetchMyMatches = useCallback(async () => {
     try {
       setMatchesLoading(true);
       const events = await eventsApi.getMyEvents();
@@ -396,13 +493,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
         const club = event.club || (event as any).clubs;
         const court = event.court || (event as any).courts;
         const participants = event.participants || [];
-        
+
         // Format date
         const matchDate = slot?.end_at ? new Date(slot.end_at) : new Date();
         const today = new Date();
         const yesterday = new Date(today);
         yesterday.setDate(yesterday.getDate() - 1);
-        
+
         let dateStr = '';
         if (matchDate.toDateString() === today.toDateString()) {
           dateStr = 'Today';
@@ -420,19 +517,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
         const matchResult = (event as any).match_result;
         let result: 'won' | 'lost' | undefined;
         let score: string | undefined;
-        
+
         if (matchResult && matchResult.score) {
-          const scoreData = typeof matchResult.score === 'string' 
-            ? JSON.parse(matchResult.score) 
+          const scoreData = typeof matchResult.score === 'string'
+            ? JSON.parse(matchResult.score)
             : matchResult.score;
-          
+
           const sets = scoreData.sets || [];
           score = sets.map((s: any) => `${s.team1_score}-${s.team2_score}`).join(', ');
-          
+
           // Determine if user won (simplified - check if user is in winning team)
-          const userTeam = scoreData.team1?.includes(user?.id) ? 'team1' : 
+          const userTeam = scoreData.team1?.includes(user?.id) ? 'team1' :
                           scoreData.team2?.includes(user?.id) ? 'team2' : null;
-          
+
           if (userTeam) {
             let team1Wins = 0;
             let team2Wins = 0;
@@ -440,7 +537,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
               if (set.team1_score > set.team2_score) team1Wins++;
               else if (set.team2_score > set.team1_score) team2Wins++;
             }
-            
+
             const winner = team1Wins === 2 ? 'team1' : 'team2';
             result = userTeam === winner ? 'won' : 'lost';
           }
@@ -448,7 +545,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
 
         // Get partner name (first other participant)
         const otherParticipants = participants.filter(p => p.user_id !== user?.id);
-        const partner = otherParticipants[0]?.user 
+        const partner = otherParticipants[0]?.user
           ? `${otherParticipants[0].user.first_name} ${otherParticipants[0].user.last_name}`
           : undefined;
 
@@ -479,16 +576,110 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
     } finally {
       setMatchesLoading(false);
     }
+  }, [user?.id]);
+
+  // Debounced batch save function for preferences
+  const batchSavePreferences = React.useCallback(async () => {
+    // Clear any existing timer
+    if (preferenceUpdateTimerRef.current) {
+      clearTimeout(preferenceUpdateTimerRef.current);
+      preferenceUpdateTimerRef.current = null;
+    }
+
+    // Set a new timer to batch the updates (1 second delay)
+    preferenceUpdateTimerRef.current = setTimeout(async () => {
+      const pending = { ...pendingPreferencesRef.current };
+      
+      // Only save if there are pending changes
+      if (Object.keys(pending).length === 0) {
+        return;
+      }
+
+      // Clear pending immediately to prevent duplicate saves
+      pendingPreferencesRef.current = {};
+
+      try {
+        setUpdatingPreferences(true);
+        // Build update object, including null values to clear preferences
+        const updateData: any = {};
+        if ('strong_hand' in pending) {
+          updateData.strong_hand = pending.strong_hand;
+        }
+        if ('preferred_court_side' in pending) {
+          updateData.preferred_court_side = pending.preferred_court_side;
+        }
+        if ('preferred_time_of_day' in pending) {
+          updateData.preferred_time_of_day = pending.preferred_time_of_day;
+        }
+        
+        // Only send update if there are values to update
+        if (Object.keys(updateData).length === 0) {
+          setUpdatingPreferences(false);
+          return;
+        }
+        
+        const result = await updateProfile(updateData);
+        
+        if (!result.success) {
+          Alert.alert('Error', result.error || 'Failed to update preferences. Please try again.');
+          // Revert changes on error
+          if (userProfile) {
+            setHandPreference(mapBackendHandToFrontend(userProfile.strong_hand));
+            setSidePreference(mapBackendSideToFrontend(userProfile.preferred_court_side));
+            setTimePreference(mapBackendTimeToFrontend(userProfile.preferred_time_of_day));
+          }
+        } else {
+          // Refresh profile to get updated data and sync UI
+          const refreshedProfile = await userApi.getProfile();
+          setUserProfile(refreshedProfile);
+          // Immediately update preferences from the refreshed profile to sync UI with backend
+          setHandPreference(mapBackendHandToFrontend(refreshedProfile.strong_hand));
+          setSidePreference(mapBackendSideToFrontend(refreshedProfile.preferred_court_side));
+          setTimePreference(mapBackendTimeToFrontend(refreshedProfile.preferred_time_of_day));
+        }
+      } catch (error) {
+        console.error('Error updating preferences:', error);
+        Alert.alert('Error', 'Failed to update preferences. Please try again.');
+        // Revert changes on error
+        if (userProfile) {
+          setHandPreference(mapBackendHandToFrontend(userProfile.strong_hand));
+          setSidePreference(mapBackendSideToFrontend(userProfile.preferred_court_side));
+          setTimePreference(mapBackendTimeToFrontend(userProfile.preferred_time_of_day));
+        }
+      } finally {
+        setUpdatingPreferences(false);
+      }
+    }, 1000); // 1 second delay before saving
+  }, [updateProfile, userProfile, fetchUserProfile]);
+
+  // Cleanup timer on unmount
+  useEffect(() => {
+    return () => {
+      if (preferenceUpdateTimerRef.current) {
+        clearTimeout(preferenceUpdateTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleTimePreferenceChange = (time: TimePreference | null) => {
+    setTimePreference(time);
+    // Add to pending updates (include null to clear preference)
+    pendingPreferencesRef.current.preferred_time_of_day = mapFrontendTimeToBackend(time);
+    batchSavePreferences();
   };
 
-  const toggleTimePreference = (time: TimePreference) => {
-    setTimePreferences((prev) => {
-      if (prev.includes(time)) {
-        if (prev.length === 1) return prev; // Keep at least one selected
-        return prev.filter((t) => t !== time);
-      }
-      return [...prev, time];
-    });
+  const handleHandPreferenceChange = (hand: HandPreference | null) => {
+    setHandPreference(hand);
+    // Add to pending updates (include null to clear preference)
+    pendingPreferencesRef.current.strong_hand = mapFrontendHandToBackend(hand);
+    batchSavePreferences();
+  };
+
+  const handleSidePreferenceChange = (side: SidePreference | null) => {
+    setSidePreference(side);
+    // Add to pending updates (include null to clear preference)
+    pendingPreferencesRef.current.preferred_court_side = mapFrontendSideToBackend(side);
+    batchSavePreferences();
   };
 
   const handleSubmitScore = (eventId: string) => {
@@ -509,7 +700,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
       'Are you sure you want to log out?',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Log Out', style: 'destructive', onPress: () => navigation.navigate('Welcome') },
+        {
+          text: 'Log Out',
+          style: 'destructive',
+          onPress: async () => {
+            await logout();
+            navigation.reset({
+              index: 0,
+              routes: [{ name: 'Welcome' }],
+            });
+          },
+        },
       ]
     );
   };
@@ -527,40 +728,67 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
 
         {/* Profile Card */}
         <View style={styles.profileSection}>
-          <TouchableOpacity style={styles.avatarContainer}>
-            <Avatar name={userData.name} size="xlarge" />
-            <View style={styles.editAvatarBadge}>
-              <Ionicons name="camera" size={14} color={colors.textInverse} />
+          {profileLoading && !userProfile ? (
+            <View style={styles.profileLoadingContainer}>
+              <ActivityIndicator size="large" color={colors.primary} />
             </View>
-          </TouchableOpacity>
-          <Text style={styles.userName}>{userData.name}</Text>
-          <View style={styles.locationRow}>
-            <Ionicons name="location-outline" size={16} color={colors.textSecondary} />
-            <Text style={styles.location}>{userData.location}</Text>
-          </View>
-          <View style={styles.skillBadgeContainer}>
-          <SkillBadge level={userData.skillLevel} />
-        </View>
+          ) : (
+            <>
+              <TouchableOpacity style={styles.avatarContainer}>
+                <Avatar
+                  name={userProfile ? `${userProfile.first_name} ${userProfile.last_name}` : user?.first_name ? `${user.first_name} ${user.last_name}` : 'User'}
+                  size="xlarge"
+                />
+                <View style={styles.editAvatarBadge}>
+                  <Ionicons name="camera" size={14} color={colors.textInverse} />
+                </View>
+              </TouchableOpacity>
+              <Text style={styles.userName}>
+                {userProfile ? `${userProfile.first_name} ${userProfile.last_name}` : user?.first_name ? `${user.first_name} ${user.last_name}` : 'User'}
+              </Text>
+              {(city || address) && (
+                <View style={styles.locationRow}>
+                  <Ionicons name="location-outline" size={16} color={colors.textSecondary} />
+                  <Text style={styles.location}>
+                    {city ? (address ? `${city}, ${address.split(',')[0]}` : city) : address || ''}
+                  </Text>
+                </View>
+              )}
+              <View style={styles.skillBadgeContainer}>
+                <SkillBadge
+                  level={userProfile ? mapNumericLevelToSkillLevel(userProfile.level) : 'beginner'}
+                />
+              </View>
+            </>
+          )}
         </View>
 
         {/* Stats */}
         <Card style={styles.statsCard}>
-          <View style={styles.statsGrid}>
-            <View style={styles.statItem}>
-              <Text style={styles.statValue}>{userData.stats.matchesPlayed}</Text>
-              <Text style={styles.statLabel}>Matches</Text>
+          {statsLoading ? (
+            <View style={styles.statsLoadingContainer}>
+              <ActivityIndicator size="small" color={colors.primary} />
             </View>
-            <View style={styles.statDivider} />
-            <View style={styles.statItem}>
-              <Text style={styles.statValue}>{userData.stats.winRate}%</Text>
-              <Text style={styles.statLabel}>Win Rate</Text>
+          ) : (
+            <View style={styles.statsGrid}>
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>{userStats?.matches_played || 0}</Text>
+                <Text style={styles.statLabel}>Matches</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>
+                  {userStats?.win_rate ? Math.round(userStats.win_rate) : 0}%
+                </Text>
+                <Text style={styles.statLabel}>Win Rate</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>{userStats?.points || userProfile?.points || 0}</Text>
+                <Text style={styles.statLabel}>Points</Text>
+              </View>
             </View>
-            <View style={styles.statDivider} />
-            <View style={styles.statItem}>
-              <Text style={styles.statValue}>{userData.stats.points}</Text>
-              <Text style={styles.statLabel}>Points</Text>
-            </View>
-          </View>
+          )}
         </Card>
 
         {/* Recent Matches */}
@@ -616,13 +844,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
                 label="Left"
                 icon="hand-left"
                 isSelected={handPreference === 'left'}
-                onPress={() => setHandPreference('left')}
+                onPress={() => {
+                  const newValue = handPreference === 'left' ? null : 'left';
+                  handleHandPreferenceChange(newValue);
+                }}
               />
               <PreferenceButton
                 label="Right"
                 icon="hand-right"
                 isSelected={handPreference === 'right'}
-                onPress={() => setHandPreference('right')}
+                onPress={() => {
+                  const newValue = handPreference === 'right' ? null : 'right';
+                  handleHandPreferenceChange(newValue);
+                }}
               />
             </View>
           </View>
@@ -641,19 +875,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
                 label="Left"
                 icon="arrow-back"
                 isSelected={sidePreference === 'left'}
-                onPress={() => setSidePreference('left')}
+                onPress={() => {
+                  const newValue = sidePreference === 'left' ? null : 'left';
+                  handleSidePreferenceChange(newValue);
+                }}
               />
               <PreferenceButton
                 label="Right"
                 icon="arrow-forward"
                 isSelected={sidePreference === 'right'}
-                onPress={() => setSidePreference('right')}
+                onPress={() => {
+                  const newValue = sidePreference === 'right' ? null : 'right';
+                  handleSidePreferenceChange(newValue);
+                }}
               />
               <PreferenceButton
                 label="Both"
                 icon="sync"
-                isSelected={sidePreference === 'both'}
-                onPress={() => setSidePreference('both')}
+                isSelected={sidePreference === null}
+                onPress={() => handleSidePreferenceChange(null)}
               />
             </View>
           </View>
@@ -665,36 +905,45 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
               <Text style={styles.preferenceTitle}>Preferred Time</Text>
             </View>
             <Text style={styles.preferenceDescription}>
-              When do you usually play? (Select all that apply)
+              When do you usually play?
             </Text>
             <View style={styles.preferenceOptions}>
               <PreferenceButton
                 label="Morning"
                 icon="sunny"
-                isSelected={timePreferences.includes('morning')}
-                onPress={() => toggleTimePreference('morning')}
+                isSelected={timePreference === 'morning'}
+                onPress={() => {
+                  const newValue = timePreference === 'morning' ? null : 'morning';
+                  handleTimePreferenceChange(newValue);
+                }}
                 color="#F59E0B"
               />
               <PreferenceButton
                 label="Afternoon"
                 icon="partly-sunny"
-                isSelected={timePreferences.includes('afternoon')}
-                onPress={() => toggleTimePreference('afternoon')}
+                isSelected={timePreference === 'afternoon'}
+                onPress={() => {
+                  const newValue = timePreference === 'afternoon' ? null : 'afternoon';
+                  handleTimePreferenceChange(newValue);
+                }}
                 color="#3B82F6"
               />
               <PreferenceButton
                 label="Evening"
                 icon="moon"
-                isSelected={timePreferences.includes('evening')}
-                onPress={() => toggleTimePreference('evening')}
+                isSelected={timePreference === 'evening'}
+                onPress={() => {
+                  const newValue = timePreference === 'evening' ? null : 'evening';
+                  handleTimePreferenceChange(newValue);
+                }}
                 color="#8B5CF6"
               />
             </View>
           </View>
         </Section>
 
-        {/* Achievements */}
-        <Section
+        {/* Achievements - Commented out for MVP */}
+        {/* <Section
           title="Achievements"
           actionLabel={`${achievements.filter(a => a.unlocked).length}/${achievements.length}`}
           onAction={() => navigation.navigate('Achievements')}
@@ -709,33 +958,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
               <AchievementCard key={achievement.id} achievement={achievement} />
             ))}
           </ScrollView>
-        </Section>
+        </Section> */}
 
-        {/* Friends */}
-        <Section
-          title="Friends"
-          actionLabel={`${friends.length} friends`}
-          onAction={() => {}}
-          style={styles.section}
-        >
-          <Card style={styles.friendsCard}>
-            {friends.slice(0, 4).map((friend, index) => (
-              <View key={friend.id}>
-                <FriendCard friend={friend} />
-                {index < Math.min(friends.length, 4) - 1 && <View style={styles.friendDivider} />}
-              </View>
-            ))}
-            <TouchableOpacity
-              style={styles.viewAllFriends}
-              onPress={() => navigation.navigate('Friends')}
-            >
-              <Text style={styles.viewAllFriendsText}>
-                View all {friends.length} friends
-              </Text>
-              <Ionicons name="chevron-forward" size={16} color={colors.primary} />
-            </TouchableOpacity>
-          </Card>
-        </Section>
+        {/* Friends - Removed for MVP */}
 
         {/* Quick Actions */}
         <View style={styles.quickActions}>
@@ -759,9 +984,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
           <Text style={styles.logoutText}>Log Out</Text>
         </TouchableOpacity>
 
-        <Text style={styles.memberSince}>
-          Member since {userData.memberSince}
-        </Text>
+        {userProfile?.created_at && (
+          <Text style={styles.memberSince}>
+            Member since {formatMemberSince(userProfile.created_at)}
+          </Text>
+        )}
 
         <View style={styles.bottomPadding} />
       </ScrollView>
@@ -797,6 +1024,11 @@ const styles = StyleSheet.create({
   profileSection: {
     alignItems: 'center',
     paddingVertical: spacing.lg,
+  },
+  profileLoadingContainer: {
+    height: 180,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   avatarContainer: {
     position: 'relative',
@@ -1192,5 +1424,10 @@ const styles = StyleSheet.create({
   },
   bottomPadding: {
     height: spacing.xxl,
+  },
+  statsLoadingContainer: {
+    padding: spacing.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

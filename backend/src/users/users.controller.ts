@@ -14,9 +14,9 @@ const updateProfileSchema = z.object({
     last_name: z.string().min(1).max(100).optional(),
     email: z.string().email().optional().nullable(),
     level: z.number().int().min(1).max(10).optional(),
-    strong_hand: z.enum(['LEFT', 'RIGHT']).optional(),
-    preferred_court_side: z.enum(['LEFT', 'RIGHT']).optional(),
-    preferred_time_of_day: z.enum(['MORNING', 'AFTERNOON', 'EVENING']).optional()
+    strong_hand: z.enum(['LEFT', 'RIGHT']).optional().nullable(),
+    preferred_court_side: z.enum(['LEFT', 'RIGHT']).optional().nullable(),
+    preferred_time_of_day: z.enum(['MORNING', 'AFTERNOON', 'EVENING']).optional().nullable()
 });
 
 const leaderboardQuerySchema = z.object({

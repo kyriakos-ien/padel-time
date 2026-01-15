@@ -592,32 +592,121 @@ export async function switchTeam(
 
 /**
  * Get available events for a user
+ * Returns ALL open events with slot, creator, and participant info
+ * No skill level filtering - shows all available open games
  */
-export async function getAvailableEvents(userId: string): Promise<Event[]> {
-    const { data: user } = await supabase
-        .from('users')
-        .select('level, gender')
-        .eq('id', userId)
-        .single();
-
-    if (!user) {
-        throw new NotFoundError('User not found');
-    }
-
+export async function getAvailableEvents(userId: string): Promise<Array<Event & {
+    slot?: any;
+    creator?: any;
+    participants?: EventParticipant[];
+}>> {
+    // Fetch all open events (no skill level filter)
     const { data: events } = await supabase
         .from('events')
         .select(`
-      *,
-      clubs:club_id(*),
-      courts:court_id(*),
-      bookings!inner(*)
-    `)
+            *,
+            clubs:club_id(*),
+            courts:court_id(*),
+            bookings!inner(*),
+            creator:creator_user_id(id, first_name, last_name, level, gender)
+        `)
         .eq('status', 'OPEN')
-        .eq('required_level', user.level)
         .gte('join_deadline_at', new Date().toISOString())
         .order('join_deadline_at', { ascending: true });
 
-    return events || [];
+    if (!events || events.length === 0) {
+        return [];
+    }
+
+    // Get slot data for each event
+    const slotIds = [...new Set(events.map(e => e.slot_id).filter(Boolean))];
+    let slotsMap = new Map();
+
+    if (slotIds.length > 0) {
+        const { data: slots } = await supabase
+            .from('court_slots')
+            .select('*')
+            .in('id', slotIds);
+
+        slotsMap = new Map(slots?.map(s => [s.id, s]) || []);
+    }
+
+    // Get participants for each event
+    const eventIds = events.map(e => e.id);
+    const { data: allParticipants } = await supabase
+        .from('event_participants')
+        .select(`
+            *,
+            user:user_id(id, first_name, last_name, level, gender)
+        `)
+        .in('event_id', eventIds)
+        .eq('status', 'ACTIVE');
+
+    const participantsMap = new Map<string, EventParticipant[]>();
+    for (const p of allParticipants || []) {
+        const list = participantsMap.get(p.event_id) || [];
+        list.push(p);
+        participantsMap.set(p.event_id, list);
+    }
+
+    // Combine events with slot and participant data
+    return events.map(event => ({
+        ...event,
+        slot: slotsMap.get(event.slot_id),
+        participants: participantsMap.get(event.id) || []
+    }));
+}
+
+/**
+ * Get a single event by ID
+ * Used for viewing event details (including open events user hasn't joined yet)
+ * Returns event with slot, creator, participants, club, and court info
+ */
+export async function getEventById(eventId: string): Promise<(Event & {
+    slot?: any;
+    creator?: any;
+    participants?: EventParticipant[];
+    clubs?: any;
+    courts?: any;
+}) | null> {
+    const { data: event } = await supabase
+        .from('events')
+        .select(`
+            *,
+            clubs:club_id(*),
+            courts:court_id(*),
+            bookings!inner(*),
+            creator:creator_user_id(id, first_name, last_name, level, gender)
+        `)
+        .eq('id', eventId)
+        .single();
+
+    if (!event) {
+        return null;
+    }
+
+    // Get slot data
+    const { data: slot } = await supabase
+        .from('court_slots')
+        .select('*')
+        .eq('id', event.slot_id)
+        .single();
+
+    // Get participants with user details
+    const { data: participants } = await supabase
+        .from('event_participants')
+        .select(`
+            *,
+            user:user_id(id, first_name, last_name, level, gender)
+        `)
+        .eq('event_id', eventId)
+        .eq('status', 'ACTIVE');
+
+    return {
+        ...event,
+        slot,
+        participants: participants || []
+    };
 }
 
 /**

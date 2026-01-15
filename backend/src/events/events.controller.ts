@@ -240,21 +240,20 @@ router.get('/:id/match-result', asyncHandler(async (req: AuthRequest, res: Respo
 
 /**
  * GET /events/:id
- * Get a specific event by ID (user must be creator or participant)
+ * Get a specific event by ID
+ * Can view any event (open events are public, user's own events always accessible)
  * MUST be last route with /:id pattern to avoid conflicts
  */
 router.get('/:id', asyncHandler(async (req: AuthRequest, res) => {
     const eventId = req.params.id;
-    const userId = req.userId!;
 
-    // Get user's events and find the one matching eventId
-    const myEvents = await eventService.getMyEvents(userId);
-    const event = myEvents.find(e => e.id === eventId);
+    // Get event by ID (any event can be viewed)
+    const event = await eventService.getEventById(eventId);
 
     if (!event) {
         return res.status(404).json({
             error: {
-                message: 'Event not found or you do not have access',
+                message: 'Event not found',
                 statusCode: 404
             }
         });

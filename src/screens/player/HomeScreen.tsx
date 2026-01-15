@@ -10,12 +10,13 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, Section, Avatar, SkillBadge } from '../../components';
+import { Card, Section, Avatar, SkillBadge, Button } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
 import { useAuth } from '../../contexts/AuthContext';
 import { discoveryApi } from '../../services/api/discovery';
 import { eventsApi } from '../../services/api/events';
-import { Club, GameEvent } from '../../services/api/types';
+import { bookingsApi } from '../../services/api/bookings';
+import { Club, GameEvent, Booking } from '../../services/api/types';
 
 interface HomeScreenProps {
   navigation: any;
@@ -50,11 +51,20 @@ const levelToSkillBadge = (level: number): 'beginner' | 'intermediate' | 'advanc
   return 'professional';
 };
 
+// Union type for upcoming matches (private bookings or full events)
+type UpcomingMatch = {
+  type: 'booking';
+  data: Booking;
+} | {
+  type: 'event';
+  data: GameEvent;
+};
+
 export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
   const { user } = useAuth();
   const [nearbyCourts, setNearbyCourts] = useState<Club[]>([]);
   const [openMatches, setOpenMatches] = useState<GameEvent[]>([]);
-  const [myEvents, setMyEvents] = useState<GameEvent[]>([]);
+  const [upcomingMatches, setUpcomingMatches] = useState<UpcomingMatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -64,15 +74,52 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       const lat = 37.9838;
       const lng = 23.7275;
 
-      const [clubs, events, userEvents] = await Promise.all([
+      const [clubs, events, userEvents, userBookings] = await Promise.all([
         discoveryApi.getNearbyClubs({ lat, lng, radius_km: 20 }),
         eventsApi.getOpenEvents({ lat, lng, radius_km: 20 }),
-        eventsApi.getMyEvents().catch(() => []), // Might fail if not authenticated
+        eventsApi.getMyEvents().catch(() => []),
+        bookingsApi.getUpcomingBookings().catch(() => []),
       ]);
 
-      setNearbyCourts(clubs.slice(0, 5)); // Limit to 5 for home screen
+      setNearbyCourts(clubs.slice(0, 5));
       setOpenMatches(events.slice(0, 5));
-      setMyEvents(userEvents.filter((e: GameEvent) => e.status === 'OPEN' || e.status === 'FULL'));
+
+      // Build upcoming matches list:
+      // 1. Private bookings (future, confirmed)
+      // 2. Events that are FULL (4 players confirmed)
+      const now = new Date();
+      const upcoming: UpcomingMatch[] = [];
+
+      // Add private bookings (already filtered to upcoming by API, but double-check)
+      userBookings
+        .filter((b: Booking) =>
+          b.type === 'PRIVATE' &&
+          b.status === 'CONFIRMED' &&
+          new Date(b.start_at) > now
+        )
+        .forEach((booking: Booking) => {
+          upcoming.push({ type: 'booking', data: booking });
+        });
+
+      // Add full events (4 players confirmed, future)
+      userEvents
+        .filter((e: GameEvent) =>
+          e.status === 'FULL' &&
+          e.slot?.start_at &&
+          new Date(e.slot.start_at) > now
+        )
+        .forEach((event: GameEvent) => {
+          upcoming.push({ type: 'event', data: event });
+        });
+
+      // Sort by start time
+      upcoming.sort((a, b) => {
+        const aTime = a.type === 'booking' ? a.data.start_at : a.data.slot?.start_at || '';
+        const bTime = b.type === 'booking' ? b.data.start_at : b.data.slot?.start_at || '';
+        return new Date(aTime).getTime() - new Date(bTime).getTime();
+      });
+
+      setUpcomingMatches(upcoming.slice(0, 5));
     } catch (error) {
       console.error('Failed to fetch home data:', error);
     } finally {
@@ -142,64 +189,113 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
         </View>
 
         {/* My Upcoming Matches */}
-        {myEvents.length > 0 && (
+        {upcomingMatches.length > 0 && (
           <Section
             title="My Upcoming Matches"
             actionLabel="See all"
             onAction={() => {}}
             style={styles.section}
           >
-            {myEvents.map((event) => {
-              const spotsLeft = event.slots_total - event.slots_filled;
-              const startTime = event.slot?.start_at || '';
-              return (
-                <Card
-                  key={event.id}
-                  style={styles.matchCard}
-                  onPress={() => navigation.navigate('MatchDetail', { matchId: event.id })}
-                >
-                  <View style={styles.matchHeader}>
-                    <View style={styles.matchInfo}>
-                      <Text style={styles.matchCourt}>{event.club?.name || 'Club'}</Text>
-                      <View style={styles.matchTime}>
-                        <Ionicons
-                          name="time-outline"
-                          size={14}
-                          color={colors.textSecondary}
-                        />
-                        <Text style={styles.matchTimeText}>
-                          {startTime ? `${formatEventDate(startTime)} at ${formatEventTime(startTime)}` : 'TBD'}
-                        </Text>
-                      </View>
-                    </View>
-                    {spotsLeft > 0 && (
-                      <View style={styles.playersNeeded}>
-                        <Text style={styles.playersNeededText}>
-                          {spotsLeft} {spotsLeft === 1 ? 'spot' : 'spots'} left
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                  <View style={styles.matchPlayers}>
-                    <View style={styles.playerAvatars}>
-                      {event.participants?.slice(0, 4).map((participant, index) => (
-                        <View
-                          key={participant.id}
-                          style={[styles.playerAvatar, { marginLeft: index > 0 ? -10 : 0 }]}
-                        >
-                          <Avatar
-                            name={participant.user?.first_name || 'Player'}
-                            size="small"
+            {upcomingMatches.map((match) => {
+              if (match.type === 'booking') {
+                // Private booking
+                const booking = match.data;
+                return (
+                  <Card
+                    key={booking.id}
+                    style={styles.matchCard}
+                    onPress={() => navigation.navigate('MatchDetail', { bookingId: booking.id })}
+                  >
+                    <View style={styles.matchHeader}>
+                      <View style={styles.matchInfo}>
+                        <Text style={styles.matchTitle}>{booking.club?.name || 'Club'}</Text>
+                        <Text style={styles.matchSubtitle}>{booking.court?.name || 'Court'}</Text>
+                        <View style={styles.matchTime}>
+                          <Ionicons
+                            name="time-outline"
+                            size={14}
+                            color={colors.textSecondary}
                           />
+                          <Text style={styles.matchTimeText}>
+                            {formatEventDate(booking.start_at)} at {formatEventTime(booking.start_at)}
+                          </Text>
                         </View>
-                      ))}
+                      </View>
+                      <View style={styles.privateTag}>
+                        <Text style={styles.privateTagText}>Private</Text>
+                      </View>
                     </View>
-                    <Text style={styles.playerNames}>
-                      {event.participants?.map(p => p.user?.first_name || 'Player').join(', ') || 'No players yet'}
-                    </Text>
-                  </View>
-                </Card>
-              );
+                    <View style={styles.matchPlayers}>
+                      <View style={styles.playerAvatars}>
+                        <View style={styles.playerAvatar}>
+                          <Avatar name={user?.first_name || 'You'} size="small" />
+                        </View>
+                      </View>
+                      <Text style={styles.playerNames}>You</Text>
+                    </View>
+                  </Card>
+                );
+              } else {
+                // Full event (public game with 4 players)
+                const event = match.data;
+                const startTime = event.slot?.start_at || '';
+
+                // Sort participants to put current user first
+                const sortedParticipants = [...(event.participants || [])].sort((a, b) => {
+                  if (a.user_id === user?.id) return -1;
+                  if (b.user_id === user?.id) return 1;
+                  return 0;
+                });
+
+                // Build player names with "You" for current user
+                const playerNames = sortedParticipants.map(p =>
+                  p.user_id === user?.id ? 'You' : (p.user?.first_name || 'Player')
+                ).join(', ');
+
+                return (
+                  <Card
+                    key={event.id}
+                    style={styles.matchCard}
+                    onPress={() => navigation.navigate('MatchDetail', { matchId: event.id })}
+                  >
+                    <View style={styles.matchHeader}>
+                      <View style={styles.matchInfo}>
+                        <Text style={styles.matchTitle}>{event.club?.name || 'Club'}</Text>
+                        <Text style={styles.matchSubtitle}>{event.court?.name || 'Court'}</Text>
+                        <View style={styles.matchTime}>
+                          <Ionicons
+                            name="time-outline"
+                            size={14}
+                            color={colors.textSecondary}
+                          />
+                          <Text style={styles.matchTimeText}>
+                            {startTime ? `${formatEventDate(startTime)} at ${formatEventTime(startTime)}` : 'TBD'}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.confirmedTag}>
+                        <Text style={styles.confirmedTagText}>Confirmed</Text>
+                      </View>
+                    </View>
+                    <View style={styles.matchPlayers}>
+                      <View style={styles.playerAvatars}>
+                        {sortedParticipants.slice(0, 4).map((participant, index) => (
+                          <View
+                            key={participant.id}
+                            style={[styles.playerAvatar, { marginLeft: index > 0 ? -10 : 0 }]}
+                          >
+                            <Avatar
+                              name={participant.user_id === user?.id ? 'You' : (participant.user?.first_name || 'Player')}
+                              size="small"
+                            />
+                          </View>
+                        ))}
+                      </View>
+                      <Text style={styles.playerNames}>{playerNames || '4 players'}</Text>
+                    </View>
+                  </Card>
+                );
+              }
             })}
           </Section>
         )}
@@ -257,50 +353,81 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
             openMatches.map((event) => {
               const spotsLeft = event.slots_total - event.slots_filled;
               const startTime = event.slot?.start_at || '';
+              const pricePerPlayer = event.slot?.price_total
+                ? Math.ceil(event.slot.price_total / 100 / 4)
+                : 0;
+              // Check both creator_user_id and creator.id (Supabase may replace the field with relation)
+              const creatorId = event.creator_user_id || (event.creator as any)?.id;
+              // Only mark as creator if both IDs exist and match
+              const isCreator = !!(user?.id && creatorId && creatorId === user.id);
+              const creatorName = isCreator
+                ? 'You'
+                : event.creator?.first_name
+                  ? `${event.creator.first_name} ${event.creator.last_name?.charAt(0) || ''}.`
+                  : 'Player';
+              // Backend may return club or clubs depending on endpoint
+              const club = event.club || (event as any).clubs;
+              const clubName = club?.name || 'Club';
+
               return (
                 <Card
                   key={event.id}
                   style={styles.openMatchCard}
                   onPress={() => navigation.navigate('MatchDetail', { matchId: event.id })}
                 >
+                  {/* Header: Club name + Skill badge */}
                   <View style={styles.openMatchHeader}>
                     <View style={styles.openMatchInfo}>
-                      <Text style={styles.openMatchCourt}>{event.club?.name || 'Club'}</Text>
-                      <View style={styles.openMatchTime}>
+                      <Text style={styles.openMatchCourt}>{clubName}</Text>
+                      <View style={styles.openMatchMeta}>
                         <Ionicons
-                          name="time-outline"
+                          name="calendar-outline"
                           size={14}
                           color={colors.textSecondary}
                         />
-                        <Text style={styles.openMatchTimeText}>
-                          {startTime ? `${formatEventDate(startTime)} at ${formatEventTime(startTime)}` : 'TBD'}
+                        <Text style={styles.openMatchMetaText}>
+                          {startTime ? `${formatEventDate(startTime)} at ${formatEventTime(startTime)}` : 'Time not set'}
                         </Text>
                       </View>
                     </View>
                     <SkillBadge level={levelToSkillBadge(event.required_level)} />
                   </View>
-                  <View style={styles.openMatchFooter}>
-                    <View style={styles.openMatchSpots}>
-                      <View style={styles.spotsIndicator}>
-                        {[...Array(event.slots_total)].map((_, i) => (
-                          <View
-                            key={i}
-                            style={[
-                              styles.spotDot,
-                              i < event.slots_filled && styles.spotDotFilled,
-                            ]}
-                          />
-                        ))}
-                      </View>
-                      <Text style={styles.spotsText}>
+
+                  {/* Middle: Spots left + Price */}
+                  <View style={styles.openMatchDetails}>
+                    <View style={styles.openMatchDetail}>
+                      <Ionicons name="people" size={16} color={colors.textSecondary} />
+                      <Text style={styles.openMatchDetailText}>
                         {spotsLeft} {spotsLeft === 1 ? 'spot' : 'spots'} left
                       </Text>
                     </View>
-                    <View style={styles.matchTypeTag}>
-                      <Text style={styles.matchTypeText}>
-                        {event.match_type === 'COMPETITIVE' ? 'Competitive' : 'Friendly'}
+                    <View style={styles.openMatchDetail}>
+                      <Text style={styles.openMatchPrice}>{pricePerPlayer}€</Text>
+                      <Text style={styles.openMatchPriceLabel}>/player</Text>
+                    </View>
+                  </View>
+
+                  {/* Footer: Organizer + Join/Hosting indicator */}
+                  <View style={styles.openMatchFooter}>
+                    <View style={styles.openMatchOrganizer}>
+                      <Avatar name={creatorName} size="small" />
+                      <Text style={styles.openMatchOrganizerText}>
+                        {isCreator ? "You're hosting" : `by ${creatorName}`}
                       </Text>
                     </View>
+                    {isCreator ? (
+                      <View style={styles.hostingBadge}>
+                        <Ionicons name="star" size={14} color={colors.warning} />
+                        <Text style={styles.hostingBadgeText}>Host</Text>
+                      </View>
+                    ) : (
+                      <Button
+                        title="Join"
+                        onPress={() => navigation.navigate('MatchDetail', { matchId: event.id })}
+                        size="small"
+                        variant="primary"
+                      />
+                    )}
                   </View>
                 </Card>
               );
@@ -426,10 +553,14 @@ const styles = StyleSheet.create({
   matchInfo: {
     flex: 1,
   },
-  matchCourt: {
+  matchTitle: {
     ...typography.body,
     fontWeight: '600',
     color: colors.text,
+  },
+  matchSubtitle: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
     marginBottom: spacing.xs,
   },
   matchTime: {
@@ -450,6 +581,28 @@ const styles = StyleSheet.create({
   playersNeededText: {
     ...typography.caption,
     color: '#92400E',
+    fontWeight: '500',
+  },
+  privateTag: {
+    backgroundColor: colors.backgroundSecondary,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: borderRadius.full,
+  },
+  privateTagText: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: '500',
+  },
+  confirmedTag: {
+    backgroundColor: colors.secondary + '20',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: borderRadius.full,
+  },
+  confirmedTagText: {
+    ...typography.caption,
+    color: colors.secondary,
     fontWeight: '500',
   },
   matchPlayers: {
@@ -550,14 +703,61 @@ const styles = StyleSheet.create({
     color: colors.text,
     marginBottom: spacing.xs,
   },
-  openMatchTime: {
+  openMatchMeta: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
   },
-  openMatchTimeText: {
+  openMatchMetaText: {
     ...typography.bodySmall,
     color: colors.textSecondary,
+  },
+  openMatchDetails: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.md,
+  },
+  openMatchDetail: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  openMatchDetailText: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
+  },
+  openMatchPrice: {
+    ...typography.body,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  openMatchPriceLabel: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
+  },
+  openMatchOrganizer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  openMatchOrganizerText: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
+  },
+  hostingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    backgroundColor: colors.warning + '20',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: borderRadius.full,
+  },
+  hostingBadgeText: {
+    ...typography.caption,
+    color: colors.warning,
+    fontWeight: '600',
   },
   openMatchFooter: {
     flexDirection: 'row',
