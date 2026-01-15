@@ -1,20 +1,27 @@
+// Load environment variables FIRST, before any other imports
+// This ensures process.env is populated before db/client.ts checks for variables
+// Note: Run 'npm run dev' from the backend directory so process.cwd() points to backend/
+import dotenv from 'dotenv';
+dotenv.config();
+
+
 import express, { Express, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import dotenv from 'dotenv';
 import { errorHandler } from './utils/errors';
 import { logger } from './utils/logger';
 import { initializeJobs } from './jobs/scheduler';
 
-// Import routes
+// Import routes (these may import services that use db/client, so dotenv must be loaded first)
 import authRoutes from './auth/auth.controller';
 import bookingRoutes from './bookings/bookings.controller';
 import eventRoutes from './events/events.controller';
 import discoveryRoutes from './discovery/discovery.controller';
 import webhookRoutes from './payments/webhooks.controller';
+import matchResultRoutes from './match-results/match-results.controller';
+import userRoutes from './users/users.controller';
+import clubOwnerRoutes from './club-owner/club-owner.controller';
 
-// Load environment variables
-dotenv.config();
 
 const app: Express = express();
 const PORT = process.env.PORT || 3000;
@@ -47,10 +54,13 @@ app.get('/health', (req: Request, res: Response) => {
 
 // API routes
 app.use('/auth', authRoutes);
+app.use('/users', userRoutes);
+app.use('/club-owner', clubOwnerRoutes);
 app.use('/bookings', bookingRoutes);
-app.use('/events', eventRoutes);
+app.use('/events', eventRoutes); // Includes /events/:id/match-results and /events/:id/match-result
 app.use('/discovery', discoveryRoutes);
 app.use('/', discoveryRoutes); // Also mount discovery routes at root for /clubs
+app.use('/match-results', matchResultRoutes); // Mount match-results routes at /match-results/:id
 
 // 404 handler
 app.use((req: Request, res: Response) => {

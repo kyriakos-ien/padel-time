@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
@@ -23,6 +24,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Button } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface PhoneVerificationScreenProps {
   navigation: any;
@@ -33,10 +35,13 @@ type Step = 'phone' | 'otp';
 export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = ({
   navigation,
 }) => {
+  const { sendOtp, linkPhoneNumber, isLoading } = useAuth();
   const [step, setStep] = useState<Step>('phone');
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [countryCode, setCountryCode] = useState('+30');
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [resendTimer, setResendTimer] = useState(0);
+  const [error, setError] = useState<string | null>(null);
   const otpInputRefs = useRef<(TextInput | null)[]>([]);
   const progressWidth = useSharedValue(0);
 
@@ -58,10 +63,23 @@ export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = (
     width: `${progressWidth.value}%`,
   }));
 
-  const handleSendCode = () => {
-    // TODO: Implement Firebase phone auth
-    setStep('otp');
-    setResendTimer(30);
+  const getFullPhoneNumber = () => {
+    return `${countryCode}${phoneNumber}`;
+  };
+
+  const handleSendCode = async () => {
+    setError(null);
+    const fullPhone = getFullPhoneNumber();
+
+    const result = await sendOtp(fullPhone);
+
+    if (result.success) {
+      setStep('otp');
+      setResendTimer(30);
+    } else {
+      setError(result.error || 'Failed to send verification code');
+      Alert.alert('Error', result.error || 'Failed to send verification code');
+    }
   };
 
   const handleOtpChange = (value: string, index: number) => {
@@ -81,15 +99,34 @@ export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = (
     }
   };
 
-  const handleVerify = () => {
-    // TODO: Implement OTP verification
-    navigation.navigate('MainApp');
+  const handleVerify = async () => {
+    setError(null);
+    const fullPhone = getFullPhoneNumber();
+    const otpCode = otp.join('');
+
+    const result = await linkPhoneNumber(fullPhone, otpCode);
+
+    if (result.success) {
+      navigation.navigate('MainApp');
+    } else {
+      setError(result.error || 'Invalid verification code');
+      Alert.alert('Verification Failed', result.error || 'Invalid verification code');
+    }
   };
 
-  const handleResend = () => {
+  const handleResend = async () => {
     if (resendTimer === 0) {
-      // TODO: Resend OTP
-      setResendTimer(30);
+      setError(null);
+      const fullPhone = getFullPhoneNumber();
+
+      const result = await sendOtp(fullPhone);
+
+      if (result.success) {
+        setResendTimer(30);
+        setOtp(['', '', '', '', '', '']);
+      } else {
+        setError(result.error || 'Failed to resend code');
+      }
     }
   };
 
@@ -107,6 +144,8 @@ export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = (
             onPress={() => {
               if (step === 'otp') {
                 setStep('phone');
+                setOtp(['', '', '', '', '', '']);
+                setError(null);
               } else {
                 navigation.goBack();
               }
@@ -143,7 +182,7 @@ export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = (
                 style={styles.phoneInputContainer}
               >
                 <View style={styles.countryCode}>
-                  <Text style={styles.countryCodeText}>+30</Text>
+                  <Text style={styles.countryCodeText}>{countryCode}</Text>
                   <Ionicons name="chevron-down" size={16} color={colors.textSecondary} />
                 </View>
                 <TextInput
@@ -170,7 +209,7 @@ export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = (
                 entering={FadeInDown.delay(200).duration(400).springify()}
                 style={styles.subtitle}
               >
-                We sent a code to +30 {phoneNumber}
+                We sent a code to {countryCode} {phoneNumber}
               </Animated.Text>
 
               <Animated.View
@@ -200,7 +239,7 @@ export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = (
                     Resend code in {resendTimer}s
                   </Text>
                 ) : (
-                  <Pressable onPress={handleResend}>
+                  <Pressable onPress={handleResend} disabled={isLoading}>
                     <Text style={styles.resendLink}>Resend code</Text>
                   </Pressable>
                 )}
@@ -214,11 +253,11 @@ export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = (
           style={styles.footer}
         >
           <Button
-            title={step === 'phone' ? 'Send Code' : 'Verify'}
+            title={isLoading ? (step === 'phone' ? 'Sending...' : 'Verifying...') : (step === 'phone' ? 'Send Code' : 'Verify')}
             onPress={step === 'phone' ? handleSendCode : handleVerify}
             size="large"
             style={styles.button}
-            disabled={step === 'phone' ? !isPhoneValid : !isOtpComplete}
+            disabled={step === 'phone' ? (!isPhoneValid || isLoading) : (!isOtpComplete || isLoading)}
           />
         </Animated.View>
       </KeyboardAvoidingView>

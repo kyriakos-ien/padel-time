@@ -7,8 +7,9 @@ import {
   LocationSetupScreen,
   PhoneVerificationScreen,
   LoginScreen,
+  CreateAccountScreen,
 } from '../screens/onboarding';
-import { CourtDetailScreen, MatchDetailScreen, CreateGameScreen, AchievementsScreen, FriendsScreen, SettingsScreen } from '../screens/player';
+import { CourtDetailScreen, MatchDetailScreen, CreateGameScreen, AchievementsScreen, FriendsScreen, SettingsScreen, SubmitResultScreen, ConfirmResultScreen } from '../screens/player';
 import { PlayerTabNavigator } from './PlayerTabNavigator';
 import { CourtOwnerTabNavigator } from './CourtOwnerTabNavigator';
 
@@ -97,6 +98,14 @@ export const AppNavigator = () => {
           animation: 'slide_from_bottom',
         }}
       />
+      <Stack.Screen
+        name="CreateAccount"
+        component={CreateAccountScreen}
+        options={{
+          ...onboardingScreenOptions,
+          animation: 'slide_from_bottom',
+        }}
+      />
 
       {/* Main App - Player */}
       <Stack.Screen
@@ -164,6 +173,25 @@ export const AppNavigator = () => {
       <Stack.Screen
         name="Settings"
         component={SettingsScreen}
+        options={{
+          animation: 'slide_from_right',
+          animationDuration: 300,
+          gestureEnabled: true,
+        }}
+      />
+      <Stack.Screen
+        name="SubmitResult"
+        component={SubmitResultScreen}
+        options={{
+          animation: 'slide_from_bottom',
+          animationDuration: 300,
+          gestureEnabled: false, // Blocking screen - prevent swipe to dismiss
+          presentation: 'modal',
+        }}
+      />
+      <Stack.Screen
+        name="ConfirmResult"
+        component={ConfirmResultScreen}
         options={{
           animation: 'slide_from_right',
           animationDuration: 300,

@@ -6,26 +6,38 @@ import {
   SafeAreaView,
   TouchableOpacity,
   ScrollView,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Button, Input } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface LoginScreenProps {
   navigation: any;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
+  const { loginWithEmail, isLoading } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  const handleLogin = () => {
-    // In a real app, this would authenticate the user
-    navigation.reset({
-      index: 0,
-      routes: [{ name: 'MainApp' }],
+  const handleLogin = async () => {
+    const result = await loginWithEmail({
+      email: email.trim(),
+      password,
     });
+
+    if (result.success) {
+      // Navigate to main app
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'MainApp' }],
+      });
+    } else {
+      Alert.alert('Login Failed', result.error || 'Invalid email or password');
+    }
   };
 
   const isValid = email.length > 0 && password.length >= 8;
@@ -91,37 +103,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
         <TouchableOpacity style={styles.forgotPassword}>
           <Text style={styles.forgotPasswordText}>Forgot password?</Text>
         </TouchableOpacity>
-
-        <View style={styles.socialDivider}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>or continue with</Text>
-          <View style={styles.dividerLine} />
-        </View>
-
-        <View style={styles.socialButtons}>
-          <TouchableOpacity style={styles.socialButton}>
-            <Ionicons name="logo-google" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.socialButton}>
-            <Ionicons name="logo-apple" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.socialButton}>
-            <Ionicons name="logo-facebook" size={24} color="#1877F2" />
-          </TouchableOpacity>
-        </View>
       </ScrollView>
 
       <View style={styles.footer}>
         <Button
-          title="Sign In"
+          title={isLoading ? "Signing In..." : "Sign In"}
           onPress={handleLogin}
           size="large"
           style={styles.button}
-          disabled={!isValid}
+          disabled={!isValid || isLoading}
         />
         <View style={styles.signupPrompt}>
           <Text style={styles.signupText}>Don't have an account? </Text>
-          <TouchableOpacity onPress={() => navigation.navigate('UserType')}>
+          <TouchableOpacity onPress={() => navigation.navigate('CreateAccount')}>
             <Text style={styles.signupLink}>Sign up</Text>
           </TouchableOpacity>
         </View>
@@ -182,35 +176,6 @@ const styles = StyleSheet.create({
     ...typography.bodySmall,
     color: colors.primary,
     fontWeight: '500',
-  },
-  socialDivider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: spacing.lg,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: colors.border,
-  },
-  dividerText: {
-    ...typography.bodySmall,
-    color: colors.textTertiary,
-    marginHorizontal: spacing.md,
-  },
-  socialButtons: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: spacing.md,
-  },
-  socialButton: {
-    width: 56,
-    height: 56,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   footer: {
     paddingHorizontal: spacing.lg,

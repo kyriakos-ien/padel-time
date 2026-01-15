@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,74 +6,267 @@ import {
   SafeAreaView,
   ScrollView,
   TouchableOpacity,
+  ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Button, Card, Badge } from '../../components';
+import { Button, Badge } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { discoveryApi } from '../../services/api/discovery';
+import { Club, Court, CourtSlot } from '../../services/api/types';
 
 interface CourtDetailScreenProps {
   navigation: any;
-  route: any;
+  route: {
+    params: {
+      clubId: string;
+    };
+  };
 }
 
-// Mock data
-const courtData = {
-  id: '1',
-  name: 'Padel Club Barcelona',
-  address: '123 Sports Avenue, Barcelona',
-  rating: 4.8,
-  reviewCount: 245,
-  pricePerHour: 24,
-  description:
-    'Premium padel facility with 6 indoor courts, professional lighting, and top-quality surfaces. Perfect for players of all levels.',
-  isIndoor: true,
-  amenities: [
-    { icon: 'car', label: 'Free Parking' },
-    { icon: 'water', label: 'Showers' },
-    { icon: 'bag', label: 'Pro Shop' },
-    { icon: 'cafe', label: 'Cafe' },
-    { icon: 'wifi', label: 'Free WiFi' },
-    { icon: 'fitness', label: 'Gym Access' },
-  ],
-  openingHours: 'Mon-Sun: 7:00 AM - 11:00 PM',
-  phone: '+34 123 456 789',
+// Aggregated time slot - represents a time across all courts
+interface AggregatedSlot {
+  startAt: string;
+  endAt: string;
+  timeKey: string; // e.g., "09:00" for grouping
+  isAvailable: boolean; // true if ANY court has this slot available
+  availableCount: number; // how many courts have this slot available
+  totalCourts: number;
+  minPrice: number | null; // lowest price among available slots
+  maxPrice: number | null;
+  // All individual slots at this time (for court selection on CreateGame)
+  slots: CourtSlot[];
+}
+
+// Generate next 7 days for date selector
+const getNextSevenDays = () => {
+  const days = [];
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const today = new Date();
+
+  for (let i = 0; i < 7; i++) {
+    const date = new Date(today);
+    date.setDate(today.getDate() + i);
+    days.push({
+      id: i,
+      label: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : dayNames[date.getDay()],
+      date: date,
+      dateString: date.toISOString().split('T')[0],
+    });
+  }
+  return days;
 };
 
-const timeSlots = [
-  { time: '09:00', available: false },
-  { time: '10:00', available: true, price: 24 },
-  { time: '11:00', available: true, price: 24 },
-  { time: '12:00', available: true, price: 20 },
-  { time: '13:00', available: true, price: 20 },
-  { time: '14:00', available: false },
-  { time: '15:00', available: true, price: 24 },
-  { time: '16:00', available: true, price: 28 },
-  { time: '17:00', available: true, price: 28 },
-  { time: '18:00', available: false },
-  { time: '19:00', available: true, price: 28 },
-  { time: '20:00', available: true, price: 28 },
-];
+// Format time from ISO string (e.g., "09:00")
+const formatTime = (isoString: string): string => {
+  const date = new Date(isoString);
+  return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+};
+
+// Format price from cents to euros
+const formatPrice = (cents: number): number => {
+  return cents / 100;
+};
 
 export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
   navigation,
+  route,
 }) => {
-  const [selectedDate, setSelectedDate] = useState('Today');
-  const [selectedTime, setSelectedTime] = useState<string | null>(null);
+  const { clubId } = route.params;
 
-  const dates = ['Today', 'Tomorrow', 'Wed', 'Thu', 'Fri'];
+  const [club, setClub] = useState<Club | null>(null);
+  const [courts, setCourts] = useState<Court[]>([]);
+  const [allSlots, setAllSlots] = useState<CourtSlot[]>([]); // All slots from all courts
+  const [loading, setLoading] = useState(true);
+  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const selectedSlot = timeSlots.find((slot) => slot.time === selectedTime);
+  const [selectedDateIndex, setSelectedDateIndex] = useState(0);
+  const [selectedTimeSlot, setSelectedTimeSlot] = useState<AggregatedSlot | null>(null);
+
+  const dates = useMemo(() => getNextSevenDays(), []);
+  const selectedDate = dates[selectedDateIndex];
+
+  // Aggregate slots by time - a time is available if ANY court has availability
+  const aggregatedSlots = useMemo((): AggregatedSlot[] => {
+    if (allSlots.length === 0 || courts.length === 0) return [];
+
+    // Group slots by start time
+    const slotsByTime = new Map<string, CourtSlot[]>();
+
+    allSlots.forEach(slot => {
+      const timeKey = formatTime(slot.start_at);
+      const existing = slotsByTime.get(timeKey) || [];
+      existing.push(slot);
+      slotsByTime.set(timeKey, existing);
+    });
+
+    // Convert to aggregated slots
+    const aggregated: AggregatedSlot[] = [];
+
+    slotsByTime.forEach((slots, timeKey) => {
+      const availableSlots = slots.filter(s => s.status === 'AVAILABLE');
+      const availablePrices = availableSlots
+        .map(s => s.price_total)
+        .filter((p): p is number => p !== undefined && p !== null);
+
+      aggregated.push({
+        startAt: slots[0].start_at,
+        endAt: slots[0].end_at,
+        timeKey,
+        isAvailable: availableSlots.length > 0,
+        availableCount: availableSlots.length,
+        totalCourts: courts.length,
+        minPrice: availablePrices.length > 0 ? Math.min(...availablePrices) : null,
+        maxPrice: availablePrices.length > 0 ? Math.max(...availablePrices) : null,
+        slots,
+      });
+    });
+
+    // Sort by time
+    return aggregated.sort((a, b) =>
+      new Date(a.startAt).getTime() - new Date(b.startAt).getTime()
+    );
+  }, [allSlots, courts]);
+
+  // Fetch club and courts on mount
+  const fetchClubData = useCallback(async () => {
+    try {
+      setError(null);
+      const [clubData, courtsData] = await Promise.all([
+        discoveryApi.getClub(clubId),
+        discoveryApi.getClubCourts(clubId),
+      ]);
+
+      setClub(clubData);
+      setCourts(courtsData);
+    } catch (err) {
+      console.error('Failed to fetch club data:', err);
+      setError('Failed to load club details');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [clubId]);
+
+  // Fetch slots for ALL courts when date changes
+  const fetchAllSlots = useCallback(async () => {
+    if (courts.length === 0 || !selectedDate) return;
+
+    try {
+      setSlotsLoading(true);
+      setSelectedTimeSlot(null);
+
+      // Get slots for the selected date (full day range)
+      const from = new Date(selectedDate.date);
+      from.setHours(0, 0, 0, 0);
+
+      const to = new Date(selectedDate.date);
+      to.setHours(23, 59, 59, 999);
+
+      // Fetch slots for ALL courts in parallel
+      const slotsPromises = courts.map(court =>
+        discoveryApi.getCourtSlots(court.id, {
+          from: from.toISOString(),
+          to: to.toISOString(),
+        })
+      );
+
+      const slotsResults = await Promise.all(slotsPromises);
+
+      // Flatten all slots into one array
+      const allSlotsData = slotsResults.flat();
+      setAllSlots(allSlotsData);
+    } catch (err) {
+      console.error('Failed to fetch slots:', err);
+      setAllSlots([]);
+    } finally {
+      setSlotsLoading(false);
+    }
+  }, [courts, selectedDate]);
+
+  useEffect(() => {
+    fetchClubData();
+  }, [fetchClubData]);
+
+  useEffect(() => {
+    if (courts.length > 0 && selectedDate) {
+      fetchAllSlots();
+    }
+  }, [courts, selectedDate, fetchAllSlots]);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchClubData();
+  }, [fetchClubData]);
+
+  const handleDateSelect = (index: number) => {
+    setSelectedDateIndex(index);
+    setSelectedTimeSlot(null);
+  };
+
+  const handleTimeSlotSelect = (slot: AggregatedSlot) => {
+    if (slot.isAvailable) {
+      setSelectedTimeSlot(slot);
+    }
+  };
 
   const handleBookNow = () => {
-    if (selectedSlot) {
+    if (selectedTimeSlot && club) {
+      // Pass the time slot info to CreateGame - court will be selected there
+      const availableSlots = selectedTimeSlot.slots.filter(s => s.status === 'AVAILABLE');
+
       navigation.navigate('CreateGame', {
-        courtName: courtData.name,
-        date: selectedDate,
-        time: selectedTime,
-        price: selectedSlot.price,
+        clubId: club.id,
+        clubName: club.name,
+        date: selectedDate.label,
+        time: selectedTimeSlot.timeKey,
+        startAt: selectedTimeSlot.startAt,
+        endAt: selectedTimeSlot.endAt,
+        // Pass available slots for court selection on CreateGame
+        availableSlots: availableSlots.map(slot => ({
+          slotId: slot.id,
+          courtId: slot.court_id,
+          price: slot.price_total ? formatPrice(slot.price_total) : 25,
+        })),
+        // Pass courts info for display
+        courts: courts,
+        // Default price (min price of available slots)
+        price: selectedTimeSlot.minPrice ? formatPrice(selectedTimeSlot.minPrice) : 25,
       });
     }
   };
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (error || !club) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.header}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={() => navigation.goBack()}
+          >
+            <Ionicons name="arrow-back" size={24} color={colors.text} />
+          </TouchableOpacity>
+        </View>
+        <View style={styles.errorContainer}>
+          <Ionicons name="alert-circle-outline" size={64} color={colors.textTertiary} />
+          <Text style={styles.errorText}>{error || 'Club not found'}</Text>
+          <Button title="Go Back" onPress={() => navigation.goBack()} />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>
@@ -95,134 +288,141 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
         </View>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+        }
+      >
         {/* Image */}
         <View style={styles.imageContainer}>
           <View style={styles.imagePlaceholder}>
             <Ionicons name="tennisball" size={64} color={colors.textTertiary} />
           </View>
-          {courtData.isIndoor && (
-            <View style={styles.indoorBadge}>
-              <Ionicons name="home" size={14} color={colors.textInverse} />
-              <Text style={styles.indoorBadgeText}>Indoor</Text>
-            </View>
-          )}
+          <View style={styles.courtCountBadge}>
+            <Ionicons name="tennisball" size={14} color={colors.textInverse} />
+            <Text style={styles.courtCountText}>{courts.length} courts</Text>
+          </View>
         </View>
 
         <View style={styles.content}>
-          {/* Title & Rating */}
+          {/* Title */}
           <View style={styles.titleSection}>
-            <Text style={styles.title}>{courtData.name}</Text>
-            <View style={styles.ratingRow}>
-              <View style={styles.rating}>
-                <Ionicons name="star" size={18} color="#FBBF24" />
-                <Text style={styles.ratingText}>{courtData.rating}</Text>
-                <Text style={styles.reviewCount}>
-                  ({courtData.reviewCount} reviews)
-                </Text>
-              </View>
+            <Text style={styles.title}>{club.name}</Text>
+            <View style={styles.tagRow}>
+              <Badge label={club.city} variant="default" size="small" />
+              <Badge label={club.country} variant="default" size="small" />
             </View>
           </View>
 
           {/* Location */}
           <TouchableOpacity style={styles.locationRow}>
             <Ionicons name="location" size={20} color={colors.primary} />
-            <Text style={styles.address}>{courtData.address}</Text>
+            <Text style={styles.address}>{club.address}, {club.city}</Text>
             <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
           </TouchableOpacity>
 
-          {/* Description */}
-          <Text style={styles.description}>{courtData.description}</Text>
-
-          {/* Amenities */}
+          {/* Date Selector */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Amenities</Text>
-            <View style={styles.amenitiesGrid}>
-              {courtData.amenities.map((amenity) => (
-                <View key={amenity.label} style={styles.amenityItem}>
-                  <Ionicons
-                    name={amenity.icon as any}
-                    size={20}
-                    color={colors.primary}
-                  />
-                  <Text style={styles.amenityLabel}>{amenity.label}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-
-          {/* Opening Hours */}
-          <View style={styles.infoRow}>
-            <Ionicons name="time-outline" size={20} color={colors.textSecondary} />
-            <Text style={styles.infoText}>{courtData.openingHours}</Text>
-          </View>
-
-          {/* Book a Court */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Book a Court</Text>
-
-            {/* Date Selector */}
+            <Text style={styles.sectionTitle}>Select Date</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.dateSelector}
             >
-              {dates.map((date) => (
+              {dates.map((date, index) => (
                 <TouchableOpacity
-                  key={date}
+                  key={date.id}
                   style={[
                     styles.dateChip,
-                    selectedDate === date && styles.dateChipActive,
+                    selectedDateIndex === index && styles.dateChipActive,
                   ]}
-                  onPress={() => setSelectedDate(date)}
+                  onPress={() => handleDateSelect(index)}
                 >
                   <Text
                     style={[
                       styles.dateChipText,
-                      selectedDate === date && styles.dateChipTextActive,
+                      selectedDateIndex === index && styles.dateChipTextActive,
                     ]}
                   >
-                    {date}
+                    {date.label}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.dateChipDate,
+                      selectedDateIndex === index && styles.dateChipDateActive,
+                    ]}
+                  >
+                    {date.date.getDate()}
                   </Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
+          </View>
 
-            {/* Time Slots */}
-            <View style={styles.timeSlots}>
-              {timeSlots.map((slot) => (
-                <TouchableOpacity
-                  key={slot.time}
-                  style={[
-                    styles.timeSlot,
-                    !slot.available && styles.timeSlotUnavailable,
-                    selectedTime === slot.time && styles.timeSlotSelected,
-                  ]}
-                  onPress={() => slot.available && setSelectedTime(slot.time)}
-                  disabled={!slot.available}
-                >
-                  <Text
-                    style={[
-                      styles.timeSlotText,
-                      !slot.available && styles.timeSlotTextUnavailable,
-                      selectedTime === slot.time && styles.timeSlotTextSelected,
-                    ]}
-                  >
-                    {slot.time}
-                  </Text>
-                  {slot.available && (
-                    <Text
+          {/* Time Slots - Aggregated across all courts */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              Available Times
+            </Text>
+            <Text style={styles.sectionSubtitle}>
+              {courts.length} court{courts.length !== 1 ? 's' : ''} at this venue
+            </Text>
+
+            {slotsLoading ? (
+              <View style={styles.slotsLoading}>
+                <ActivityIndicator size="small" color={colors.primary} />
+                <Text style={styles.slotsLoadingText}>Loading available times...</Text>
+              </View>
+            ) : aggregatedSlots.length > 0 ? (
+              <View style={styles.timeSlots}>
+                {aggregatedSlots.map((slot) => {
+                  const isSelected = selectedTimeSlot?.timeKey === slot.timeKey;
+                  const price = slot.minPrice ? formatPrice(slot.minPrice) : 25;
+
+                  return (
+                    <TouchableOpacity
+                      key={slot.timeKey}
                       style={[
-                        styles.timeSlotPrice,
-                        selectedTime === slot.time && styles.timeSlotPriceSelected,
+                        styles.timeSlot,
+                        !slot.isAvailable && styles.timeSlotUnavailable,
+                        isSelected && styles.timeSlotSelected,
                       ]}
+                      onPress={() => handleTimeSlotSelect(slot)}
+                      disabled={!slot.isAvailable}
                     >
-                      {slot.price}€
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              ))}
-            </View>
+                      <Text
+                        style={[
+                          styles.timeSlotText,
+                          !slot.isAvailable && styles.timeSlotTextUnavailable,
+                          isSelected && styles.timeSlotTextSelected,
+                        ]}
+                      >
+                        {slot.timeKey}
+                      </Text>
+                      {slot.isAvailable ? (
+                        <Text
+                          style={[
+                            styles.timeSlotPrice,
+                            isSelected && styles.timeSlotPriceSelected,
+                          ]}
+                        >
+                          {price}€
+                        </Text>
+                      ) : (
+                        <Text style={styles.timeSlotBooked}>Full</Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            ) : (
+              <View style={styles.noSlots}>
+                <Ionicons name="calendar-outline" size={48} color={colors.textTertiary} />
+                <Text style={styles.noSlotsText}>No available slots for this date</Text>
+                <Text style={styles.noSlotsSubtext}>Try selecting a different date</Text>
+              </View>
+            )}
           </View>
         </View>
 
@@ -232,11 +432,13 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
       {/* Bottom Action */}
       <View style={styles.bottomAction}>
         <View style={styles.priceInfo}>
-          {selectedSlot ? (
+          {selectedTimeSlot ? (
             <>
-              <Text style={styles.totalLabel}>Total</Text>
-              <Text style={styles.totalPrice}>{selectedSlot.price}€</Text>
-              <Text style={styles.totalUnit}>/hr</Text>
+              <Text style={styles.totalLabel}>From</Text>
+              <Text style={styles.totalPrice}>
+                {selectedTimeSlot.minPrice ? formatPrice(selectedTimeSlot.minPrice) : 25}€
+              </Text>
+              <Text style={styles.totalUnit}>/90min</Text>
             </>
           ) : (
             <Text style={styles.selectPrompt}>Select a time slot</Text>
@@ -245,7 +447,7 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
         <Button
           title="Book Now"
           onPress={handleBookNow}
-          disabled={!selectedTime}
+          disabled={!selectedTimeSlot}
           style={styles.bookButton}
         />
       </View>
@@ -257,6 +459,23 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  loadingContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xl,
+    gap: spacing.md,
+  },
+  errorText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    textAlign: 'center',
   },
   header: {
     flexDirection: 'row',
@@ -309,19 +528,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  indoorBadge: {
+  courtCountBadge: {
     position: 'absolute',
     bottom: spacing.md,
     left: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: colors.text,
+    backgroundColor: colors.primary,
     paddingVertical: 6,
     paddingHorizontal: spacing.sm,
     borderRadius: borderRadius.full,
   },
-  indoorBadgeText: {
+  courtCountText: {
     ...typography.bodySmall,
     color: colors.textInverse,
     fontWeight: '500',
@@ -335,25 +554,11 @@ const styles = StyleSheet.create({
   title: {
     ...typography.h2,
     color: colors.text,
-    marginBottom: spacing.xs,
+    marginBottom: spacing.sm,
   },
-  ratingRow: {
+  tagRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-  },
-  rating: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  ratingText: {
-    ...typography.body,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  reviewCount: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
+    gap: spacing.xs,
   },
   locationRow: {
     flexDirection: 'row',
@@ -361,7 +566,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.borderLight,
-    marginBottom: spacing.md,
+    marginBottom: spacing.lg,
   },
   address: {
     ...typography.body,
@@ -369,68 +574,62 @@ const styles = StyleSheet.create({
     flex: 1,
     marginLeft: spacing.sm,
   },
-  description: {
-    ...typography.body,
-    color: colors.textSecondary,
-    lineHeight: 24,
-    marginBottom: spacing.lg,
-  },
   section: {
     marginBottom: spacing.lg,
   },
   sectionTitle: {
     ...typography.h3,
     color: colors.text,
-    marginBottom: spacing.md,
+    marginBottom: spacing.xs,
   },
-  amenitiesGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.md,
-  },
-  amenityItem: {
-    width: '30%',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  amenityLabel: {
+  sectionSubtitle: {
     ...typography.caption,
     color: colors.textSecondary,
-    textAlign: 'center',
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.lg,
-  },
-  infoText: {
-    ...typography.body,
-    color: colors.textSecondary,
+    marginBottom: spacing.md,
   },
   dateSelector: {
     gap: spacing.sm,
-    marginBottom: spacing.md,
   },
   dateChip: {
+    alignItems: 'center',
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.full,
+    borderRadius: borderRadius.md,
     backgroundColor: colors.backgroundSecondary,
     borderWidth: 1,
     borderColor: colors.border,
+    minWidth: 70,
   },
   dateChipActive: {
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
   dateChipText: {
-    ...typography.bodySmall,
+    ...typography.caption,
     fontWeight: '500',
     color: colors.textSecondary,
+    marginBottom: 2,
   },
   dateChipTextActive: {
     color: colors.textInverse,
+  },
+  dateChipDate: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  dateChipDateActive: {
+    color: colors.textInverse,
+  },
+  slotsLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.xl,
+  },
+  slotsLoadingText: {
+    ...typography.body,
+    color: colors.textSecondary,
   },
   timeSlots: {
     flexDirection: 'row',
@@ -455,6 +654,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
+  timeSlotInfo: {
+    alignItems: 'center',
+  },
   timeSlotText: {
     ...typography.bodySmall,
     fontWeight: '500',
@@ -473,6 +675,32 @@ const styles = StyleSheet.create({
   },
   timeSlotPriceSelected: {
     color: colors.textInverse,
+  },
+  timeSlotBooked: {
+    ...typography.caption,
+    color: colors.textTertiary,
+  },
+  timeSlotAvailability: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontSize: 10,
+  },
+  timeSlotAvailabilitySelected: {
+    color: colors.textInverse,
+    opacity: 0.8,
+  },
+  noSlots: {
+    alignItems: 'center',
+    paddingVertical: spacing.xl,
+    gap: spacing.sm,
+  },
+  noSlotsText: {
+    ...typography.body,
+    color: colors.textSecondary,
+  },
+  noSlotsSubtext: {
+    ...typography.bodySmall,
+    color: colors.textTertiary,
   },
   bottomPadding: {
     height: spacing.xxl,

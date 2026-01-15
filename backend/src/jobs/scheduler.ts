@@ -4,6 +4,8 @@ import { generateSlots } from './slot-generation.job';
 import { releaseExpiredHolds } from './hold-expiry.job';
 import { expireUnfilledEvents } from './event-deadline.job';
 import { processWeeklyPayouts } from './weekly-payout.job';
+import { autoConfirmMatchResults } from './match-result-auto-confirm.job';
+import { markExpiredGamesAsFriendly } from './match-result-deadline.job';
 
 /**
  * Initialize all cron jobs
@@ -46,6 +48,26 @@ export function initializeJobs() {
             await processWeeklyPayouts();
         } catch (error) {
             logger.error('Weekly payout job failed', error);
+        }
+    });
+
+    // Auto-confirm match results: Every hour
+    cron.schedule('0 * * * *', async () => {
+        logger.info('Running match result auto-confirm job');
+        try {
+            await autoConfirmMatchResults();
+        } catch (error) {
+            logger.error('Match result auto-confirm job failed', error);
+        }
+    });
+
+    // Mark expired games as FRIENDLY: Every hour
+    cron.schedule('0 * * * *', async () => {
+        logger.info('Running match result deadline job');
+        try {
+            await markExpiredGamesAsFriendly();
+        } catch (error) {
+            logger.error('Match result deadline job failed', error);
         }
     });
 

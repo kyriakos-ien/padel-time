@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,8 @@ import {
   SafeAreaView,
   ScrollView,
   TouchableOpacity,
+  RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -15,66 +17,12 @@ import Animated, {
 import { Ionicons } from '@expo/vector-icons';
 import { Card, Input, Badge } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { discoveryApi } from '../../services/api/discovery';
+import { Club } from '../../services/api/types';
 
 interface CourtsScreenProps {
   navigation: any;
 }
-
-// Mock data
-const courts = [
-  {
-    id: '1',
-    name: 'Padel Club Barcelona',
-    address: '123 Sports Avenue, Barcelona',
-    rating: 4.8,
-    reviewCount: 245,
-    pricePerHour: 24,
-    distance: '1.2 km',
-    isIndoor: true,
-    amenities: ['Parking', 'Showers', 'Pro Shop'],
-    availableToday: true,
-    nextSlot: '14:00',
-  },
-  {
-    id: '2',
-    name: 'Central Padel',
-    address: '456 Main Street, Barcelona',
-    rating: 4.6,
-    reviewCount: 182,
-    pricePerHour: 20,
-    distance: '2.5 km',
-    isIndoor: false,
-    amenities: ['Parking', 'Cafe'],
-    availableToday: true,
-    nextSlot: '16:00',
-  },
-  {
-    id: '3',
-    name: 'Sport Center Elite',
-    address: '789 Olympic Road, Barcelona',
-    rating: 4.9,
-    reviewCount: 312,
-    pricePerHour: 30,
-    distance: '3.8 km',
-    isIndoor: true,
-    amenities: ['Parking', 'Showers', 'Pro Shop', 'Gym'],
-    availableToday: false,
-    nextSlot: 'Tomorrow 10:00',
-  },
-  {
-    id: '4',
-    name: 'Beach Padel Club',
-    address: '321 Coastal Drive, Barcelona',
-    rating: 4.4,
-    reviewCount: 98,
-    pricePerHour: 18,
-    distance: '5.1 km',
-    isIndoor: false,
-    amenities: ['Parking', 'Beach Access'],
-    availableToday: true,
-    nextSlot: '11:00',
-  },
-];
 
 // DateBubble component
 interface DateBubbleProps {
@@ -163,8 +111,58 @@ const getNextSevenDays = () => {
 export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDateId, setSelectedDateId] = useState(0);
+  const [clubs, setClubs] = useState<Club[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const dates = useMemo(() => getNextSevenDays(), []);
+
+  const fetchClubs = useCallback(async () => {
+    try {
+      // Use default location (Athens center)
+      const lat = 37.9838;
+      const lng = 23.7275;
+
+      const nearbyClubs = await discoveryApi.getNearbyClubs({ lat, lng, radius_km: 50 });
+      setClubs(nearbyClubs);
+    } catch (error) {
+      console.error('Failed to fetch clubs:', error);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchClubs();
+  }, [fetchClubs]);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchClubs();
+  }, [fetchClubs]);
+
+  // Filter clubs by search query
+  const filteredClubs = useMemo(() => {
+    if (!searchQuery.trim()) return clubs;
+    const query = searchQuery.toLowerCase();
+    return clubs.filter(
+      (club: Club) =>
+        club.name.toLowerCase().includes(query) ||
+        club.city.toLowerCase().includes(query) ||
+        club.address.toLowerCase().includes(query)
+    );
+  }, [clubs, searchQuery]);
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>
@@ -211,30 +209,31 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
       </View>
 
       {/* Content */}
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={styles.resultsCount}>{courts.length} courts found</Text>
+      <ScrollView
+        style={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+        }
+      >
+        <Text style={styles.resultsCount}>{filteredClubs.length} courts found</Text>
 
-        {courts.map((court) => (
+        {filteredClubs.length > 0 ? (
+          filteredClubs.map((club) => (
             <Card
-              key={court.id}
+              key={club.id}
               style={styles.courtCard}
-              onPress={() => navigation.navigate('CourtDetail', { courtId: court.id })}
+              onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
             >
               {/* Court Image Placeholder */}
               <View style={styles.courtImage}>
                 <Ionicons name="tennisball" size={40} color={colors.textTertiary} />
-                {court.isIndoor && (
-                  <View style={styles.indoorBadge}>
-                    <Ionicons name="home" size={12} color={colors.textInverse} />
-                    <Text style={styles.indoorBadgeText}>Indoor</Text>
-                  </View>
-                )}
               </View>
 
               <View style={styles.courtContent}>
                 <View style={styles.courtHeader}>
                   <View style={styles.courtInfo}>
-                    <Text style={styles.courtName}>{court.name}</Text>
+                    <Text style={styles.courtName}>{club.name}</Text>
                     <View style={styles.courtLocation}>
                       <Ionicons
                         name="location-outline"
@@ -242,33 +241,24 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
                         color={colors.textSecondary}
                       />
                       <Text style={styles.courtAddress} numberOfLines={1}>
-                        {court.distance} - {court.address}
+                        {club.distance_km !== undefined ? `${club.distance_km.toFixed(1)} km - ` : ''}
+                        {club.address}, {club.city}
                       </Text>
                     </View>
-                  </View>
-                  <View style={styles.courtRating}>
-                    <Ionicons name="star" size={16} color="#FBBF24" />
-                    <Text style={styles.ratingText}>{court.rating}</Text>
-                    <Text style={styles.reviewCount}>({court.reviewCount})</Text>
                   </View>
                 </View>
 
                 <View style={styles.amenities}>
-                  {court.amenities.slice(0, 3).map((amenity) => (
-                    <Badge
-                      key={amenity}
-                      label={amenity}
-                      variant="default"
-                      size="small"
-                    />
-                  ))}
-                  {court.amenities.length > 3 && (
-                    <Badge
-                      label={`+${court.amenities.length - 3}`}
-                      variant="default"
-                      size="small"
-                    />
-                  )}
+                  <Badge
+                    label={club.city}
+                    variant="default"
+                    size="small"
+                  />
+                  <Badge
+                    label={club.country}
+                    variant="default"
+                    size="small"
+                  />
                 </View>
 
                 <View style={styles.courtFooter}>
@@ -276,27 +266,39 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
                     <Ionicons
                       name="time-outline"
                       size={14}
-                      color={court.availableToday ? colors.secondary : colors.textTertiary}
+                      color={club.is_active ? colors.secondary : colors.textTertiary}
                     />
                     <Text
                       style={[
                         styles.availabilityText,
-                        court.availableToday && styles.availableText,
+                        club.is_active && styles.availableText,
                       ]}
                     >
-                      {court.availableToday ? `Next: ${court.nextSlot}` : court.nextSlot}
+                      {club.is_active ? 'Available' : 'Unavailable'}
                     </Text>
                   </View>
-                  <View style={styles.priceContainer}>
-                    <Text style={styles.price}>{court.pricePerHour}€</Text>
-                    <Text style={styles.priceUnit}>/hr</Text>
-                  </View>
+                  <TouchableOpacity
+                    style={styles.viewButton}
+                    onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
+                  >
+                    <Text style={styles.viewButtonText}>View Courts</Text>
+                    <Ionicons name="chevron-forward" size={16} color={colors.primary} />
+                  </TouchableOpacity>
                 </View>
               </View>
             </Card>
-          ))}
+          ))
+        ) : (
+          <View style={styles.emptyState}>
+            <Ionicons name="tennisball-outline" size={64} color={colors.textTertiary} />
+            <Text style={styles.emptyStateTitle}>No courts found</Text>
+            <Text style={styles.emptyStateText}>
+              {searchQuery ? 'Try a different search term' : 'No courts available in your area'}
+            </Text>
+          </View>
+        )}
 
-          <View style={styles.bottomPadding} />
+        <View style={styles.bottomPadding} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -306,6 +308,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  loadingContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   header: {
     flexDirection: 'row',
@@ -382,6 +389,7 @@ const styles = StyleSheet.create({
   resultsCount: {
     ...typography.bodySmall,
     color: colors.textSecondary,
+    marginTop: spacing.md,
     marginBottom: spacing.md,
   },
   courtCard: {
@@ -394,23 +402,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.backgroundTertiary,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  indoorBadge: {
-    position: 'absolute',
-    top: spacing.sm,
-    left: spacing.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.text,
-    paddingVertical: 4,
-    paddingHorizontal: spacing.sm,
-    borderRadius: borderRadius.full,
-  },
-  indoorBadgeText: {
-    ...typography.caption,
-    color: colors.textInverse,
-    fontWeight: '500',
   },
   courtContent: {
     padding: spacing.md,
@@ -440,20 +431,6 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     flex: 1,
   },
-  courtRating: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  ratingText: {
-    ...typography.body,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  reviewCount: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
   amenities: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -481,17 +458,30 @@ const styles = StyleSheet.create({
     color: colors.secondary,
     fontWeight: '500',
   },
-  priceContainer: {
+  viewButton: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
-  price: {
-    ...typography.h3,
-    color: colors.primary,
-  },
-  priceUnit: {
+  viewButtonText: {
     ...typography.bodySmall,
+    color: colors.primary,
+    fontWeight: '600',
+  },
+  emptyState: {
+    paddingVertical: spacing.xxl,
+    alignItems: 'center',
+  },
+  emptyStateTitle: {
+    ...typography.h3,
+    color: colors.text,
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
+  },
+  emptyStateText: {
+    ...typography.body,
     color: colors.textSecondary,
+    textAlign: 'center',
   },
   bottomPadding: {
     height: spacing.xxl,

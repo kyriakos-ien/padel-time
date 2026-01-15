@@ -1,6 +1,7 @@
-import { Router } from 'express';
+import { Router, Response } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../utils/errors';
+import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import * as authService from './auth.service';
 
 const router = Router();
@@ -91,10 +92,105 @@ router.post('/google', asyncHandler(async (req, res) => {
 
     res.json({
         success: true,
-        user: result.user,
-        token: result.token,
+        user: result.user || null,
+        token: result.token || null,
         is_new_user: result.isNewUser,
         requires_phone: result.requiresPhone
+    });
+}));
+
+const completeGoogleSignUpSchema = z.object({
+    google_id_token: z.string(),
+    phone_number: z.string().min(10).max(15),
+    otp_code: z.string().length(6),
+    first_name: z.string().min(1).max(100),
+    last_name: z.string().min(1).max(100),
+    gender: z.enum(['MALE', 'FEMALE'])
+});
+
+const emailSignUpSchema = z.object({
+    email: z.string().email(),
+    password: z.string().min(8).max(128),
+    first_name: z.string().min(1).max(100),
+    last_name: z.string().min(1).max(100),
+    gender: z.enum(['MALE', 'FEMALE'])
+});
+
+const emailLoginSchema = z.object({
+    email: z.string().email(),
+    password: z.string().min(1).max(128)
+});
+
+/**
+ * POST /auth/google/complete
+ * Complete Google sign up after phone verification
+ */
+router.post('/google/complete', asyncHandler(async (req, res) => {
+    const data = completeGoogleSignUpSchema.parse(req.body);
+
+    const result = await authService.completeGoogleSignUp(data);
+
+    res.json({
+        success: true,
+        user: result.user,
+        token: result.token,
+        is_new_user: result.isNewUser
+    });
+}));
+
+/**
+ * POST /auth/email/signup
+ * Sign up with email and password
+ */
+router.post('/email/signup', asyncHandler(async (req, res) => {
+    const data = emailSignUpSchema.parse(req.body);
+
+    const result = await authService.signUpWithEmail(data);
+
+    res.json({
+        success: true,
+        user: result.user,
+        token: result.token,
+        is_new_user: result.isNewUser
+    });
+}));
+
+/**
+ * POST /auth/email/login
+ * Login with email and password
+ */
+router.post('/email/login', asyncHandler(async (req, res) => {
+    const data = emailLoginSchema.parse(req.body);
+
+    const result = await authService.loginWithEmail(data);
+
+    res.json({
+        success: true,
+        user: result.user,
+        token: result.token,
+        is_new_user: result.isNewUser
+    });
+}));
+
+const phoneLinkSchema = z.object({
+    phone_number: z.string().min(10).max(15),
+    code: z.string().length(6)
+});
+
+/**
+ * POST /auth/phone/link
+ * Verify phone and link to existing authenticated user
+ * Requires authentication
+ */
+router.post('/phone/link', authenticate, asyncHandler(async (req: AuthRequest, res: Response) => {
+    const { phone_number, code } = phoneLinkSchema.parse(req.body);
+
+    const user = await authService.verifyAndLinkPhone(req.userId!, phone_number, code);
+
+    res.json({
+        success: true,
+        user,
+        message: 'Phone number verified and linked successfully'
     });
 }));
 

@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import supabase from '../db/client';
-import { Event, EventParticipant, Booking, GenderRule } from '../types/database';
+import { Event, EventParticipant, Booking, GenderRule, MatchType, ParticipantTeam } from '../types/database';
 import { BadRequestError, ConflictError, NotFoundError, ForbiddenError } from '../utils/errors';
 import { logger } from '../utils/logger';
 import { calculateSlotPrice, validatePublicGamePrice, calculateJoinPrice } from '../payments/pricing.service';
@@ -35,6 +35,7 @@ export async function createEvent(
     userId: string,
     slotId: string,
     genderRule: GenderRule,
+    matchType: MatchType,
     partnerUserId?: string
 ): Promise<CreateEventResult> {
     // Get user details
@@ -153,6 +154,7 @@ export async function createEvent(
             slot_id: slotId,
             creator_user_id: userId,
             gender_rule: genderRule,
+            match_type: matchType,
             required_level: creator.level,
             join_deadline_at: joinDeadline.toISOString(),
             slots_total: 4,
@@ -174,20 +176,28 @@ export async function createEvent(
         .update({ event_id: event.id })
         .eq('id', slotId);
 
-    // Create participant records
-    const participants = [
+    // Create participant records (creator always on TEAM1)
+    const participants: Array<{
+        event_id: string;
+        user_id: string;
+        team: ParticipantTeam;
+        status: 'ACTIVE';
+    }> = [
         {
             event_id: event.id,
             user_id: userId,
-            status: 'ACTIVE' as const
+            team: 'TEAM1',
+            status: 'ACTIVE'
         }
     ];
 
     if (partner) {
+        // Partner joins same team as creator (TEAM1)
         participants.push({
             event_id: event.id,
             user_id: partner.id,
-            status: 'ACTIVE' as const
+            team: 'TEAM1',
+            status: 'ACTIVE'
         });
     }
 
@@ -232,7 +242,8 @@ export async function createEvent(
  */
 export async function joinEvent(
     userId: string,
-    eventId: string
+    eventId: string,
+    team: ParticipantTeam
 ): Promise<JoinEventResult> {
     // Get user
     const { data: user } = await supabase
@@ -313,12 +324,13 @@ export async function joinEvent(
     // Calculate join price
     const joinPrice = calculateJoinPrice(event.bookings.price_total);
 
-    // Create participant
+    // Create participant with chosen team
     const { data: participant, error: participantError } = await supabase
         .from('event_participants')
         .insert({
             event_id: eventId,
             user_id: userId,
+            team: team,
             status: 'ACTIVE'
         })
         .select()
@@ -513,6 +525,72 @@ export async function creatorCancel(
 }
 
 /**
+ * Switch team for a participant
+ */
+export async function switchTeam(
+    userId: string,
+    eventId: string
+): Promise<{ newTeam: ParticipantTeam }> {
+    // Get the event
+    const { data: event } = await supabase
+        .from('events')
+        .select('*')
+        .eq('id', eventId)
+        .single();
+
+    if (!event) {
+        throw new NotFoundError('Event not found');
+    }
+
+    // Check event is still open (not full, not started)
+    if (event.status !== 'OPEN') {
+        throw new ConflictError('Cannot switch team - event is no longer open');
+    }
+
+    if (event.slots_filled >= 4) {
+        throw new ConflictError('Cannot switch team - event is full');
+    }
+
+    // Get participant
+    const { data: participant } = await supabase
+        .from('event_participants')
+        .select('*')
+        .eq('event_id', eventId)
+        .eq('user_id', userId)
+        .eq('status', 'ACTIVE')
+        .single();
+
+    if (!participant) {
+        throw new NotFoundError('You are not a participant in this event');
+    }
+
+    // Toggle team
+    const newTeam: ParticipantTeam = participant.team === 'TEAM1' ? 'TEAM2' : 'TEAM1';
+
+    // Update participant's team
+    const { error: updateError } = await supabase
+        .from('event_participants')
+        .update({ team: newTeam })
+        .eq('id', participant.id);
+
+    if (updateError) {
+        throw new BadRequestError('Failed to switch team');
+    }
+
+    await createAuditLog({
+        actor_user_id: userId,
+        action: 'EVENT_TEAM_SWITCHED',
+        entity_type: 'event',
+        entity_id: eventId,
+        metadata: { from_team: participant.team, to_team: newTeam }
+    });
+
+    logger.info(`User ${userId} switched from ${participant.team} to ${newTeam} in event ${eventId}`);
+
+    return { newTeam };
+}
+
+/**
  * Get available events for a user
  */
 export async function getAvailableEvents(userId: string): Promise<Event[]> {
@@ -540,4 +618,237 @@ export async function getAvailableEvents(userId: string): Promise<Event[]> {
         .order('join_deadline_at', { ascending: true });
 
     return events || [];
+}
+
+/**
+ * Get event requiring score submission (most recent ended event where user is creator)
+ * Returns event with participants, slot info, and club details
+ */
+export async function getEventRequiringScore(userId: string): Promise<(Event & {
+    bookings?: Booking & { court_slots?: any };
+    participants?: EventParticipant[];
+    clubs?: any;
+    courts?: any;
+    match_result?: any;
+    submission_deadline?: string;
+    deadline_passed?: boolean;
+}) | null> {
+    const now = new Date();
+    const nowISO = now.toISOString();
+
+    // First, get all CONFIRMED events where user is creator
+    const { data: events, error: eventsError } = await supabase
+        .from('events')
+        .select(`
+            *,
+            bookings!inner(*),
+            clubs:club_id(*),
+            courts:court_id(*)
+        `)
+        .eq('creator_user_id', userId)
+        .eq('status', 'CONFIRMED');
+
+    if (eventsError) {
+        logger.error('Failed to fetch events requiring score', eventsError);
+        return null;
+    }
+
+    if (!events || events.length === 0) {
+        return null;
+    }
+
+    // Get slot end times for each event and filter by ended matches
+    const eventsWithSlots = await Promise.all(events.map(async (event) => {
+        const { data: slot } = await supabase
+            .from('court_slots')
+            .select('*')
+            .eq('id', event.slot_id)
+            .single();
+
+        return { event, slot };
+    }));
+
+    // Filter events where match has ended, sort by most recent
+    const endedEvents = eventsWithSlots
+        .filter(({ slot }) => slot && new Date(slot.end_at) < now)
+        .sort((a, b) => {
+            const aEnd = new Date(a.slot!.end_at).getTime();
+            const bEnd = new Date(b.slot!.end_at).getTime();
+            return bEnd - aEnd; // Most recent first
+        });
+
+    // Check each ended event for match result
+    for (const { event, slot } of endedEvents) {
+        const { data: matchResult } = await supabase
+            .from('match_results')
+            .select('id')
+            .eq('event_id', event.id)
+            .single();
+
+        if (!matchResult && slot) {
+            // This event needs a score submission
+            const matchEndTime = new Date(slot.end_at);
+            const submissionDeadline = new Date(matchEndTime.getTime() + 24 * 60 * 60 * 1000);
+            const deadlinePassed = now > submissionDeadline;
+
+            // Get participants with user details
+            const { data: participants } = await supabase
+                .from('event_participants')
+                .select(`
+                    *,
+                    users:user_id(id, first_name, last_name, level, gender)
+                `)
+                .eq('event_id', event.id)
+                .eq('status', 'ACTIVE');
+
+            return {
+                ...event,
+                bookings: event.bookings ? { ...event.bookings, court_slots: slot } : undefined,
+                participants: participants || [],
+                submission_deadline: submissionDeadline.toISOString(),
+                deadline_passed: deadlinePassed
+            };
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Get user's events (as creator or participant)
+ * Returns events with match result status and submission requirements
+ */
+export async function getMyEvents(userId: string): Promise<Array<Event & {
+    bookings?: Booking & { court_slots?: any };
+    participants?: EventParticipant[];
+    clubs?: any;
+    courts?: any;
+    match_result?: any;
+    is_creator?: boolean;
+    requires_score_submission?: boolean;
+    submission_deadline?: string;
+    deadline_passed?: boolean;
+}>> {
+    const now = new Date();
+
+    // Get events where user is creator
+    const { data: createdEvents } = await supabase
+        .from('events')
+        .select(`
+            *,
+            bookings!inner(*),
+            clubs:club_id(*),
+            courts:court_id(*)
+        `)
+        .eq('creator_user_id', userId);
+
+    // Get events where user is participant (but not creator)
+    const { data: participantRecords } = await supabase
+        .from('event_participants')
+        .select('event_id')
+        .eq('user_id', userId)
+        .eq('status', 'ACTIVE');
+
+    const participantEventIds = participantRecords?.map(p => p.event_id) || [];
+
+    let participatedEvents: any[] = [];
+    if (participantEventIds.length > 0) {
+        const { data: events } = await supabase
+            .from('events')
+            .select(`
+                *,
+                bookings!inner(*),
+                clubs:club_id(*),
+                courts:court_id(*)
+            `)
+            .in('id', participantEventIds)
+            .neq('creator_user_id', userId); // Exclude events where user is also creator
+
+        if (events) {
+            participatedEvents = events;
+        }
+    }
+
+    // Get all unique slot IDs from events
+    const allEventsList = [...(createdEvents || []), ...participatedEvents];
+    const slotIds = [...new Set(allEventsList.map(e => e.slot_id).filter(Boolean))];
+
+    let slotsMap = new Map();
+    if (slotIds.length > 0) {
+        const { data: slots } = await supabase
+            .from('court_slots')
+            .select('*')
+            .in('id', slotIds);
+
+        slotsMap = new Map(slots?.map(s => [s.id, s]) || []);
+    }
+
+    // Combine and enrich events with slot data
+    const allEvents = [
+        ...(createdEvents || []).map(e => ({
+            ...e,
+            is_creator: true,
+            slot: slotsMap.get(e.slot_id)
+        })),
+        ...participatedEvents.map(e => ({
+            ...e,
+            is_creator: false,
+            slot: slotsMap.get(e.slot_id)
+        }))
+    ].sort((a, b) => {
+        const aEnd = a.slot ? new Date(a.slot.end_at).getTime() : 0;
+        const bEnd = b.slot ? new Date(b.slot.end_at).getTime() : 0;
+        return bEnd - aEnd; // Descending order (most recent first)
+    });
+
+    // Enrich each event with match result and submission requirements
+    const enrichedEvents = await Promise.all(allEvents.map(async (event: any) => {
+        // Get match result if exists
+        const { data: matchResult } = await supabase
+            .from('match_results')
+            .select('*')
+            .eq('event_id', event.id)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .single();
+
+        // Get participants
+        const { data: participants } = await supabase
+            .from('event_participants')
+            .select(`
+                *,
+                users:user_id(id, first_name, last_name, level, gender)
+            `)
+            .eq('event_id', event.id)
+            .eq('status', 'ACTIVE');
+
+        const slot = event.slot;
+        const matchEndTime = slot ? new Date(slot.end_at) : null;
+        const matchEnded = matchEndTime ? now > matchEndTime : false;
+
+        let requiresScoreSubmission = false;
+        let submissionDeadline: string | undefined;
+        let deadlinePassed = false;
+
+        if (event.is_creator && event.status === 'CONFIRMED' && matchEnded && !matchResult) {
+            if (matchEndTime) {
+                const deadline = new Date(matchEndTime.getTime() + 24 * 60 * 60 * 1000);
+                submissionDeadline = deadline.toISOString();
+                deadlinePassed = now > deadline;
+                requiresScoreSubmission = true;
+            }
+        }
+
+        return {
+            ...event,
+            bookings: event.bookings ? { ...event.bookings, court_slots: slot } : undefined,
+            participants: participants || [],
+            match_result: matchResult || null,
+            requires_score_submission: requiresScoreSubmission,
+            submission_deadline: submissionDeadline,
+            deadline_passed: deadlinePassed
+        };
+    }));
+
+    return enrichedEvents;
 }

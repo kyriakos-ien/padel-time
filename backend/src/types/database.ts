@@ -10,6 +10,8 @@ export type EventStatus = 'OPEN' | 'FULL' | 'CONFIRMED' | 'EXPIRED' | 'CANCELLED
 export type GenderRule = 'MIXED' | 'SAME_GENDER';
 export type PaymentStatus = 'REQUIRES_ACTION' | 'PROCESSING' | 'SUCCEEDED' | 'FAILED' | 'REFUNDED';
 export type ParticipantStatus = 'ACTIVE' | 'CANCELLED' | 'NO_SHOW';
+export type ParticipantTeam = 'TEAM1' | 'TEAM2';
+export type MatchType = 'COMPETITIVE' | 'FRIENDLY';
 export type MatchResultStatus = 'DRAFT' | 'SUBMITTED' | 'CONFIRMED' | 'DISPUTED';
 export type PayoutStatus = 'PENDING' | 'PAID' | 'FAILED';
 export type AuthProvider = 'PHONE' | 'APPLE' | 'GOOGLE';
@@ -124,6 +126,7 @@ export interface Event {
     slot_id: string;
     creator_user_id: string;
     gender_rule: GenderRule;
+    match_type: MatchType;
     required_level: number;
     join_deadline_at: string;
     slots_total: number;
@@ -139,6 +142,7 @@ export interface EventParticipant {
     id: string;
     event_id: string;
     user_id: string;
+    team: ParticipantTeam | null;
     status: ParticipantStatus;
     payment_id: string | null;
     joined_at: string;

@@ -9,3 +9,5 @@ export { ProfileScreen } from './ProfileScreen';
 export { AchievementsScreen } from './AchievementsScreen';
 export { FriendsScreen } from './FriendsScreen';
 export { SettingsScreen } from './SettingsScreen';
+export { SubmitResultScreen } from './SubmitResultScreen';
+export { ConfirmResultScreen } from './ConfirmResultScreen';

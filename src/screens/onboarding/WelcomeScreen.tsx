@@ -1,6 +1,9 @@
-import React, { useEffect } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, Pressable } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, SafeAreaView, Pressable, Alert, Platform, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
+import * as AuthSession from 'expo-auth-session';
+import * as Crypto from 'expo-crypto';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -10,12 +13,15 @@ import Animated, {
   FadeInUp,
 } from 'react-native-reanimated';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface WelcomeScreenProps {
   navigation: any;
 }
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
+  const { signInWithGoogle } = useAuth();
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const logoScale = useSharedValue(0.8);
   const logoOpacity = useSharedValue(0);
 
@@ -32,19 +38,242 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
     transform: [{ scale: logoScale.value }],
   }));
 
-  const handleAppleLogin = () => {
+  const handleAppleLogin = async () => {
     // TODO: Implement Apple Sign In
-    navigation.navigate('SkillLevel');
+    Alert.alert('Coming Soon', 'Apple Sign-In will be available soon.');
   };
 
-  const handleGoogleLogin = () => {
-    // TODO: Implement Google Sign In
-    navigation.navigate('SkillLevel');
+  const handleGoogleLogin = async () => {
+    try {
+      setIsGoogleLoading(true);
+
+      // NOTE: iOS OAuth clients don't support implicit flow (response_type=id_token)
+      // They require authorization code flow with PKCE, which needs backend changes
+      // For now, use Web client ID on all platforms (it works with implicit flow)
+      // TODO: Implement authorization code flow with PKCE for iOS/Android native clients
+      const clientId = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
+      
+      if (!clientId) {
+        Alert.alert(
+          'Configuration Error',
+          'Google Client ID is not configured. Please add EXPO_PUBLIC_GOOGLE_CLIENT_ID to your .env file.'
+        );
+        setIsGoogleLoading(false);
+        return;
+      }
+
+      const isExpoGo = Constants.appOwnership === 'expo';
+
+      // Configure redirect URI based on platform and environment
+      // For development builds, use localhost (Google Web client accepts this)
+      let redirectUri: string;
+      
+      if (isExpoGo) {
+        // For Expo Go, use the Expo proxy URL
+        redirectUri = 'https://auth.expo.io/@kyriakos_ien/PadelTime';
+        console.log('Using Expo proxy URL for Expo Go');
+      } else {
+        // For development builds, use Expo proxy URL (works better than localhost)
+        // Localhost opens in browser, but Expo proxy handles redirects properly
+        redirectUri = 'https://auth.expo.io/@kyriakos_ien/PadelTime';
+        console.log('Using Expo proxy URL for development build');
+        console.log('⚠️ Note: Make sure this URL is in Google Console');
+      }
+
+      console.log('=== Google OAuth Configuration ===');
+      console.log('Platform:', Platform.OS);
+      console.log('Redirect URI:', redirectUri);
+      console.log('Client ID:', clientId?.substring(0, 20) + '...');
+      console.log('Is Expo Go:', isExpoGo);
+      console.log('');
+      console.log('⚠️ IMPORTANT: Add this EXACT redirect URI to Google Console:');
+      console.log('   ', redirectUri);
+      console.log('⚠️ Using Web client ID (iOS/Android clients require authorization code flow)');
+      
+      // Generate nonce for OpenID Connect implicit flow (required by Google for security)
+      // The nonce prevents replay attacks and must be included in the ID token
+      const randomBytes = await Crypto.getRandomBytesAsync(32);
+      const nonce = Array.from(randomBytes)
+        .map(byte => byte.toString(16).padStart(2, '0'))
+        .join('');
+      
+      console.log('Generated nonce for OAuth request');
+
+      // Google OAuth2 discovery endpoints
+      const discovery: AuthSession.DiscoveryDocument = {
+        authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+        tokenEndpoint: 'https://oauth2.googleapis.com/token',
+        revocationEndpoint: 'https://oauth2.googleapis.com/revoke',
+      };
+
+      // Create the auth request with nonce (required for id_token response type)
+      const request = new AuthSession.AuthRequest({
+        clientId: clientId,
+        scopes: ['openid', 'profile', 'email'],
+        responseType: AuthSession.ResponseType.IdToken,
+        redirectUri,
+        extraParams: {
+          nonce: nonce, // Required for implicit flow security
+        },
+        usePKCE: false, // Not compatible with implicit flow
+      });
+
+      // Prompt the user for authentication
+      console.log('Starting OAuth flow...');
+      console.log('OAuth Request Config:', {
+        clientId: clientId?.substring(0, 30) + '...',
+        redirectUri,
+        responseType: 'id_token',
+        hasNonce: true,
+        platform: Platform.OS,
+      });
+      
+      const result = await request.promptAsync(discovery);
+
+      console.log('Google Sign-In Result Type:', result.type);
+      
+      // Log full result for debugging
+      if (result.type === 'error') {
+        console.error('=== OAuth Error Details ===');
+        console.error('Error:', result.error);
+        console.error('Error Code:', result.error?.code);
+        console.error('Error Message:', result.error?.message);
+        console.error('Error Params:', result.params);
+        
+        // Check for specific Google OAuth errors
+        const errorParam = result.params?.error;
+        const errorDescription = result.params?.error_description;
+        
+        if (errorParam) {
+          console.error('Google OAuth Error Param:', errorParam);
+          console.error('Google OAuth Error Description:', errorDescription);
+        }
+      }
+
+      if (result.type === 'success') {
+        const { id_token, error, error_description } = result.params;
+
+        // Check for errors in the response params (some errors come in success response)
+        if (error) {
+          console.error('OAuth error in response:', error, error_description);
+          Alert.alert(
+            'Sign In Error',
+            error_description || error || 'An error occurred during Google sign-in'
+          );
+          setIsGoogleLoading(false);
+          return;
+        }
+
+        if (!id_token) {
+          console.error('No ID token in response. Params:', result.params);
+          Alert.alert(
+            'Sign In Error',
+            'No ID token received from Google. Please try again.'
+          );
+          setIsGoogleLoading(false);
+          return;
+        }
+
+        console.log('✅ Google ID Token received, length:', id_token.length);
+        
+        // Verify nonce in the ID token (security check)
+        try {
+          const tokenParts = id_token.split('.');
+          if (tokenParts.length === 3) {
+            const base64Url = tokenParts[1];
+            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+            const payload = JSON.parse(
+              decodeURIComponent(
+                atob(base64)
+                  .split('')
+                  .map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+                  .join('')
+              )
+            );
+            
+            // Verify nonce matches (security check)
+            if (payload.nonce !== nonce) {
+              console.error('⚠️ Nonce mismatch! Security check failed');
+              throw new Error('Security check failed: nonce mismatch');
+            }
+            
+            console.log('✅ Nonce verification passed');
+            console.log('Token payload:', {
+              sub: payload.sub,
+              email: payload.email,
+              aud: payload.aud?.substring(0, 20) + '...',
+            });
+          }
+        } catch (decodeError: any) {
+          console.warn('Could not verify nonce (continuing anyway):', decodeError?.message);
+          // Continue - backend will verify the token properly
+        }
+
+        // Send to backend for verification
+        console.log('Sending ID token to backend for verification...');
+        const authResult = await signInWithGoogle(id_token);
+
+        if (!authResult.success) {
+          console.error('❌ Authentication failed:', authResult.error);
+          Alert.alert('Sign In Failed', authResult.error || 'Failed to sign in with Google');
+          setIsGoogleLoading(false);
+          return;
+        }
+
+        // Handle new users who need phone verification
+        if (authResult.requiresPhone) {
+          console.log('✅ New user detected - navigating to phone verification');
+          try {
+            navigation.navigate('PhoneVerification', {
+              source: 'google',
+              googleIdToken: id_token,
+            });
+            console.log('✅ Successfully navigated to PhoneVerification');
+          } catch (navError) {
+            console.error('❌ Navigation error:', navError);
+            Alert.alert('Navigation Error', 'Failed to navigate. Please try again.');
+          }
+          setIsGoogleLoading(false);
+          return;
+        }
+
+        console.log('✅ Existing user - navigating to main app');
+        try {
+          // Existing user - navigate to main app
+          navigation.reset({
+            index: 0,
+            routes: [{ name: 'MainApp' }],
+          });
+          console.log('✅ Successfully navigated to MainApp');
+        } catch (navError) {
+          console.error('❌ Navigation error:', navError);
+          Alert.alert('Navigation Error', 'Failed to navigate. Please try again.');
+        }
+      } else if (result.type === 'error') {
+        console.error('❌ Google Sign-In Error:', result.error);
+        const errorParam = result.params?.error;
+        const errorDescription = result.params?.error_description;
+        const errorMessage = errorDescription || errorParam || result.error?.message || 'An error occurred during Google sign-in';
+        Alert.alert('Sign In Error', errorMessage);
+      } else if (result.type === 'dismiss') {
+        console.log('Google Sign-In dismissed by user');
+        // User dismissed the modal - no action needed
+      } else if (result.type === 'locked') {
+        Alert.alert('Sign In Locked', 'Please unlock your device and try again.');
+      }
+    } catch (error: any) {
+      console.error('Google Sign-In Exception:', error);
+      Alert.alert(
+        'Sign In Error',
+        error.message || 'An error occurred during Google sign-in. Please try again.'
+      );
+    } finally {
+      setIsGoogleLoading(false);
+    }
   };
 
   const handleEmailLogin = () => {
-    // TODO: Implement Email Sign In
-    navigation.navigate('SkillLevel');
+    navigation.navigate('CreateAccount');
   };
 
   return (
@@ -86,10 +315,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
         />
         <LoginButton
           icon="logo-google"
-          label="Continue with Google"
+          label={isGoogleLoading ? "Signing in..." : "Continue with Google"}
           onPress={handleGoogleLogin}
           variant="outline"
           delay={600}
+          disabled={isGoogleLoading}
         />
         <LoginButton
           icon="mail"
@@ -119,6 +349,7 @@ interface LoginButtonProps {
   onPress: () => void;
   variant: 'dark' | 'outline';
   delay: number;
+  disabled?: boolean;
 }
 
 const LoginButton: React.FC<LoginButtonProps> = ({
@@ -127,19 +358,25 @@ const LoginButton: React.FC<LoginButtonProps> = ({
   onPress,
   variant,
   delay,
+  disabled = false,
 }) => {
   const scale = useSharedValue(1);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
+    opacity: disabled ? 0.6 : 1,
   }));
 
   const handlePressIn = () => {
-    scale.value = withSpring(0.97);
+    if (!disabled) {
+      scale.value = withSpring(0.97);
+    }
   };
 
   const handlePressOut = () => {
-    scale.value = withSpring(1);
+    if (!disabled) {
+      scale.value = withSpring(1);
+    }
   };
 
   const isDark = variant === 'dark';
@@ -150,6 +387,7 @@ const LoginButton: React.FC<LoginButtonProps> = ({
         onPress={onPress}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
+        disabled={disabled}
       >
         <Animated.View
           style={[
@@ -158,12 +396,21 @@ const LoginButton: React.FC<LoginButtonProps> = ({
             animatedStyle,
           ]}
         >
-          <Ionicons
-            name={icon}
-            size={22}
-            color={isDark ? colors.background : colors.text}
-            style={styles.buttonIcon}
-          />
+          {!disabled && (
+            <Ionicons
+              name={icon}
+              size={22}
+              color={isDark ? colors.background : colors.text}
+              style={styles.buttonIcon}
+            />
+          )}
+          {disabled && (
+            <ActivityIndicator
+              size="small"
+              color={isDark ? colors.background : colors.text}
+              style={styles.buttonIcon}
+            />
+          )}
           <Text
             style={[
               styles.buttonLabel,

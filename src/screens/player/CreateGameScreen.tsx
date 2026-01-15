@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -6,13 +6,32 @@ import {
   SafeAreaView,
   ScrollView,
   TouchableOpacity,
-  Modal,
-  Animated,
   Dimensions,
+  Alert,
+  ActivityIndicator,
+  Modal,
+  TouchableWithoutFeedback,
+  Platform,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
-import { Button } from '../../components';
+import { Button, PaymentCheckout } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { useBookings } from '../../contexts/BookingsContext';
+import { useEvents } from '../../contexts/EventsContext';
+
+// Payment method types
+type PaymentMethodType = 'apple_pay' | 'card';
+
+interface SavedCard {
+  id: string;
+  last4: string;
+  brand: string;
+  expiryMonth: number;
+  expiryYear: number;
+}
+
+const SAVED_CARD_KEY = '@padeltime_saved_card';
 
 interface CreateGameScreenProps {
   navigation: any;
@@ -22,22 +41,29 @@ interface CreateGameScreenProps {
 type MatchType = 'competitive' | 'friendly';
 type GenderOption = 'all' | 'mixed' | 'same';
 type GameVisibility = 'private' | 'open';
-type SheetView = 'payment' | 'addMethod';
 
 // Mock user data - in real app this would come from user context/store
 const currentUser = {
+  id: 'current-user-id',
   gender: 'male' as 'male' | 'female',
   skillLevel: 'intermediate',
+  firstName: 'John',
+  lastName: 'Doe',
 };
 
-// Mock available courts data
-const availableCourts = [
-  { id: '1', name: 'Court 1', type: 'Indoor', available: true },
-  { id: '2', name: 'Court 2', type: 'Indoor', available: true },
-  { id: '3', name: 'Court 3', type: 'Outdoor', available: true },
-  { id: '4', name: 'Court 4', type: 'Outdoor', available: false },
-  { id: '5', name: 'Court 5', type: 'Indoor', available: true },
-];
+// Types for available slots passed from CourtDetailScreen
+interface AvailableSlotInfo {
+  slotId: string;
+  courtId: string;
+  price: number;
+}
+
+interface CourtInfo {
+  id: string;
+  name: string;
+  type: 'INDOOR' | 'OUTDOOR';
+  is_active: boolean;
+}
 
 const RACKET_RENTAL_PRICE = 5; // euros per racket
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -46,84 +72,107 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   navigation,
   route,
 }) => {
-  const { courtName, courtNumber, date, time, price } = route.params || {
-    courtName: 'Padel Club Barcelona',
-    courtNumber: 'Court 3',
-    date: 'Today',
-    time: '18:00',
-    price: 24,
-  };
+  const {
+    clubId,
+    clubName = 'Padel Club',
+    date = 'Today',
+    time = '18:00',
+    startAt,
+    endAt,
+    availableSlots = [] as AvailableSlotInfo[],
+    courts = [] as CourtInfo[],
+    price = 24,
+  } = route.params || {};
+
+  const { createBooking } = useBookings();
+  const { createEvent } = useEvents();
+
+  // Build court options from passed data
+  const courtOptions = courts.map((court: CourtInfo) => {
+    const slotInfo = availableSlots.find((s: AvailableSlotInfo) => s.courtId === court.id);
+    return {
+      id: court.id,
+      name: court.name,
+      type: court.type === 'INDOOR' ? 'Indoor' : 'Outdoor',
+      available: !!slotInfo,
+      slotId: slotInfo?.slotId || null,
+      price: slotInfo?.price || price,
+    };
+  });
+
+  // Find first available court
+  const firstAvailableCourt = courtOptions.find((c: { available: boolean }) => c.available) || courtOptions[0];
 
   const [matchType, setMatchType] = useState<MatchType>('friendly');
   const [genderOption, setGenderOption] = useState<GenderOption>('all');
   const [gameVisibility, setGameVisibility] = useState<GameVisibility>('open');
-  const [selectedCourt, setSelectedCourt] = useState(availableCourts.find(c => c.available) || availableCourts[0]);
+  const [selectedCourt, setSelectedCourt] = useState(firstAvailableCourt);
   const [racketsNeeded, setRacketsNeeded] = useState(0);
 
-  // Single modal with different views
-  const [showModal, setShowModal] = useState(false);
-  const [sheetView, setSheetView] = useState<SheetView>('payment');
+  // Payment state
+  const [showBookingSummary, setShowBookingSummary] = useState(false);
+  const [showPaymentMethodModal, setShowPaymentMethodModal] = useState(false);
+  const [showPaymentCheckout, setShowPaymentCheckout] = useState(false);
+  const [paymentClientSecret, setPaymentClientSecret] = useState<string | null>(null);
+  const [paymentAmount, setPaymentAmount] = useState(0);
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethodType | null>(null);
+  const [savedCard, setSavedCard] = useState<SavedCard | null>(null);
 
-  const [savedPaymentMethod, setSavedPaymentMethod] = useState<'apple_pay' | 'card' | null>(null);
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'apple_pay' | 'card' | null>(null);
+  // Load saved card on mount
+  useEffect(() => {
+    loadSavedCard();
+  }, []);
 
-  // Animation for view transitions
-  const slideAnim = useRef(new Animated.Value(0)).current;
-  const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
-  const openPaymentSheet = () => {
-    setSheetView('payment');
-    slideAnim.setValue(0);
-    setShowModal(true);
+  const loadSavedCard = async () => {
+    try {
+      const cardJson = await AsyncStorage.getItem(SAVED_CARD_KEY);
+      if (cardJson) {
+        const card = JSON.parse(cardJson) as SavedCard;
+        setSavedCard(card);
+        setSelectedPaymentMethod('card');
+      }
+    } catch (error) {
+      console.error('Failed to load saved card:', error);
+    }
   };
 
-  const closeModal = () => {
-    setShowModal(false);
-    setSheetView('payment');
-    slideAnim.setValue(0);
+  const saveCard = async (card: SavedCard) => {
+    try {
+      await AsyncStorage.setItem(SAVED_CARD_KEY, JSON.stringify(card));
+      setSavedCard(card);
+    } catch (error) {
+      console.error('Failed to save card:', error);
+    }
   };
 
-  const goToAddMethod = () => {
-    Animated.timing(slideAnim, {
-      toValue: -SCREEN_WIDTH,
-      duration: 250,
-      useNativeDriver: true,
-    }).start(() => {
-      setSheetView('addMethod');
-      slideAnim.setValue(SCREEN_WIDTH);
-      Animated.timing(slideAnim, {
-        toValue: 0,
-        duration: 250,
-        useNativeDriver: true,
-      }).start();
-    });
+  const removeSavedCard = async () => {
+    try {
+      await AsyncStorage.removeItem(SAVED_CARD_KEY);
+      setSavedCard(null);
+      setSelectedPaymentMethod(null);
+    } catch (error) {
+      console.error('Failed to remove saved card:', error);
+    }
   };
 
-  const goBackToPayment = () => {
-    Animated.timing(slideAnim, {
-      toValue: SCREEN_WIDTH,
-      duration: 250,
-      useNativeDriver: true,
-    }).start(() => {
-      setSheetView('payment');
-      slideAnim.setValue(-SCREEN_WIDTH);
-      Animated.timing(slideAnim, {
-        toValue: 0,
-        duration: 250,
-        useNativeDriver: true,
-      }).start();
-    });
+  const getCardBrandIcon = (brand: string) => {
+    switch (brand.toLowerCase()) {
+      case 'visa':
+        return 'card';
+      case 'mastercard':
+        return 'card';
+      case 'amex':
+        return 'card';
+      default:
+        return 'card-outline';
+    }
   };
 
-  const handleSelectPaymentMethod = (method: 'apple_pay' | 'card') => {
-    setSelectedPaymentMethod(method);
-    setSavedPaymentMethod(method);
-    goBackToPayment();
-  };
-
-  // Calculate totals
+  // Calculate totals - use selected court's price
   const racketTotal = racketsNeeded * RACKET_RENTAL_PRICE;
-  const courtPrice = gameVisibility === 'private' ? price : Math.ceil(price / 4);
+  const selectedCourtPrice = selectedCourt?.price || price;
+  const courtPrice = gameVisibility === 'private' ? selectedCourtPrice : Math.ceil(selectedCourtPrice / 4);
   const total = courtPrice + racketTotal;
 
   const getGenderLabel = (option: GenderOption) => {
@@ -132,222 +181,172 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
     return currentUser.gender === 'male' ? 'Men Only' : 'Women Only';
   };
 
-  const handleConfirmPayment = () => {
-    closeModal();
-    // TODO: Process payment
-    navigation.goBack();
+  const handleContinueToPayment = () => {
+    // Get the slotId from the selected court
+    const selectedSlotId = selectedCourt?.slotId;
+
+    if (!selectedSlotId) {
+      Alert.alert(
+        'No Court Selected',
+        'Please select an available court to continue.',
+        [{ text: 'OK' }]
+      );
+      return;
+    }
+
+    // Show booking summary modal
+    setShowBookingSummary(true);
   };
 
-  // Render Payment Review content
-  const renderPaymentContent = () => (
-    <>
-      {/* Sheet Header */}
-      <View style={styles.sheetHeader}>
-        <Text style={styles.sheetTitle}>Payment Review</Text>
-        <TouchableOpacity onPress={closeModal}>
-          <Ionicons name="close" size={24} color={colors.text} />
-        </TouchableOpacity>
-      </View>
+  const handleConfirmAndPay = async () => {
+    const selectedSlotId = selectedCourt?.slotId;
+    if (!selectedSlotId) return;
 
-      <ScrollView showsVerticalScrollIndicator={false}>
-        {/* Booking Details */}
-        <View style={styles.sheetSection}>
-          <Text style={styles.sheetSectionTitle}>Booking Details</Text>
-          <View style={styles.detailCard}>
-            <View style={styles.detailRow}>
-              <Ionicons name="calendar-outline" size={20} color={colors.textSecondary} />
-              <Text style={styles.detailText}>{date} at {time}</Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Ionicons name="location-outline" size={20} color={colors.textSecondary} />
-              <Text style={styles.detailText}>{courtName}</Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Ionicons name="grid-outline" size={20} color={colors.textSecondary} />
-              <Text style={styles.detailText}>{selectedCourt.name} ({selectedCourt.type})</Text>
-            </View>
-          </View>
-        </View>
+    setIsProcessingPayment(true);
 
-        {/* Extras - Racket Rental */}
-        <View style={styles.sheetSection}>
-          <Text style={styles.sheetSectionTitle}>Extras</Text>
-          <View style={styles.sheetRacketCard}>
-            <View style={styles.sheetRacketInfo}>
-              <Ionicons name="tennisball-outline" size={22} color={colors.primary} />
-              <View>
-                <Text style={styles.sheetRacketTitle}>Racket Rental</Text>
-                <Text style={styles.sheetRacketPrice}>{RACKET_RENTAL_PRICE}€ each</Text>
-              </View>
-            </View>
-            <View style={styles.sheetRacketCounter}>
-              <TouchableOpacity
-                style={[styles.sheetCounterButton, racketsNeeded === 0 && styles.sheetCounterButtonDisabled]}
-                onPress={() => setRacketsNeeded(Math.max(0, racketsNeeded - 1))}
-                disabled={racketsNeeded === 0}
-              >
-                <Ionicons
-                  name="remove"
-                  size={18}
-                  color={racketsNeeded === 0 ? colors.textTertiary : colors.primary}
-                />
-              </TouchableOpacity>
-              <Text style={styles.sheetCounterValue}>{racketsNeeded}</Text>
-              <TouchableOpacity
-                style={[styles.sheetCounterButton, racketsNeeded === 4 && styles.sheetCounterButtonDisabled]}
-                onPress={() => setRacketsNeeded(Math.min(4, racketsNeeded + 1))}
-                disabled={racketsNeeded === 4}
-              >
-                <Ionicons
-                  name="add"
-                  size={18}
-                  color={racketsNeeded === 4 ? colors.textTertiary : colors.primary}
-                />
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+    try {
+      let result;
+      const totalAmount = total * 100; // Convert to cents
 
-        {/* Price Summary */}
-        <View style={styles.sheetSection}>
-          <Text style={styles.sheetSectionTitle}>Price Summary</Text>
-          <View style={styles.detailCard}>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryRowLabel}>
-                {gameVisibility === 'private' ? 'Court booking' : 'Your share'}
-              </Text>
-              <Text style={styles.summaryRowValue}>{courtPrice}€</Text>
-            </View>
-            {racketsNeeded > 0 && (
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryRowLabel}>Racket rental ({racketsNeeded}x)</Text>
-                <Text style={styles.summaryRowValue}>{racketTotal}€</Text>
-              </View>
-            )}
-            <View style={styles.sheetDivider} />
-            <View style={styles.summaryRow}>
-              <Text style={styles.sheetTotalLabel}>Total</Text>
-              <Text style={styles.sheetTotalValue}>{total}€</Text>
-            </View>
-          </View>
-        </View>
+      if (gameVisibility === 'private') {
+        // Create private booking
+        result = await createBooking(selectedSlotId);
+      } else {
+        // Create public event
+        // Map gender option to API gender rule
+        // 'all' = no restriction, we'll use MIXED as default
+        // 'mixed' = MIXED (strict 2 men + 2 women)
+        // 'same' = SAME_GENDER (all same gender as creator)
+        const genderRule = genderOption === 'same' ? 'SAME_GENDER' : 'MIXED';
+        const apiMatchType = matchType === 'competitive' ? 'COMPETITIVE' : 'FRIENDLY';
 
-        {/* Payment Method */}
-        <View style={styles.sheetSection}>
-          <Text style={styles.sheetSectionTitle}>Payment Method</Text>
-          {savedPaymentMethod ? (
-            <>
-              <TouchableOpacity
-                style={[
-                  styles.paymentMethodOption,
-                  selectedPaymentMethod === 'apple_pay' && styles.paymentMethodOptionActive,
-                ]}
-                onPress={() => setSelectedPaymentMethod('apple_pay')}
-              >
-                <View style={styles.applePayIcon}>
-                  <Ionicons name="logo-apple" size={20} color={colors.textInverse} />
-                </View>
-                <Text style={styles.paymentMethodText}>Apple Pay</Text>
-                {selectedPaymentMethod === 'apple_pay' && (
-                  <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
-                )}
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.paymentMethodOption,
-                  selectedPaymentMethod === 'card' && styles.paymentMethodOptionActive,
-                ]}
-                onPress={() => setSelectedPaymentMethod('card')}
-              >
-                <View style={styles.cardIcon}>
-                  <Ionicons name="card" size={20} color={colors.primary} />
-                </View>
-                <View style={styles.cardInfo}>
-                  <Text style={styles.paymentMethodText}>Debit Card</Text>
-                  <Text style={styles.cardNumber}>•••• 4242</Text>
-                </View>
-                {selectedPaymentMethod === 'card' && (
-                  <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
-                )}
-              </TouchableOpacity>
-            </>
-          ) : (
-            <TouchableOpacity
-              style={styles.addPaymentButton}
-              onPress={goToAddMethod}
-            >
-              <Ionicons name="add-circle-outline" size={24} color={colors.primary} />
-              <Text style={styles.addPaymentText}>Add Payment Method</Text>
-              <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
-            </TouchableOpacity>
-          )}
-        </View>
+        result = await createEvent({
+          slot_id: selectedSlotId,
+          gender_rule: genderRule,
+          match_type: apiMatchType,
+          bring_partner: false,
+        });
+      }
 
-        <View style={{ height: spacing.lg }} />
-      </ScrollView>
+      if (result.success && result.clientSecret) {
+        setPaymentClientSecret(result.clientSecret);
+        setPaymentAmount(totalAmount);
+        setShowBookingSummary(false);
+        setShowPaymentCheckout(true);
+      } else {
+        Alert.alert(
+          'Error',
+          result.error || 'Failed to create booking. Please try again.',
+          [{ text: 'OK' }]
+        );
+      }
+    } catch (error: any) {
+      Alert.alert(
+        'Error',
+        error.message || 'An unexpected error occurred. Please try again.',
+        [{ text: 'OK' }]
+      );
+    } finally {
+      setIsProcessingPayment(false);
+    }
+  };
 
-      {/* Confirm Button */}
-      <View style={styles.sheetBottom}>
-        <Button
-          title={
-            selectedPaymentMethod === 'apple_pay'
-              ? `Pay ${total}€ with Apple Pay`
-              : `Pay ${total}€`
-          }
-          onPress={selectedPaymentMethod ? handleConfirmPayment : goToAddMethod}
-          style={styles.payButton}
-          disabled={!selectedPaymentMethod}
-        />
-      </View>
-    </>
-  );
+  const handlePaymentSuccess = async (paymentIntentId: string) => {
+    setShowPaymentCheckout(false);
 
-  // Render Add Payment Method content
-  const renderAddMethodContent = () => (
-    <>
-      {/* Header with back button */}
-      <View style={styles.sheetHeader}>
-        <TouchableOpacity onPress={goBackToPayment} style={styles.backButtonSmall}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.sheetTitle}>Add Payment Method</Text>
-        <TouchableOpacity onPress={closeModal}>
-          <Ionicons name="close" size={24} color={colors.text} />
-        </TouchableOpacity>
-      </View>
+    // If user added a new card (no saved card yet), save a placeholder
+    // In a real app, you'd get card details from the payment intent via backend
+    if (!savedCard && selectedPaymentMethod !== 'apple_pay') {
+      // Save a placeholder card - in production, fetch actual card details from backend
+      const newCard: SavedCard = {
+        id: paymentIntentId,
+        last4: '4242', // Placeholder - would come from Stripe
+        brand: 'visa', // Placeholder - would come from Stripe
+        expiryMonth: 12,
+        expiryYear: new Date().getFullYear() + 3,
+      };
+      await saveCard(newCard);
+      setSelectedPaymentMethod('card');
+    }
 
-      {/* Payment Options */}
-      <View style={styles.setupContent}>
-        <TouchableOpacity
-          style={styles.setupOption}
-          onPress={() => handleSelectPaymentMethod('apple_pay')}
-        >
-          <View style={styles.applePayIcon}>
-            <Ionicons name="logo-apple" size={24} color={colors.textInverse} />
-          </View>
-          <View style={styles.setupOptionInfo}>
-            <Text style={styles.setupOptionTitle}>Apple Pay</Text>
-            <Text style={styles.setupOptionDescription}>Fast and secure payments</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
-        </TouchableOpacity>
+    Alert.alert(
+      'Payment Successful!',
+      'Your booking has been confirmed.',
+      [
+        {
+          text: 'OK',
+          onPress: () => {
+            navigation.navigate('Home');
+          },
+        },
+      ]
+    );
+  };
 
-        <TouchableOpacity
-          style={styles.setupOption}
-          onPress={() => handleSelectPaymentMethod('card')}
-        >
-          <View style={styles.cardIconLarge}>
-            <Ionicons name="card" size={24} color={colors.primary} />
-          </View>
-          <View style={styles.setupOptionInfo}>
-            <Text style={styles.setupOptionTitle}>Debit or Credit Card</Text>
-            <Text style={styles.setupOptionDescription}>Visa, Mastercard, Amex</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
-        </TouchableOpacity>
-      </View>
-    </>
-  );
+  const handlePaymentError = (error: string) => {
+    setShowPaymentCheckout(false);
+    Alert.alert(
+      'Payment Failed',
+      error || 'Your payment could not be processed. Please try again.',
+      [{ text: 'OK' }]
+    );
+  };
+
+  const handleAddCard = async () => {
+    // When user wants to add a new card, we need to create a booking/event first
+    // to get a payment intent, then show the Stripe checkout
+    const selectedSlotId = selectedCourt?.slotId;
+    if (!selectedSlotId) {
+      Alert.alert('Error', 'Please select a court first.');
+      return;
+    }
+
+    setIsProcessingPayment(true);
+
+    try {
+      let result;
+      const totalAmount = total * 100;
+
+      if (gameVisibility === 'private') {
+        result = await createBooking(selectedSlotId);
+      } else {
+        const genderRule = genderOption === 'same' ? 'SAME_GENDER' : 'MIXED';
+        const apiMatchType = matchType === 'competitive' ? 'COMPETITIVE' : 'FRIENDLY';
+
+        result = await createEvent({
+          slot_id: selectedSlotId,
+          gender_rule: genderRule,
+          match_type: apiMatchType,
+          bring_partner: false,
+        });
+      }
+
+      if (result.success && result.clientSecret) {
+        setPaymentClientSecret(result.clientSecret);
+        setPaymentAmount(totalAmount);
+        setShowBookingSummary(false);
+        setShowPaymentCheckout(true);
+      } else {
+        Alert.alert(
+          'Error',
+          result.error || 'Failed to create booking. Please try again.',
+          [{ text: 'OK' }]
+        );
+      }
+    } catch (error: any) {
+      Alert.alert(
+        'Error',
+        error.message || 'An unexpected error occurred.',
+        [{ text: 'OK' }]
+      );
+    } finally {
+      setIsProcessingPayment(false);
+    }
+  };
+
+  const handlePaymentCancel = () => {
+    setShowPaymentCheckout(false);
+  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -370,14 +369,14 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             <Ionicons name="tennisball" size={24} color={colors.primary} />
           </View>
           <View style={styles.summaryInfo}>
-            <Text style={styles.summaryCourtName}>{courtName}</Text>
+            <Text style={styles.summaryCourtName}>{clubName}</Text>
             <Text style={styles.summaryDateTime}>
               {date} at {time}
             </Text>
           </View>
           <View style={styles.summaryPrice}>
-            <Text style={styles.priceAmount}>{price}€</Text>
-            <Text style={styles.priceLabel}>/hr</Text>
+            <Text style={styles.priceAmount}>{selectedCourtPrice}€</Text>
+            <Text style={styles.priceLabel}>/90min</Text>
           </View>
         </View>
 
@@ -419,7 +418,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             {gameVisibility === 'open' && (
               <View style={styles.visibilityPriceInfo}>
                 <Text style={styles.visibilityPriceLabel}>Your share:</Text>
-                <Text style={styles.visibilityPriceValue}>{Math.ceil(price / 4)}€</Text>
+                <Text style={styles.visibilityPriceValue}>{Math.ceil(selectedCourtPrice / 4)}€</Text>
               </View>
             )}
           </TouchableOpacity>
@@ -459,68 +458,70 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             {gameVisibility === 'private' && (
               <View style={styles.visibilityPriceInfo}>
                 <Text style={styles.visibilityPriceLabel}>Full court:</Text>
-                <Text style={styles.visibilityPriceValue}>{price}€</Text>
+                <Text style={styles.visibilityPriceValue}>{selectedCourtPrice}€</Text>
               </View>
             )}
           </TouchableOpacity>
         </View>
 
         {/* Court Selection */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Select Court</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.courtScrollContent}
-          >
-            {availableCourts.map((court) => (
-              <TouchableOpacity
-                key={court.id}
-                style={[
-                  styles.courtOption,
-                  selectedCourt.id === court.id && styles.courtOptionActive,
-                  !court.available && styles.courtOptionUnavailable,
-                ]}
-                onPress={() => court.available && setSelectedCourt(court)}
-                disabled={!court.available}
-              >
-                <Ionicons
-                  name={court.type === 'Indoor' ? 'home' : 'sunny'}
-                  size={18}
-                  color={
-                    !court.available
-                      ? colors.textTertiary
-                      : selectedCourt.id === court.id
-                      ? colors.primary
-                      : colors.textSecondary
-                  }
-                />
-                <View style={styles.courtTextContainer}>
-                  <Text
-                    style={[
-                      styles.courtName,
-                      selectedCourt.id === court.id && styles.courtNameActive,
-                      !court.available && styles.courtNameUnavailable,
-                    ]}
-                  >
-                    {court.name}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.courtType,
-                      !court.available && styles.courtTypeUnavailable,
-                    ]}
-                  >
-                    {court.available ? court.type : 'Unavailable'}
-                  </Text>
-                </View>
-                {selectedCourt.id === court.id && court.available && (
-                  <Ionicons name="checkmark-circle" size={18} color={colors.primary} />
-                )}
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
+        {courtOptions.length > 0 && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Select Court</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.courtScrollContent}
+            >
+              {courtOptions.map((court: { id: string; name: string; type: string; available: boolean; slotId: string | null; price: number }) => (
+                <TouchableOpacity
+                  key={court.id}
+                  style={[
+                    styles.courtOption,
+                    selectedCourt?.id === court.id && styles.courtOptionActive,
+                    !court.available && styles.courtOptionUnavailable,
+                  ]}
+                  onPress={() => court.available && setSelectedCourt(court)}
+                  disabled={!court.available}
+                >
+                  <Ionicons
+                    name={court.type === 'Indoor' ? 'home' : 'sunny'}
+                    size={18}
+                    color={
+                      !court.available
+                        ? colors.textTertiary
+                        : selectedCourt?.id === court.id
+                        ? colors.primary
+                        : colors.textSecondary
+                    }
+                  />
+                  <View style={styles.courtTextContainer}>
+                    <Text
+                      style={[
+                        styles.courtName,
+                        selectedCourt?.id === court.id && styles.courtNameActive,
+                        !court.available && styles.courtNameUnavailable,
+                      ]}
+                    >
+                      {court.name}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.courtType,
+                        !court.available && styles.courtTypeUnavailable,
+                      ]}
+                    >
+                      {court.available ? `${court.type} - ${court.price}€` : 'Unavailable'}
+                    </Text>
+                  </View>
+                  {selectedCourt?.id === court.id && court.available && (
+                    <Ionicons name="checkmark-circle" size={18} color={colors.primary} />
+                  )}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        )}
 
         {/* Match Type - Only for Open Matches */}
         {gameVisibility === 'open' && (
@@ -708,37 +709,340 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
           <Text style={styles.bottomTotalAmount}>{total}€</Text>
         </View>
         <Button
-          title="Continue to Payment"
-          onPress={openPaymentSheet}
+          title={isProcessingPayment ? 'Processing...' : 'Continue to Payment'}
+          onPress={handleContinueToPayment}
           style={styles.continueButton}
+          disabled={isProcessingPayment}
         />
+        {isProcessingPayment && (
+          <View style={styles.processingOverlay}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={styles.processingText}>Creating booking...</Text>
+          </View>
+        )}
       </View>
 
-      {/* Single Modal for both views */}
+      {/* Payment Review Modal */}
       <Modal
-        visible={showModal}
-        transparent
+        visible={showBookingSummary}
         animationType="slide"
-        onRequestClose={closeModal}
+        transparent={true}
+        onRequestClose={() => setShowBookingSummary(false)}
       >
-        <View style={styles.modalOverlay}>
-          <TouchableOpacity
-            style={styles.modalBackground}
-            activeOpacity={1}
-            onPress={closeModal}
-          />
-          <View style={sheetView === 'payment' ? styles.bottomSheet : styles.setupSheet}>
-            {/* Handle */}
-            <View style={styles.sheetHandleArea}>
-              <View style={styles.sheetHandle} />
-            </View>
+        <TouchableWithoutFeedback onPress={() => setShowBookingSummary(false)}>
+          <View style={styles.modalOverlay}>
+            <TouchableWithoutFeedback>
+              <View style={styles.bottomSheet}>
+                {/* Handle */}
+                <View style={styles.sheetHandleArea}>
+                  <View style={styles.sheetHandle} />
+                </View>
 
-            <Animated.View style={[styles.sheetContent, { transform: [{ translateX: slideAnim }] }]}>
-              {sheetView === 'payment' ? renderPaymentContent() : renderAddMethodContent()}
-            </Animated.View>
+                {/* Header */}
+                <View style={styles.sheetHeader}>
+                  <View style={styles.placeholder} />
+                  <Text style={styles.sheetTitle}>Payment Review</Text>
+                  <TouchableOpacity
+                    style={styles.backButtonSmall}
+                    onPress={() => setShowBookingSummary(false)}
+                  >
+                    <Ionicons name="close" size={24} color={colors.text} />
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView style={styles.sheetContent} showsVerticalScrollIndicator={false}>
+                  {/* Booking Details - No header label */}
+                  <View style={styles.sheetSection}>
+                    <View style={styles.detailRow}>
+                      <Ionicons name="location-outline" size={20} color={colors.textSecondary} />
+                      <Text style={styles.detailText}>{clubName}</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Ionicons name="grid-outline" size={20} color={colors.textSecondary} />
+                      <Text style={styles.detailText}>
+                        {selectedCourt?.name || 'Court'} ({selectedCourt?.type || 'Outdoor'})
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Extras Section */}
+                  <View style={styles.sheetSection}>
+                    <Text style={styles.sheetSectionTitle}>Extras</Text>
+                    <View style={styles.sheetRacketCard}>
+                      <View style={styles.sheetRacketInfo}>
+                        <Ionicons name="tennisball-outline" size={24} color={colors.primary} />
+                        <View>
+                          <Text style={styles.sheetRacketTitle}>Racket Rental</Text>
+                          <Text style={styles.sheetRacketPrice}>{RACKET_RENTAL_PRICE}€ each</Text>
+                        </View>
+                      </View>
+                      <View style={styles.sheetRacketCounter}>
+                        <TouchableOpacity
+                          style={[
+                            styles.sheetCounterButton,
+                            racketsNeeded === 0 && styles.sheetCounterButtonDisabled,
+                          ]}
+                          onPress={() => setRacketsNeeded(Math.max(0, racketsNeeded - 1))}
+                          disabled={racketsNeeded === 0}
+                        >
+                          <Ionicons
+                            name="remove"
+                            size={18}
+                            color={racketsNeeded === 0 ? colors.textTertiary : colors.primary}
+                          />
+                        </TouchableOpacity>
+                        <Text style={styles.sheetCounterValue}>{racketsNeeded}</Text>
+                        <TouchableOpacity
+                          style={[
+                            styles.sheetCounterButton,
+                            racketsNeeded === 4 && styles.sheetCounterButtonDisabled,
+                          ]}
+                          onPress={() => setRacketsNeeded(Math.min(4, racketsNeeded + 1))}
+                          disabled={racketsNeeded === 4}
+                        >
+                          <Ionicons
+                            name="add"
+                            size={18}
+                            color={racketsNeeded === 4 ? colors.textTertiary : colors.primary}
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  </View>
+
+                  {/* Price Summary */}
+                  <View style={styles.sheetSection}>
+                    <Text style={styles.sheetSectionTitle}>Price Summary</Text>
+                    <View style={styles.detailCard}>
+                      <View style={styles.summaryRow}>
+                        <Text style={styles.summaryRowLabel}>
+                          {gameVisibility === 'private' ? 'Court booking' : 'Your share (1/4)'}
+                        </Text>
+                        <Text style={styles.summaryRowValue}>{courtPrice}€</Text>
+                      </View>
+                      {racketsNeeded > 0 && (
+                        <View style={styles.summaryRow}>
+                          <Text style={styles.summaryRowLabel}>
+                            Racket rental ({racketsNeeded}x)
+                          </Text>
+                          <Text style={styles.summaryRowValue}>{racketTotal}€</Text>
+                        </View>
+                      )}
+                      <View style={styles.sheetDivider} />
+                      <View style={styles.summaryRow}>
+                        <Text style={styles.sheetTotalLabel}>Total</Text>
+                        <Text style={styles.sheetTotalValue}>{total}€</Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  {/* Payment Method */}
+                  <View style={styles.sheetSection}>
+                    <Text style={styles.sheetSectionTitle}>Payment Method</Text>
+
+                    {/* Apple Pay Option (iOS only) */}
+                    {Platform.OS === 'ios' && (
+                      <TouchableOpacity
+                        style={[
+                          styles.paymentMethodOption,
+                          selectedPaymentMethod === 'apple_pay' && styles.paymentMethodOptionActive,
+                        ]}
+                        onPress={() => setSelectedPaymentMethod('apple_pay')}
+                      >
+                        <View style={styles.applePayIcon}>
+                          <Ionicons name="logo-apple" size={24} color={colors.textInverse} />
+                        </View>
+                        <Text style={styles.paymentMethodText}>Apple Pay</Text>
+                        <View style={styles.radioOuter}>
+                          {selectedPaymentMethod === 'apple_pay' && <View style={styles.radioInner} />}
+                        </View>
+                      </TouchableOpacity>
+                    )}
+
+                    {/* Saved Card Option */}
+                    {savedCard ? (
+                      <TouchableOpacity
+                        style={[
+                          styles.paymentMethodOption,
+                          selectedPaymentMethod === 'card' && styles.paymentMethodOptionActive,
+                        ]}
+                        onPress={() => setSelectedPaymentMethod('card')}
+                      >
+                        <View style={styles.cardIcon}>
+                          <Ionicons name={getCardBrandIcon(savedCard.brand)} size={24} color={colors.primary} />
+                        </View>
+                        <View style={styles.cardInfo}>
+                          <Text style={styles.paymentMethodText}>
+                            {savedCard.brand.charAt(0).toUpperCase() + savedCard.brand.slice(1)} •••• {savedCard.last4}
+                          </Text>
+                          <Text style={styles.cardNumber}>
+                            Expires {savedCard.expiryMonth.toString().padStart(2, '0')}/{savedCard.expiryYear.toString().slice(-2)}
+                          </Text>
+                        </View>
+                        <View style={styles.radioOuter}>
+                          {selectedPaymentMethod === 'card' && <View style={styles.radioInner} />}
+                        </View>
+                      </TouchableOpacity>
+                    ) : null}
+
+                    {/* Add Payment Method Button */}
+                    <TouchableOpacity
+                      style={styles.addPaymentButton}
+                      onPress={() => setShowPaymentMethodModal(true)}
+                    >
+                      <Ionicons name="add-circle-outline" size={24} color={colors.primary} />
+                      <Text style={styles.addPaymentText}>
+                        {savedCard ? 'Change Payment Method' : 'Add Payment Method'}
+                      </Text>
+                      <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={styles.bottomPadding} />
+                </ScrollView>
+
+                {/* Bottom Action */}
+                <View style={styles.sheetBottom}>
+                  <Button
+                    title={isProcessingPayment ? 'Processing...' : `Pay ${total}€`}
+                    onPress={handleConfirmAndPay}
+                    style={styles.payButton}
+                    disabled={isProcessingPayment || !selectedPaymentMethod}
+                  />
+                </View>
+
+                {isProcessingPayment && (
+                  <View style={styles.processingOverlay}>
+                    <ActivityIndicator size="large" color={colors.primary} />
+                    <Text style={styles.processingText}>Reserving your slot...</Text>
+                  </View>
+                )}
+              </View>
+            </TouchableWithoutFeedback>
           </View>
-        </View>
+        </TouchableWithoutFeedback>
       </Modal>
+
+      {/* Add Payment Method Modal */}
+      <Modal
+        visible={showPaymentMethodModal}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setShowPaymentMethodModal(false)}
+      >
+        <TouchableWithoutFeedback onPress={() => setShowPaymentMethodModal(false)}>
+          <View style={styles.modalOverlay}>
+            <TouchableWithoutFeedback>
+              <View style={styles.setupSheet}>
+                {/* Handle */}
+                <View style={styles.sheetHandleArea}>
+                  <View style={styles.sheetHandle} />
+                </View>
+
+                {/* Header */}
+                <View style={styles.sheetHeader}>
+                  <View style={styles.placeholder} />
+                  <Text style={styles.sheetTitle}>Add Payment Method</Text>
+                  <TouchableOpacity
+                    style={styles.backButtonSmall}
+                    onPress={() => setShowPaymentMethodModal(false)}
+                  >
+                    <Ionicons name="close" size={24} color={colors.text} />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.setupContent}>
+                  {/* Apple Pay Option (iOS only) */}
+                  {Platform.OS === 'ios' && (
+                    <TouchableOpacity
+                      style={styles.setupOption}
+                      onPress={() => {
+                        setSelectedPaymentMethod('apple_pay');
+                        setShowPaymentMethodModal(false);
+                      }}
+                    >
+                      <View style={styles.applePayIcon}>
+                        <Ionicons name="logo-apple" size={24} color={colors.textInverse} />
+                      </View>
+                      <View style={styles.setupOptionInfo}>
+                        <Text style={styles.setupOptionTitle}>Apple Pay</Text>
+                        <Text style={styles.setupOptionDescription}>Pay securely with Face ID or Touch ID</Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+                    </TouchableOpacity>
+                  )}
+
+                  {/* Credit/Debit Card Option */}
+                  <TouchableOpacity
+                    style={styles.setupOption}
+                    onPress={() => {
+                      setShowPaymentMethodModal(false);
+                      // Proceed to card entry - this will trigger Stripe checkout
+                      handleAddCard();
+                    }}
+                  >
+                    <View style={styles.cardIconLarge}>
+                      <Ionicons name="card-outline" size={24} color={colors.primary} />
+                    </View>
+                    <View style={styles.setupOptionInfo}>
+                      <Text style={styles.setupOptionTitle}>Credit / Debit Card</Text>
+                      <Text style={styles.setupOptionDescription}>Add a card for faster checkout</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+                  </TouchableOpacity>
+
+                  {/* Remove Saved Card (if exists) */}
+                  {savedCard && (
+                    <TouchableOpacity
+                      style={[styles.setupOption, { marginTop: spacing.md }]}
+                      onPress={() => {
+                        Alert.alert(
+                          'Remove Card',
+                          `Remove ${savedCard.brand} •••• ${savedCard.last4}?`,
+                          [
+                            { text: 'Cancel', style: 'cancel' },
+                            {
+                              text: 'Remove',
+                              style: 'destructive',
+                              onPress: () => {
+                                removeSavedCard();
+                                setShowPaymentMethodModal(false);
+                              },
+                            },
+                          ]
+                        );
+                      }}
+                    >
+                      <View style={[styles.cardIconLarge, { backgroundColor: colors.error + '20' }]}>
+                        <Ionicons name="trash-outline" size={24} color={colors.error} />
+                      </View>
+                      <View style={styles.setupOptionInfo}>
+                        <Text style={[styles.setupOptionTitle, { color: colors.error }]}>Remove Saved Card</Text>
+                        <Text style={styles.setupOptionDescription}>
+                          {savedCard.brand} •••• {savedCard.last4}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
+
+      {/* Payment Checkout Modal */}
+      {paymentClientSecret && (
+        <PaymentCheckout
+          visible={showPaymentCheckout}
+          clientSecret={paymentClientSecret}
+          amount={paymentAmount}
+          currency="eur"
+          onSuccess={handlePaymentSuccess}
+          onCancel={handlePaymentCancel}
+          onError={handlePaymentError}
+        />
+      )}
     </SafeAreaView>
   );
 };
@@ -829,6 +1133,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.text,
     marginBottom: spacing.md,
+  },
+  sectionSubtitle: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginBottom: spacing.sm,
+    marginTop: -spacing.xs,
   },
   optionRow: {
     flexDirection: 'row',
@@ -1395,5 +1705,21 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryLight + '20',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  processingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+  },
+  processingText: {
+    ...typography.body,
+    color: colors.textInverse,
+    marginTop: spacing.sm,
   },
 });

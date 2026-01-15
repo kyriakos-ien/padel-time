@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,96 +6,120 @@ import {
   SafeAreaView,
   ScrollView,
   TouchableOpacity,
-  Image,
+  RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, Section, Avatar, SkillBadge } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { useAuth } from '../../contexts/AuthContext';
+import { discoveryApi } from '../../services/api/discovery';
+import { eventsApi } from '../../services/api/events';
+import { Club, GameEvent } from '../../services/api/types';
 
 interface HomeScreenProps {
   navigation: any;
 }
 
-// Mock data for UI display
-const upcomingMatches = [
-  {
-    id: '1',
-    courtName: 'Padel Club Barcelona',
-    date: 'Today',
-    time: '18:00',
-    playersNeeded: 1,
-    players: [
-      { name: 'Carlos M.' },
-      { name: 'Miguel R.' },
-      { name: 'You' },
-    ],
-  },
-];
+// Helper to format date for display
+const formatEventDate = (dateString: string): string => {
+  const date = new Date(dateString);
+  const today = new Date();
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
 
-const nearbyCourts = [
-  {
-    id: '1',
-    name: 'Padel Club Barcelona',
-    distance: '1.2 km',
-    rating: 4.8,
-    price: 24,
-    image: null,
-  },
-  {
-    id: '2',
-    name: 'Central Padel',
-    distance: '2.5 km',
-    rating: 4.6,
-    price: 20,
-    image: null,
-  },
-];
+  if (date.toDateString() === today.toDateString()) {
+    return 'Today';
+  } else if (date.toDateString() === tomorrow.toDateString()) {
+    return 'Tomorrow';
+  } else {
+    return date.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' });
+  }
+};
 
-const openMatches = [
-  {
-    id: '1',
-    courtName: 'Central Padel',
-    date: 'Today',
-    time: '20:00',
-    skillLevel: 'intermediate' as const,
-    spotsLeft: 2,
-    totalSpots: 4,
-    pricePerPlayer: 12,
-    organizer: 'Maria S.',
-  },
-  {
-    id: '2',
-    courtName: 'Sport Center Elite',
-    date: 'Tomorrow',
-    time: '10:00',
-    skillLevel: 'advanced' as const,
-    spotsLeft: 1,
-    totalSpots: 4,
-    pricePerPlayer: 15,
-    organizer: 'Pedro L.',
-  },
-  {
-    id: '3',
-    courtName: 'Beach Padel Club',
-    date: 'Tomorrow',
-    time: '18:30',
-    skillLevel: 'beginner' as const,
-    spotsLeft: 3,
-    totalSpots: 4,
-    pricePerPlayer: 10,
-    organizer: 'Ana K.',
-  },
-];
+const formatEventTime = (dateString: string): string => {
+  const date = new Date(dateString);
+  return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+};
+
+// Map numeric level to skill level badge
+const levelToSkillBadge = (level: number): 'beginner' | 'intermediate' | 'advanced' | 'professional' => {
+  if (level <= 3) return 'beginner';
+  if (level <= 5) return 'intermediate';
+  if (level <= 8) return 'advanced';
+  return 'professional';
+};
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
+  const { user } = useAuth();
+  const [nearbyCourts, setNearbyCourts] = useState<Club[]>([]);
+  const [openMatches, setOpenMatches] = useState<GameEvent[]>([]);
+  const [myEvents, setMyEvents] = useState<GameEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const fetchData = useCallback(async () => {
+    try {
+      // Use default location (Athens center) if no location available
+      const lat = 37.9838;
+      const lng = 23.7275;
+
+      const [clubs, events, userEvents] = await Promise.all([
+        discoveryApi.getNearbyClubs({ lat, lng, radius_km: 20 }),
+        eventsApi.getOpenEvents({ lat, lng, radius_km: 20 }),
+        eventsApi.getMyEvents().catch(() => []), // Might fail if not authenticated
+      ]);
+
+      setNearbyCourts(clubs.slice(0, 5)); // Limit to 5 for home screen
+      setOpenMatches(events.slice(0, 5));
+      setMyEvents(userEvents.filter((e: GameEvent) => e.status === 'OPEN' || e.status === 'FULL'));
+    } catch (error) {
+      console.error('Failed to fetch home data:', error);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchData();
+  }, [fetchData]);
+
+  const getGreeting = () => {
+    const hour = new Date().getHours();
+    if (hour < 12) return 'Good morning';
+    if (hour < 18) return 'Good afternoon';
+    return 'Good evening';
+  };
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+        }
+      >
         {/* Header */}
         <View style={styles.header}>
           <View>
-            <Text style={styles.greeting}>Good morning</Text>
-            <Text style={styles.userName}>John</Text>
+            <Text style={styles.greeting}>{getGreeting()}</Text>
+            <Text style={styles.userName}>{user?.first_name || 'Player'}</Text>
           </View>
           <TouchableOpacity style={styles.notificationButton}>
             <Ionicons name="notifications-outline" size={24} color={colors.text} />
@@ -117,91 +141,109 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
           />
         </View>
 
-        {/* Upcoming Matches */}
-        <Section
-          title="Upcoming Matches"
-          actionLabel="See all"
-          onAction={() => {}}
-          style={styles.section}
-        >
-          {upcomingMatches.map((match) => (
-            <Card
-              key={match.id}
-              style={styles.matchCard}
-              onPress={() => navigation.navigate('MatchDetail', { matchId: match.id })}
-            >
-              <View style={styles.matchHeader}>
-                <View style={styles.matchInfo}>
-                  <Text style={styles.matchCourt}>{match.courtName}</Text>
-                  <View style={styles.matchTime}>
-                    <Ionicons
-                      name="time-outline"
-                      size={14}
-                      color={colors.textSecondary}
-                    />
-                    <Text style={styles.matchTimeText}>
-                      {match.date} at {match.time}
+        {/* My Upcoming Matches */}
+        {myEvents.length > 0 && (
+          <Section
+            title="My Upcoming Matches"
+            actionLabel="See all"
+            onAction={() => {}}
+            style={styles.section}
+          >
+            {myEvents.map((event) => {
+              const spotsLeft = event.slots_total - event.slots_filled;
+              const startTime = event.slot?.start_at || '';
+              return (
+                <Card
+                  key={event.id}
+                  style={styles.matchCard}
+                  onPress={() => navigation.navigate('MatchDetail', { matchId: event.id })}
+                >
+                  <View style={styles.matchHeader}>
+                    <View style={styles.matchInfo}>
+                      <Text style={styles.matchCourt}>{event.club?.name || 'Club'}</Text>
+                      <View style={styles.matchTime}>
+                        <Ionicons
+                          name="time-outline"
+                          size={14}
+                          color={colors.textSecondary}
+                        />
+                        <Text style={styles.matchTimeText}>
+                          {startTime ? `${formatEventDate(startTime)} at ${formatEventTime(startTime)}` : 'TBD'}
+                        </Text>
+                      </View>
+                    </View>
+                    {spotsLeft > 0 && (
+                      <View style={styles.playersNeeded}>
+                        <Text style={styles.playersNeededText}>
+                          {spotsLeft} {spotsLeft === 1 ? 'spot' : 'spots'} left
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                  <View style={styles.matchPlayers}>
+                    <View style={styles.playerAvatars}>
+                      {event.participants?.slice(0, 4).map((participant, index) => (
+                        <View
+                          key={participant.id}
+                          style={[styles.playerAvatar, { marginLeft: index > 0 ? -10 : 0 }]}
+                        >
+                          <Avatar
+                            name={participant.user?.first_name || 'Player'}
+                            size="small"
+                          />
+                        </View>
+                      ))}
+                    </View>
+                    <Text style={styles.playerNames}>
+                      {event.participants?.map(p => p.user?.first_name || 'Player').join(', ') || 'No players yet'}
                     </Text>
                   </View>
-                </View>
-                <View style={styles.playersNeeded}>
-                  <Text style={styles.playersNeededText}>
-                    {match.playersNeeded} spot left
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.matchPlayers}>
-                <View style={styles.playerAvatars}>
-                  {match.players.map((player, index) => (
-                    <View
-                      key={index}
-                      style={[styles.playerAvatar, { marginLeft: index > 0 ? -10 : 0 }]}
-                    >
-                      <Avatar name={player.name} size="small" />
-                    </View>
-                  ))}
-                </View>
-                <Text style={styles.playerNames}>
-                  {match.players.map((p) => p.name).join(', ')}
-                </Text>
-              </View>
-            </Card>
-          ))}
-        </Section>
+                </Card>
+              );
+            })}
+          </Section>
+        )}
 
         {/* Nearby Courts */}
         <Section
           title="Nearby Courts"
-          actionLabel="View map"
+          actionLabel="View all"
           onAction={() => navigation.navigate('Courts')}
           style={styles.section}
         >
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.courtsScroll}
-          >
-            {nearbyCourts.map((court) => (
-              <Card
-                key={court.id}
-                style={styles.courtCard}
-                onPress={() => navigation.navigate('CourtDetail', { courtId: court.id })}
-              >
-                <View style={styles.courtImage}>
-                  <Ionicons name="tennisball" size={32} color={colors.textTertiary} />
-                </View>
-                <Text style={styles.courtName}>{court.name}</Text>
-                <View style={styles.courtDetails}>
-                  <View style={styles.courtRating}>
-                    <Ionicons name="star" size={14} color="#FBBF24" />
-                    <Text style={styles.courtRatingText}>{court.rating}</Text>
+          {nearbyCourts.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.courtsScroll}
+            >
+              {nearbyCourts.map((club) => (
+                <Card
+                  key={club.id}
+                  style={styles.courtCard}
+                  onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
+                >
+                  <View style={styles.courtImage}>
+                    <Ionicons name="tennisball" size={32} color={colors.textTertiary} />
                   </View>
-                  <Text style={styles.courtDistance}>{court.distance}</Text>
-                </View>
-                <Text style={styles.courtPrice}>{court.price}€/hr</Text>
-              </Card>
-            ))}
-          </ScrollView>
+                  <Text style={styles.courtName} numberOfLines={1}>{club.name}</Text>
+                  <View style={styles.courtDetails}>
+                    <View style={styles.courtLocation}>
+                      <Ionicons name="location-outline" size={12} color={colors.textSecondary} />
+                      <Text style={styles.courtCity} numberOfLines={1}>{club.city}</Text>
+                    </View>
+                    {club.distance_km !== undefined && (
+                      <Text style={styles.courtDistance}>{club.distance_km.toFixed(1)} km</Text>
+                    )}
+                  </View>
+                </Card>
+              ))}
+            </ScrollView>
+          ) : (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyStateText}>No courts found nearby</Text>
+            </View>
+          )}
         </Section>
 
         {/* Open Matches */}
@@ -211,52 +253,69 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
           onAction={() => navigation.navigate('FindPlayers')}
           style={styles.section}
         >
-          {openMatches.map((match) => (
-            <Card
-              key={match.id}
-              style={styles.openMatchCard}
-              onPress={() => navigation.navigate('MatchDetail', { matchId: match.id })}
-            >
-              <View style={styles.openMatchHeader}>
-                <View style={styles.openMatchInfo}>
-                  <Text style={styles.openMatchCourt}>{match.courtName}</Text>
-                  <View style={styles.openMatchTime}>
-                    <Ionicons
-                      name="time-outline"
-                      size={14}
-                      color={colors.textSecondary}
-                    />
-                    <Text style={styles.openMatchTimeText}>
-                      {match.date} at {match.time}
-                    </Text>
+          {openMatches.length > 0 ? (
+            openMatches.map((event) => {
+              const spotsLeft = event.slots_total - event.slots_filled;
+              const startTime = event.slot?.start_at || '';
+              return (
+                <Card
+                  key={event.id}
+                  style={styles.openMatchCard}
+                  onPress={() => navigation.navigate('MatchDetail', { matchId: event.id })}
+                >
+                  <View style={styles.openMatchHeader}>
+                    <View style={styles.openMatchInfo}>
+                      <Text style={styles.openMatchCourt}>{event.club?.name || 'Club'}</Text>
+                      <View style={styles.openMatchTime}>
+                        <Ionicons
+                          name="time-outline"
+                          size={14}
+                          color={colors.textSecondary}
+                        />
+                        <Text style={styles.openMatchTimeText}>
+                          {startTime ? `${formatEventDate(startTime)} at ${formatEventTime(startTime)}` : 'TBD'}
+                        </Text>
+                      </View>
+                    </View>
+                    <SkillBadge level={levelToSkillBadge(event.required_level)} />
                   </View>
-                </View>
-                <SkillBadge level={match.skillLevel} />
-              </View>
-              <View style={styles.openMatchFooter}>
-                <View style={styles.openMatchSpots}>
-                  <View style={styles.spotsIndicator}>
-                    {[...Array(match.totalSpots)].map((_, i) => (
-                      <View
-                        key={i}
-                        style={[
-                          styles.spotDot,
-                          i < match.totalSpots - match.spotsLeft && styles.spotDotFilled,
-                        ]}
-                      />
-                    ))}
+                  <View style={styles.openMatchFooter}>
+                    <View style={styles.openMatchSpots}>
+                      <View style={styles.spotsIndicator}>
+                        {[...Array(event.slots_total)].map((_, i) => (
+                          <View
+                            key={i}
+                            style={[
+                              styles.spotDot,
+                              i < event.slots_filled && styles.spotDotFilled,
+                            ]}
+                          />
+                        ))}
+                      </View>
+                      <Text style={styles.spotsText}>
+                        {spotsLeft} {spotsLeft === 1 ? 'spot' : 'spots'} left
+                      </Text>
+                    </View>
+                    <View style={styles.matchTypeTag}>
+                      <Text style={styles.matchTypeText}>
+                        {event.match_type === 'COMPETITIVE' ? 'Competitive' : 'Friendly'}
+                      </Text>
+                    </View>
                   </View>
-                  <Text style={styles.spotsText}>
-                    {match.spotsLeft} {match.spotsLeft === 1 ? 'spot' : 'spots'} left
-                  </Text>
-                </View>
-                <View style={styles.openMatchPrice}>
-                  <Text style={styles.priceAmount}>{match.pricePerPlayer}€</Text>
-                  <Text style={styles.priceLabel}>/player</Text>
-                </View>
-              </View>
-            </Card>
-          ))}
+                </Card>
+              );
+            })
+          ) : (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyStateText}>No open matches nearby</Text>
+              <TouchableOpacity
+                style={styles.createMatchButton}
+                onPress={() => navigation.navigate('CreateGame')}
+              >
+                <Text style={styles.createMatchButtonText}>Create a match</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </Section>
 
         <View style={styles.bottomPadding} />
@@ -288,6 +347,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  loadingContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   header: {
     flexDirection: 'row',
@@ -430,27 +494,43 @@ const styles = StyleSheet.create({
   courtDetails: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.xs,
+    justifyContent: 'space-between',
   },
-  courtRating: {
+  courtLocation: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
+    flex: 1,
   },
-  courtRatingText: {
+  courtCity: {
     ...typography.caption,
-    color: colors.text,
-    fontWeight: '500',
+    color: colors.textSecondary,
+    flex: 1,
   },
   courtDistance: {
     ...typography.caption,
-    color: colors.textSecondary,
-  },
-  courtPrice: {
-    ...typography.bodySmall,
-    fontWeight: '600',
     color: colors.primary,
+    fontWeight: '500',
+  },
+  emptyState: {
+    paddingVertical: spacing.xl,
+    alignItems: 'center',
+  },
+  emptyStateText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    marginBottom: spacing.md,
+  },
+  createMatchButton: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.primary,
+    borderRadius: borderRadius.md,
+  },
+  createMatchButtonText: {
+    ...typography.body,
+    color: colors.textInverse,
+    fontWeight: '600',
   },
   openMatchCard: {
     marginBottom: spacing.sm,
@@ -512,17 +592,16 @@ const styles = StyleSheet.create({
     ...typography.bodySmall,
     color: colors.textSecondary,
   },
-  openMatchPrice: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
+  matchTypeTag: {
+    backgroundColor: colors.backgroundSecondary,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: borderRadius.sm,
   },
-  priceAmount: {
-    ...typography.h3,
-    color: colors.primary,
-  },
-  priceLabel: {
+  matchTypeText: {
     ...typography.caption,
     color: colors.textSecondary,
+    fontWeight: '500',
   },
   bottomPadding: {
     height: spacing.xxl,

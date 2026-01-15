@@ -1,14 +1,30 @@
 import { createClient } from '@supabase/supabase-js';
 import { Database } from '../types/database';
+import dotenv from 'dotenv';
+dotenv.config();
 
-if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    throw new Error('Missing Supabase environment variables');
+
+// Extract validated environment variables (TypeScript now knows these are strings)
+const supabaseUrl = process.env.SUPABASE_URL as string;
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY as string;
+const supabaseAnonKey = process.env.SUPABASE_ANON_KEY as string;
+
+// Check for required environment variables and provide helpful error messages
+const missingVars: string[] = [];
+if (!process.env.SUPABASE_URL) missingVars.push('SUPABASE_URL');
+if (!process.env.SUPABASE_SERVICE_ROLE_KEY) missingVars.push('SUPABASE_SERVICE_ROLE_KEY');
+if (!process.env.SUPABASE_ANON_KEY) missingVars.push('SUPABASE_ANON_KEY');
+
+if (missingVars.length > 0) {
+    throw new Error(
+        `Missing Supabase environment variables: ${missingVars.join(', ')}\n` +
+        `Please ensure these are set in your .env file in the backend directory.`
+    );
 }
-
 // Service role client for backend operations (bypasses RLS)
 export const supabase = createClient<Database>(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    supabaseUrl,
+    supabaseServiceKey,
     {
         auth: {
             autoRefreshToken: false,
@@ -19,8 +35,8 @@ export const supabase = createClient<Database>(
 
 // Anon client for auth operations
 export const supabaseAnon = createClient<Database>(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_ANON_KEY!,
+    supabaseUrl,
+    supabaseAnonKey,
     {
         auth: {
             autoRefreshToken: true,

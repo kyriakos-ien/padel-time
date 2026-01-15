@@ -6,10 +6,14 @@ import {
   SafeAreaView,
   TouchableOpacity,
   ScrollView,
+  Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Button, Input } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { useAuth } from '../../contexts/AuthContext';
+import { Gender } from '../../services/api/types';
 
 interface CreateAccountScreenProps {
   navigation: any;
@@ -18,20 +22,42 @@ interface CreateAccountScreenProps {
 export const CreateAccountScreen: React.FC<CreateAccountScreenProps> = ({
   navigation,
 }) => {
-  const [name, setName] = useState('');
+  const { signUpWithEmail, isLoading } = useAuth();
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [gender, setGender] = useState<Gender | null>(null);
 
-  const handleCreateAccount = () => {
-    // In a real app, this would create the account
-    navigation.reset({
-      index: 0,
-      routes: [{ name: 'MainApp' }],
+  const handleCreateAccount = async () => {
+    if (!gender) {
+      Alert.alert('Required', 'Please select your gender');
+      return;
+    }
+
+    const result = await signUpWithEmail({
+      email: email.trim(),
+      password,
+      first_name: firstName.trim(),
+      last_name: lastName.trim(),
+      gender,
     });
+
+    if (result.success) {
+      // Navigate to onboarding flow (SkillLevel)
+      navigation.navigate('SkillLevel');
+    } else {
+      Alert.alert('Sign Up Failed', result.error || 'Failed to create account');
+    }
   };
 
-  const isValid = name.length > 0 && email.length > 0 && password.length >= 8;
+  const isValid =
+    firstName.length > 0 &&
+    lastName.length > 0 &&
+    email.length > 0 &&
+    password.length >= 8 &&
+    gender !== null;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -44,7 +70,7 @@ export const CreateAccountScreen: React.FC<CreateAccountScreenProps> = ({
         </TouchableOpacity>
         <View style={styles.progressContainer}>
           <View style={styles.progressBar}>
-            <View style={[styles.progressFill, { width: '100%' }]} />
+            <View style={[styles.progressFill, { width: '25%' }]} />
           </View>
         </View>
       </View>
@@ -55,16 +81,26 @@ export const CreateAccountScreen: React.FC<CreateAccountScreenProps> = ({
           Join the PadelTime community today
         </Text>
 
-        <Input
-          label="Full Name"
-          placeholder="Enter your name"
-          value={name}
-          onChangeText={setName}
-          autoCapitalize="words"
-          leftIcon={
-            <Ionicons name="person-outline" size={20} color={colors.textTertiary} />
-          }
-        />
+        <View style={styles.nameRow}>
+          <View style={styles.nameInput}>
+            <Input
+              label="First Name"
+              placeholder="First name"
+              value={firstName}
+              onChangeText={setFirstName}
+              autoCapitalize="words"
+            />
+          </View>
+          <View style={styles.nameInput}>
+            <Input
+              label="Last Name"
+              placeholder="Last name"
+              value={lastName}
+              onChangeText={setLastName}
+              autoCapitalize="words"
+            />
+          </View>
+        </View>
 
         <Input
           label="Email"
@@ -103,21 +139,49 @@ export const CreateAccountScreen: React.FC<CreateAccountScreenProps> = ({
           }
         />
 
-        <View style={styles.socialDivider}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>or continue with</Text>
-          <View style={styles.dividerLine} />
-        </View>
-
-        <View style={styles.socialButtons}>
-          <TouchableOpacity style={styles.socialButton}>
-            <Ionicons name="logo-google" size={24} color={colors.text} />
+        <Text style={styles.genderLabel}>Gender</Text>
+        <View style={styles.genderButtons}>
+          <TouchableOpacity
+            style={[
+              styles.genderButton,
+              gender === 'MALE' && styles.genderButtonSelected,
+            ]}
+            onPress={() => setGender('MALE')}
+          >
+            <Ionicons
+              name="male"
+              size={24}
+              color={gender === 'MALE' ? colors.primary : colors.textSecondary}
+            />
+            <Text
+              style={[
+                styles.genderButtonText,
+                gender === 'MALE' && styles.genderButtonTextSelected,
+              ]}
+            >
+              Male
+            </Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.socialButton}>
-            <Ionicons name="logo-apple" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.socialButton}>
-            <Ionicons name="logo-facebook" size={24} color="#1877F2" />
+          <TouchableOpacity
+            style={[
+              styles.genderButton,
+              gender === 'FEMALE' && styles.genderButtonSelected,
+            ]}
+            onPress={() => setGender('FEMALE')}
+          >
+            <Ionicons
+              name="female"
+              size={24}
+              color={gender === 'FEMALE' ? colors.primary : colors.textSecondary}
+            />
+            <Text
+              style={[
+                styles.genderButtonText,
+                gender === 'FEMALE' && styles.genderButtonTextSelected,
+              ]}
+            >
+              Female
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -130,12 +194,18 @@ export const CreateAccountScreen: React.FC<CreateAccountScreenProps> = ({
 
       <View style={styles.footer}>
         <Button
-          title="Create Account"
+          title={isLoading ? "Creating Account..." : "Create Account"}
           onPress={handleCreateAccount}
           size="large"
           style={styles.button}
-          disabled={!isValid}
+          disabled={!isValid || isLoading}
         />
+        <View style={styles.loginPrompt}>
+          <Text style={styles.loginText}>Already have an account? </Text>
+          <TouchableOpacity onPress={() => navigation.navigate('Login')}>
+            <Text style={styles.loginLink}>Log in</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </SafeAreaView>
   );
@@ -187,41 +257,54 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginBottom: spacing.xl,
   },
-  socialDivider: {
+  nameRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: spacing.lg,
+    gap: spacing.md,
   },
-  dividerLine: {
+  nameInput: {
     flex: 1,
-    height: 1,
-    backgroundColor: colors.border,
   },
-  dividerText: {
-    ...typography.bodySmall,
-    color: colors.textTertiary,
-    marginHorizontal: spacing.md,
+  genderLabel: {
+    ...typography.body,
+    color: colors.text,
+    fontWeight: '500',
+    marginBottom: spacing.sm,
+    marginTop: spacing.sm,
   },
-  socialButtons: {
+  genderButtons: {
     flexDirection: 'row',
-    justifyContent: 'center',
     gap: spacing.md,
     marginBottom: spacing.lg,
   },
-  socialButton: {
-    width: 56,
-    height: 56,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+  genderButton: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: spacing.md,
+    borderRadius: borderRadius.md,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    gap: spacing.sm,
+  },
+  genderButtonSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryLight + '10',
+  },
+  genderButtonText: {
+    ...typography.body,
+    color: colors.textSecondary,
+  },
+  genderButtonTextSelected: {
+    color: colors.primary,
+    fontWeight: '600',
   },
   terms: {
     ...typography.caption,
     color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 18,
+    marginTop: spacing.md,
   },
   link: {
     color: colors.primary,
@@ -234,5 +317,19 @@ const styles = StyleSheet.create({
   },
   button: {
     width: '100%',
+  },
+  loginPrompt: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginTop: spacing.md,
+  },
+  loginText: {
+    ...typography.body,
+    color: colors.textSecondary,
+  },
+  loginLink: {
+    ...typography.body,
+    color: colors.primary,
+    fontWeight: '600',
   },
 });

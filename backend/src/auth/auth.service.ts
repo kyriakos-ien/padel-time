@@ -1,9 +1,13 @@
 import jwt from 'jsonwebtoken';
+import bcrypt from 'bcrypt';
 import { Twilio } from 'twilio';
+import { OAuth2Client } from 'google-auth-library';
 import supabase from '../db/client';
 import { User, Gender } from '../types/database';
 import { BadRequestError, UnauthorizedError } from '../utils/errors';
 import { logger } from '../utils/logger';
+
+const BCRYPT_ROUNDS = 10;
 
 const twilioClient = new Twilio(
     process.env.TWILIO_ACCOUNT_SID!,
@@ -12,6 +16,10 @@ const twilioClient = new Twilio(
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
+
+// Initialize Google OAuth2Client
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
+const googleClient = GOOGLE_CLIENT_ID ? new OAuth2Client(GOOGLE_CLIENT_ID) : null;
 
 // In-memory OTP store (use Redis in production)
 const otpStore = new Map<string, { code: string; expiresAt: number }>();
@@ -36,6 +44,15 @@ interface GoogleSignInData {
     gender?: Gender;
 }
 
+interface CompleteGoogleSignUpData {
+    google_id_token: string;
+    phone_number: string;
+    otp_code: string;
+    first_name: string;
+    last_name: string;
+    gender: Gender;
+}
+
 interface AuthResult {
     user: User;
     token: string;
@@ -43,10 +60,37 @@ interface AuthResult {
     requiresPhone?: boolean;
 }
 
+interface EmailSignUpData {
+    email: string;
+    password: string;
+    first_name: string;
+    last_name: string;
+    gender: Gender;
+}
+
+interface EmailLoginData {
+    email: string;
+    password: string;
+}
+
+// Dev mode: use fixed OTP code for testing (set DEV_MODE=true in .env)
+const DEV_MODE = process.env.DEV_MODE === 'true' || process.env.NODE_ENV === 'development';
+const DEV_OTP_CODE = '123456';
+
 /**
  * Send OTP to phone number
  */
 export async function sendPhoneOTP(phoneNumber: string): Promise<void> {
+    // In dev mode, use fixed code and skip SMS
+    if (DEV_MODE) {
+        otpStore.set(phoneNumber, {
+            code: DEV_OTP_CODE,
+            expiresAt: Date.now() + 10 * 60 * 1000
+        });
+        logger.info(`[DEV MODE] OTP for ${phoneNumber}: ${DEV_OTP_CODE}`);
+        return;
+    }
+
     // Generate 6-digit OTP
     const code = Math.floor(100000 + Math.random() * 900000).toString();
 
@@ -198,7 +242,7 @@ export async function signInWithApple(data: AppleSignInData): Promise<AuthResult
  * Sign in with Google
  */
 export async function signInWithGoogle(data: GoogleSignInData): Promise<AuthResult> {
-    // Verify Google ID token (simplified - use proper verification in production)
+    // Verify Google ID token
     const googleUser = await verifyGoogleToken(data.id_token);
 
     // Check if identity exists
@@ -226,8 +270,108 @@ export async function signInWithGoogle(data: GoogleSignInData): Promise<AuthResu
         return { user, token, isNewUser: false, requiresPhone: !user.phone_number };
     }
 
-    // New user - requires phone number
-    throw new BadRequestError('Phone number required for new users');
+    // New user - requires phone number and profile info
+    // Return a response indicating signup is needed
+    return {
+        user: null as any,
+        token: '',
+        isNewUser: true,
+        requiresPhone: true
+    };
+}
+
+/**
+ * Complete Google sign up after phone verification
+ */
+export async function completeGoogleSignUp(data: CompleteGoogleSignUpData): Promise<AuthResult> {
+    const { google_id_token, phone_number, otp_code, first_name, last_name, gender } = data;
+
+    // Verify OTP
+    const storedOTP = otpStore.get(phone_number);
+    if (!storedOTP) {
+        throw new UnauthorizedError('Invalid or expired verification code');
+    }
+
+    if (storedOTP.code !== otp_code) {
+        throw new UnauthorizedError('Invalid verification code');
+    }
+
+    if (Date.now() > storedOTP.expiresAt) {
+        otpStore.delete(phone_number);
+        throw new UnauthorizedError('Verification code expired');
+    }
+
+    // Clear OTP
+    otpStore.delete(phone_number);
+
+    // Verify Google token
+    const googleUser = await verifyGoogleToken(google_id_token);
+
+    // Check if Google identity already exists
+    const { data: existingIdentity } = await supabase
+        .from('user_auth_identities')
+        .select('user_id')
+        .eq('provider', 'GOOGLE')
+        .eq('provider_subject', googleUser.sub)
+        .single();
+
+    if (existingIdentity) {
+        throw new BadRequestError('Google account already linked to another user');
+    }
+
+    // Check if phone number already exists
+    const { data: existingUserByPhone } = await supabase
+        .from('users')
+        .select('*')
+        .eq('phone_number', phone_number)
+        .is('deleted_at', null)
+        .single();
+
+    if (existingUserByPhone) {
+        throw new BadRequestError('Phone number already registered');
+    }
+
+    // Create new user
+    const { data: newUser, error: userError } = await supabase
+        .from('users')
+        .insert({
+            first_name,
+            last_name,
+            phone_number,
+            phone_verified_at: new Date().toISOString(),
+            email: googleUser.email || null,
+            gender,
+            role: 'USER',
+            level: 1,
+            points: 0,
+            trust_score: 5.0
+        })
+        .select()
+        .single();
+
+    if (userError || !newUser) {
+        logger.error('Failed to create user', userError);
+        throw new BadRequestError('Failed to create user account');
+    }
+
+    // Create Google auth identity
+    const { error: identityError } = await supabase
+        .from('user_auth_identities')
+        .insert({
+            user_id: newUser.id,
+            provider: 'GOOGLE',
+            provider_subject: googleUser.sub
+        });
+
+    if (identityError) {
+        logger.error('Failed to create Google identity', identityError);
+        // Rollback: delete the user if identity creation fails
+        await supabase.from('users').delete().eq('id', newUser.id);
+        throw new BadRequestError('Failed to link Google account');
+    }
+
+    const token = generateToken(newUser);
+    return { user: newUser, token, isNewUser: true };
 }
 
 /**
@@ -256,12 +400,40 @@ async function verifyAppleToken(idToken: string): Promise<string> {
 }
 
 /**
- * Verify Google ID token (placeholder - implement proper verification)
+ * Verify Google ID token
  */
 async function verifyGoogleToken(idToken: string): Promise<any> {
-    // TODO: Implement proper Google ID token verification
-    // Use google-auth-library
-    return { sub: 'google_user_id', email: 'user@example.com', given_name: 'John', family_name: 'Doe' };
+    if (!googleClient) {
+        logger.warn('Google Client ID not configured, skipping token verification');
+        // In development, you might want to decode the token without verification
+        // For production, this should throw an error
+        throw new BadRequestError('Google authentication not configured');
+    }
+
+    try {
+        const ticket = await googleClient.verifyIdToken({
+            idToken,
+            audience: GOOGLE_CLIENT_ID,
+        });
+
+        const payload = ticket.getPayload();
+        if (!payload) {
+            throw new UnauthorizedError('Invalid Google token payload');
+        }
+
+        return {
+            sub: payload.sub,
+            email: payload.email,
+            email_verified: payload.email_verified || false,
+            given_name: payload.given_name,
+            family_name: payload.family_name,
+            name: payload.name,
+            picture: payload.picture,
+        };
+    } catch (error: any) {
+        logger.error('Google token verification failed', error);
+        throw new UnauthorizedError('Invalid or expired Google token');
+    }
 }
 
 /**
@@ -273,4 +445,166 @@ export function verifyToken(token: string): any {
     } catch (error) {
         throw new UnauthorizedError('Invalid token');
     }
+}
+
+/**
+ * Sign up with email and password
+ */
+export async function signUpWithEmail(data: EmailSignUpData): Promise<AuthResult> {
+    const { email, password, first_name, last_name, gender } = data;
+
+    // Check if email already exists
+    const { data: existingUser } = await supabase
+        .from('users')
+        .select('id')
+        .eq('email', email.toLowerCase())
+        .is('deleted_at', null)
+        .single();
+
+    if (existingUser) {
+        throw new BadRequestError('Email already registered');
+    }
+
+    // Hash password
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+
+    // Create user
+    const { data: newUser, error } = await supabase
+        .from('users')
+        .insert({
+            first_name,
+            last_name,
+            email: email.toLowerCase(),
+            password_hash: passwordHash,
+            gender,
+            role: 'USER',
+            level: 1,
+            points: 0,
+            trust_score: 5.0
+        })
+        .select()
+        .single();
+
+    if (error || !newUser) {
+        logger.error('Failed to create user', error);
+        throw new BadRequestError('Failed to create user account');
+    }
+
+    // Create auth identity for email
+    await supabase.from('user_auth_identities').insert({
+        user_id: newUser.id,
+        provider: 'EMAIL',
+        provider_subject: email.toLowerCase()
+    });
+
+    // Generate JWT
+    const token = generateToken(newUser);
+
+    logger.info(`New user created via email: ${email}`);
+
+    return { user: newUser, token, isNewUser: true };
+}
+
+/**
+ * Login with email and password
+ */
+export async function loginWithEmail(data: EmailLoginData): Promise<AuthResult> {
+    const { email, password } = data;
+
+    // Find user by email
+    const { data: user, error } = await supabase
+        .from('users')
+        .select('*')
+        .eq('email', email.toLowerCase())
+        .is('deleted_at', null)
+        .single();
+
+    if (error || !user) {
+        throw new UnauthorizedError('Invalid email or password');
+    }
+
+    // Check if user has a password (they might have signed up with social auth)
+    if (!user.password_hash) {
+        throw new BadRequestError('Please sign in with the method you used to create your account');
+    }
+
+    // Verify password
+    const isPasswordValid = await bcrypt.compare(password, user.password_hash);
+    if (!isPasswordValid) {
+        throw new UnauthorizedError('Invalid email or password');
+    }
+
+    // Generate JWT
+    const token = generateToken(user);
+
+    logger.info(`User logged in via email: ${email}`);
+
+    return { user, token, isNewUser: false };
+}
+
+/**
+ * Verify phone and link to existing user account
+ */
+export async function verifyAndLinkPhone(
+    userId: string,
+    phoneNumber: string,
+    code: string
+): Promise<User> {
+    // Verify OTP
+    const storedOTP = otpStore.get(phoneNumber);
+    if (!storedOTP) {
+        throw new UnauthorizedError('Invalid or expired verification code');
+    }
+
+    if (storedOTP.code !== code) {
+        throw new UnauthorizedError('Invalid verification code');
+    }
+
+    if (Date.now() > storedOTP.expiresAt) {
+        otpStore.delete(phoneNumber);
+        throw new UnauthorizedError('Verification code expired');
+    }
+
+    // Clear OTP
+    otpStore.delete(phoneNumber);
+
+    // Check if phone is already used by another user
+    const { data: existingUser } = await supabase
+        .from('users')
+        .select('id')
+        .eq('phone_number', phoneNumber)
+        .is('deleted_at', null)
+        .neq('id', userId)
+        .single();
+
+    if (existingUser) {
+        throw new BadRequestError('Phone number is already linked to another account');
+    }
+
+    // Update user with phone number
+    const { data: updatedUser, error } = await supabase
+        .from('users')
+        .update({
+            phone_number: phoneNumber,
+            phone_verified_at: new Date().toISOString()
+        })
+        .eq('id', userId)
+        .select()
+        .single();
+
+    if (error || !updatedUser) {
+        logger.error('Failed to link phone number', error);
+        throw new BadRequestError('Failed to link phone number');
+    }
+
+    // Create auth identity for phone
+    await supabase.from('user_auth_identities').insert({
+        user_id: userId,
+        provider: 'PHONE',
+        provider_subject: phoneNumber
+    });
+
+    logger.info(`Phone verified and linked for user: ${userId}`);
+
+    return updatedUser;
 }

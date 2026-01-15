@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   ScrollView,
   TouchableOpacity,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -16,8 +17,11 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, Avatar, SkillBadge, Section } from '../../components';
+import { Card, Avatar, SkillBadge, Section, Button } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { eventsApi, getErrorMessage } from '../../services/api';
+import { GameEvent } from '../../services/api/types';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface ProfileScreenProps {
   navigation: any;
@@ -108,38 +112,22 @@ const friends = [
   { id: '5', name: 'Miguel S.', skillLevel: 'professional' as const, online: true },
 ];
 
-const recentMatches = [
-  {
-    id: '1',
-    date: 'Today',
-    time: '18:00',
-    venue: 'Padel Club Barcelona',
-    result: 'won' as const,
-    score: '6-4, 6-3',
-    partner: 'Carlos M.',
-    opponents: ['Maria L.', 'David G.'],
-  },
-  {
-    id: '2',
-    date: 'Yesterday',
-    time: '10:00',
-    venue: 'Sport Center Madrid',
-    result: 'lost' as const,
-    score: '4-6, 3-6',
-    partner: 'Elena R.',
-    opponents: ['Miguel S.', 'Ana P.'],
-  },
-  {
-    id: '3',
-    date: 'Dec 28',
-    time: '19:30',
-    venue: 'Padel Club Barcelona',
-    result: 'won' as const,
-    score: '6-2, 7-5',
-    partner: 'Maria L.',
-    opponents: ['Carlos M.', 'David G.'],
-  },
-];
+// Match data type for display
+interface MatchDisplayData {
+  id: string;
+  date: string;
+  time: string;
+  venue: string;
+  result?: 'won' | 'lost';
+  score?: string;
+  partner?: string;
+  opponents?: string[];
+  requiresScoreSubmission?: boolean;
+  isCreator?: boolean;
+  deadlinePassed?: boolean;
+  matchResultId?: string;
+  event: GameEvent;
+}
 
 // Preference Button Component
 interface PreferenceButtonProps {
@@ -306,47 +294,192 @@ const FriendCard: React.FC<FriendCardProps> = ({ friend }) => {
 
 // Match Card Component
 interface MatchCardProps {
-  match: typeof recentMatches[0];
+  match: MatchDisplayData;
   onPress?: () => void;
+  onSubmitScore?: () => void;
 }
 
-const MatchCard: React.FC<MatchCardProps> = ({ match, onPress }) => {
+const MatchCard: React.FC<MatchCardProps> = ({ match, onPress, onSubmitScore }) => {
   const isWin = match.result === 'won';
+  const hasResult = match.result !== undefined;
+  const showSubmitButton = match.requiresScoreSubmission && match.isCreator && !match.deadlinePassed;
 
   return (
-    <TouchableOpacity style={styles.matchCard} onPress={onPress} activeOpacity={0.7}>
-      <View style={styles.matchHeader}>
-        <View style={styles.matchDateContainer}>
-          <Text style={styles.matchDate}>{match.date}</Text>
-          <Text style={styles.matchTime}>{match.time}</Text>
+    <View style={styles.matchCard}>
+      <TouchableOpacity onPress={onPress} activeOpacity={0.7} disabled={!hasResult}>
+        <View style={styles.matchHeader}>
+          <View style={styles.matchDateContainer}>
+            <Text style={styles.matchDate}>{match.date}</Text>
+            <Text style={styles.matchTime}>{match.time}</Text>
+          </View>
+          {hasResult && (
+            <View style={[styles.matchResultBadge, isWin ? styles.matchWon : styles.matchLost]}>
+              <Text style={[styles.matchResultText, isWin ? styles.matchWonText : styles.matchLostText]}>
+                {isWin ? 'Won' : 'Lost'}
+              </Text>
+            </View>
+          )}
+          {showSubmitButton && (
+            <View style={styles.urgentBadge}>
+              <Ionicons name="alert-circle" size={14} color={colors.warning} />
+            </View>
+          )}
         </View>
-        <View style={[styles.matchResultBadge, isWin ? styles.matchWon : styles.matchLost]}>
-          <Text style={[styles.matchResultText, isWin ? styles.matchWonText : styles.matchLostText]}>
-            {isWin ? 'Won' : 'Lost'}
-          </Text>
+        {match.score ? (
+          <View style={styles.matchScore}>
+            <Text style={styles.matchScoreText}>{match.score}</Text>
+          </View>
+        ) : (
+          <View style={styles.matchScore}>
+            <Text style={styles.noScoreText}>No score submitted</Text>
+          </View>
+        )}
+        <View style={styles.matchDetails}>
+          {match.partner && (
+            <View style={styles.matchTeam}>
+              <Ionicons name="people" size={14} color={colors.textSecondary} />
+              <Text style={styles.matchTeamText}>with {match.partner}</Text>
+            </View>
+          )}
+          <View style={styles.matchVenue}>
+            <Ionicons name="location" size={14} color={colors.textSecondary} />
+            <Text style={styles.matchVenueText} numberOfLines={1}>{match.venue}</Text>
+          </View>
         </View>
-      </View>
-      <View style={styles.matchScore}>
-        <Text style={styles.matchScoreText}>{match.score}</Text>
-      </View>
-      <View style={styles.matchDetails}>
-        <View style={styles.matchTeam}>
-          <Ionicons name="people" size={14} color={colors.textSecondary} />
-          <Text style={styles.matchTeamText}>with {match.partner}</Text>
+      </TouchableOpacity>
+      {showSubmitButton && (
+        <Button
+          title="Submit Score"
+          onPress={onSubmitScore}
+          size="small"
+          style={styles.submitScoreButton}
+        />
+      )}
+      {match.requiresScoreSubmission && match.deadlinePassed && (
+        <View style={styles.deadlinePassedBadge}>
+          <Text style={styles.deadlinePassedText}>Deadline Passed</Text>
         </View>
-        <View style={styles.matchVenue}>
-          <Ionicons name="location" size={14} color={colors.textSecondary} />
-          <Text style={styles.matchVenueText} numberOfLines={1}>{match.venue}</Text>
-        </View>
-      </View>
-    </TouchableOpacity>
+      )}
+    </View>
   );
 };
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
+  const { user } = useAuth();
   const [handPreference, setHandPreference] = useState<HandPreference>('right');
   const [sidePreference, setSidePreference] = useState<SidePreference>('right');
   const [timePreferences, setTimePreferences] = useState<TimePreference[]>(['afternoon', 'evening']);
+  const [myEvents, setMyEvents] = useState<GameEvent[]>([]);
+  const [matchesLoading, setMatchesLoading] = useState(false);
+  const [recentMatches, setRecentMatches] = useState<MatchDisplayData[]>([]);
+
+  useEffect(() => {
+    fetchMyMatches();
+  }, []);
+
+  const fetchMyMatches = async () => {
+    try {
+      setMatchesLoading(true);
+      const events = await eventsApi.getMyEvents();
+      setMyEvents(events);
+
+      // Filter to ended matches and convert to display format
+      const now = new Date();
+      const endedEvents = events.filter((event) => {
+        const slot = (event as any).bookings?.court_slots || event.slot;
+        if (!slot?.end_at) return false;
+        return new Date(slot.end_at) < now;
+      });
+
+      const matchData: MatchDisplayData[] = endedEvents.map((event) => {
+        const slot = (event as any).bookings?.court_slots || event.slot;
+        const club = event.club || (event as any).clubs;
+        const court = event.court || (event as any).courts;
+        const participants = event.participants || [];
+        
+        // Format date
+        const matchDate = slot?.end_at ? new Date(slot.end_at) : new Date();
+        const today = new Date();
+        const yesterday = new Date(today);
+        yesterday.setDate(yesterday.getDate() - 1);
+        
+        let dateStr = '';
+        if (matchDate.toDateString() === today.toDateString()) {
+          dateStr = 'Today';
+        } else if (matchDate.toDateString() === yesterday.toDateString()) {
+          dateStr = 'Yesterday';
+        } else {
+          dateStr = matchDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        }
+
+        const timeStr = slot?.start_at
+          ? new Date(slot.start_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          : '';
+
+        // Determine result and score from match_result
+        const matchResult = (event as any).match_result;
+        let result: 'won' | 'lost' | undefined;
+        let score: string | undefined;
+        
+        if (matchResult && matchResult.score) {
+          const scoreData = typeof matchResult.score === 'string' 
+            ? JSON.parse(matchResult.score) 
+            : matchResult.score;
+          
+          const sets = scoreData.sets || [];
+          score = sets.map((s: any) => `${s.team1_score}-${s.team2_score}`).join(', ');
+          
+          // Determine if user won (simplified - check if user is in winning team)
+          const userTeam = scoreData.team1?.includes(user?.id) ? 'team1' : 
+                          scoreData.team2?.includes(user?.id) ? 'team2' : null;
+          
+          if (userTeam) {
+            let team1Wins = 0;
+            let team2Wins = 0;
+            for (const set of sets) {
+              if (set.team1_score > set.team2_score) team1Wins++;
+              else if (set.team2_score > set.team1_score) team2Wins++;
+            }
+            
+            const winner = team1Wins === 2 ? 'team1' : 'team2';
+            result = userTeam === winner ? 'won' : 'lost';
+          }
+        }
+
+        // Get partner name (first other participant)
+        const otherParticipants = participants.filter(p => p.user_id !== user?.id);
+        const partner = otherParticipants[0]?.user 
+          ? `${otherParticipants[0].user.first_name} ${otherParticipants[0].user.last_name}`
+          : undefined;
+
+        const isCreator = (event as any).is_creator || event.creator_user_id === user?.id;
+        const requiresScore = (event as any).requires_score_submission || false;
+        const deadlinePassed = (event as any).deadline_passed || false;
+
+        return {
+          id: event.id,
+          date: dateStr,
+          time: timeStr,
+          venue: `${club?.name || 'Unknown Club'}${court?.name ? ` - ${court.name}` : ''}`,
+          result,
+          score,
+          partner,
+          requiresScoreSubmission: requiresScore,
+          isCreator,
+          deadlinePassed,
+          matchResultId: matchResult?.id,
+          event,
+        };
+      }).slice(0, 10); // Limit to 10 most recent
+
+      setRecentMatches(matchData);
+    } catch (error) {
+      console.error('Error fetching matches:', error);
+      // Keep empty array on error
+    } finally {
+      setMatchesLoading(false);
+    }
+  };
 
   const toggleTimePreference = (time: TimePreference) => {
     setTimePreferences((prev) => {
@@ -356,6 +489,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
       }
       return [...prev, time];
     });
+  };
+
+  const handleSubmitScore = (eventId: string) => {
+    navigation.navigate('SubmitResult', { eventId });
+  };
+
+  const handleMatchPress = (match: MatchDisplayData) => {
+    if (match.matchResultId) {
+      navigation.navigate('ConfirmResult', { matchResultId: match.matchResultId });
+    } else if (match.result) {
+      navigation.navigate('MatchDetail', { matchId: match.id });
+    }
   };
 
   const handleLogout = () => {
@@ -425,19 +570,33 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
           onAction={() => {}}
           style={styles.section}
         >
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.matchesScroll}
-          >
-            {recentMatches.map((match) => (
-              <MatchCard
-                key={match.id}
-                match={match}
-                onPress={() => navigation.navigate('MatchDetail', { matchId: match.id })}
-              />
-            ))}
-          </ScrollView>
+          {matchesLoading ? (
+            <View style={styles.matchesLoadingContainer}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text style={styles.matchesLoadingText}>Loading matches...</Text>
+            </View>
+          ) : recentMatches.length === 0 ? (
+            <View style={styles.emptyMatchesContainer}>
+              <Ionicons name="trophy-outline" size={48} color={colors.textTertiary} />
+              <Text style={styles.emptyMatchesText}>No matches yet</Text>
+              <Text style={styles.emptyMatchesSubtext}>Your match history will appear here</Text>
+            </View>
+          ) : (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.matchesScroll}
+            >
+              {recentMatches.map((match) => (
+                <MatchCard
+                  key={match.id}
+                  match={match}
+                  onPress={() => handleMatchPress(match)}
+                  onSubmitScore={() => handleSubmitScore(match.id)}
+                />
+              ))}
+            </ScrollView>
+          )}
         </Section>
 
         {/* Player Preferences */}
@@ -833,6 +992,65 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
     flex: 1,
+  },
+  urgentBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: colors.warning,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.background,
+  },
+  submitScoreButton: {
+    marginTop: spacing.sm,
+    width: '100%',
+  },
+  deadlinePassedBadge: {
+    marginTop: spacing.xs,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    backgroundColor: colors.error + '15',
+    borderRadius: borderRadius.sm,
+    alignItems: 'center',
+  },
+  deadlinePassedText: {
+    ...typography.caption,
+    color: colors.error,
+    fontWeight: '600',
+  },
+  noScoreText: {
+    ...typography.bodySmall,
+    color: colors.textTertiary,
+    fontStyle: 'italic',
+  },
+  matchesLoadingContainer: {
+    padding: spacing.lg,
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  matchesLoadingText: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
+  },
+  emptyMatchesContainer: {
+    padding: spacing.xl,
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  emptyMatchesText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    fontWeight: '600',
+  },
+  emptyMatchesSubtext: {
+    ...typography.bodySmall,
+    color: colors.textTertiary,
+    textAlign: 'center',
   },
   achievementCard: {
     width: 100,

@@ -6,6 +6,7 @@ import {
   SafeAreaView,
   TouchableOpacity,
   Pressable,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
@@ -21,10 +22,19 @@ import Animated, {
 import { Button } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
 import { SkillLevel } from '../../types';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface SkillLevelScreenProps {
   navigation: any;
 }
+
+// Map frontend skill levels to backend numeric levels (1-10)
+const skillLevelToNumber: Record<SkillLevel, number> = {
+  beginner: 2,
+  intermediate: 4,
+  advanced: 7,
+  professional: 9,
+};
 
 const skillLevels: { level: SkillLevel; title: string; description: string }[] = [
   {
@@ -52,6 +62,7 @@ const skillLevels: { level: SkillLevel; title: string; description: string }[] =
 export const SkillLevelScreen: React.FC<SkillLevelScreenProps> = ({
   navigation,
 }) => {
+  const { updateProfile, isLoading } = useAuth();
   const [selectedLevel, setSelectedLevel] = useState<SkillLevel | null>(null);
   const progressWidth = useSharedValue(0);
 
@@ -66,8 +77,17 @@ export const SkillLevelScreen: React.FC<SkillLevelScreenProps> = ({
     width: `${progressWidth.value}%`,
   }));
 
-  const handleContinue = () => {
-    navigation.navigate('LocationSetup');
+  const handleContinue = async () => {
+    if (!selectedLevel) return;
+
+    const numericLevel = skillLevelToNumber[selectedLevel];
+    const result = await updateProfile({ level: numericLevel });
+
+    if (result.success) {
+      navigation.navigate('LocationSetup');
+    } else {
+      Alert.alert('Error', result.error || 'Failed to save skill level');
+    }
   };
 
   return (
@@ -123,11 +143,11 @@ export const SkillLevelScreen: React.FC<SkillLevelScreenProps> = ({
         style={styles.footer}
       >
         <Button
-          title="Continue"
+          title={isLoading ? "Saving..." : "Continue"}
           onPress={handleContinue}
           size="large"
           style={styles.button}
-          disabled={!selectedLevel}
+          disabled={!selectedLevel || isLoading}
         />
       </Animated.View>
     </SafeAreaView>
