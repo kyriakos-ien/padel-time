@@ -283,9 +283,11 @@ export async function joinEvent(
         throw new ConflictError('Event is full');
     }
 
-    // Check skill level
-    if (user.level !== event.required_level) {
-        throw new ForbiddenError('Skill level does not match event requirement');
+    // Check skill level - allow users within ±2 levels to join
+    // This provides flexibility while still maintaining some skill-based matching
+    const levelDiff = Math.abs(user.level - event.required_level);
+    if (levelDiff > 2) {
+        throw new ForbiddenError(`Skill level does not match event requirement (required: ${event.required_level}, yours: ${user.level})`);
     }
 
     // Check if already joined
@@ -588,6 +590,117 @@ export async function switchTeam(
     logger.info(`User ${userId} switched from ${participant.team} to ${newTeam} in event ${eventId}`);
 
     return { newTeam };
+}
+
+/**
+ * Confirm payment for joining an event
+ * Called by frontend after Stripe payment succeeds
+ * Updates event counters and confirms participant
+ */
+export async function confirmJoinPayment(
+    userId: string,
+    eventId: string,
+    paymentIntentId: string
+): Promise<{ success: boolean; event: Event }> {
+    // Find the payment record
+    const { data: payment } = await supabase
+        .from('payments')
+        .select('*')
+        .eq('stripe_payment_intent_id', paymentIntentId)
+        .eq('user_id', userId)
+        .eq('event_id', eventId)
+        .single();
+
+    if (!payment) {
+        throw new NotFoundError('Payment not found');
+    }
+
+    // Check if already processed
+    if (payment.status === 'SUCCEEDED') {
+        // Already processed, just return the event
+        const { data: event } = await supabase
+            .from('events')
+            .select('*')
+            .eq('id', eventId)
+            .single();
+
+        return { success: true, event: event! };
+    }
+
+    // Update payment status
+    await supabase
+        .from('payments')
+        .update({ status: 'SUCCEEDED' })
+        .eq('id', payment.id);
+
+    // Get event
+    const { data: event } = await supabase
+        .from('events')
+        .select('*')
+        .eq('id', eventId)
+        .single();
+
+    if (!event) {
+        throw new NotFoundError('Event not found');
+    }
+
+    // Get participant and user gender
+    const { data: participant } = await supabase
+        .from('event_participants')
+        .select('*, users!inner(gender)')
+        .eq('event_id', eventId)
+        .eq('user_id', userId)
+        .eq('status', 'ACTIVE')
+        .single();
+
+    if (!participant) {
+        throw new NotFoundError('Participant not found');
+    }
+
+    // Increment event counters
+    const genderField = (participant as any).users.gender === 'MALE' ? 'male_count' : 'female_count';
+    const newSlotsFilled = event.slots_filled + 1;
+
+    const updateData: any = {
+        slots_filled: newSlotsFilled,
+        [genderField]: event[genderField] + 1
+    };
+
+    // Check if event is now full
+    if (newSlotsFilled === 4) {
+        updateData.status = 'CONFIRMED';
+
+        // Also confirm the booking
+        await supabase
+            .from('bookings')
+            .update({ status: 'CONFIRMED' })
+            .eq('id', event.booking_id);
+
+        // Update slot to BOOKED
+        await supabase
+            .from('court_slots')
+            .update({ status: 'BOOKED' })
+            .eq('id', event.slot_id);
+    }
+
+    const { data: updatedEvent } = await supabase
+        .from('events')
+        .update(updateData)
+        .eq('id', eventId)
+        .select()
+        .single();
+
+    await createAuditLog({
+        actor_user_id: userId,
+        action: 'EVENT_PAYMENT_CONFIRMED',
+        entity_type: 'event',
+        entity_id: eventId,
+        metadata: { payment_intent_id: paymentIntentId, slots_filled: newSlotsFilled }
+    });
+
+    logger.info(`Payment confirmed for user ${userId} joining event ${eventId}`);
+
+    return { success: true, event: updatedEvent! };
 }
 
 /**

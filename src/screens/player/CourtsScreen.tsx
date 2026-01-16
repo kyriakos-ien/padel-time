@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,17 +8,23 @@ import {
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
+  Dimensions,
 } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
+import MapView, { Marker, Callout, PROVIDER_DEFAULT } from 'react-native-maps';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, Input, Badge } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
 import { discoveryApi } from '../../services/api/discovery';
 import { Club } from '../../services/api/types';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+type ViewMode = 'list' | 'map';
 
 interface CourtsScreenProps {
   navigation: any;
@@ -108,12 +114,23 @@ const getNextSevenDays = () => {
   return days;
 };
 
+// Default region (Athens center)
+const DEFAULT_REGION = {
+  latitude: 37.9838,
+  longitude: 23.7275,
+  latitudeDelta: 0.15,
+  longitudeDelta: 0.15,
+};
+
 export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDateId, setSelectedDateId] = useState(0);
   const [clubs, setClubs] = useState<Club[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [selectedClubId, setSelectedClubId] = useState<string | null>(null);
+  const mapRef = useRef<MapView>(null);
 
   const dates = useMemo(() => getNextSevenDays(), []);
 
@@ -171,22 +188,43 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
         <Text style={styles.title}>Find Courts</Text>
       </View>
 
-      {/* Search */}
+      {/* Search and View Toggle */}
       <View style={styles.searchContainer}>
-        <Input
-          placeholder="Search by name or location..."
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          leftIcon={
-            <Ionicons name="search" size={20} color={colors.textTertiary} />
-          }
-          rightIcon={
-            <TouchableOpacity style={styles.filterIconButton}>
-              <Ionicons name="options" size={20} color={colors.primary} />
+        <View style={styles.searchRow}>
+          <View style={styles.searchInputWrapper}>
+            <Input
+              placeholder="Search by name or location..."
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              leftIcon={
+                <Ionicons name="search" size={20} color={colors.textTertiary} />
+              }
+              containerStyle={styles.searchInput}
+            />
+          </View>
+          <View style={styles.viewToggle}>
+            <TouchableOpacity
+              style={[styles.viewToggleButton, viewMode === 'list' && styles.viewToggleButtonActive]}
+              onPress={() => setViewMode('list')}
+            >
+              <Ionicons
+                name="list"
+                size={20}
+                color={viewMode === 'list' ? colors.textInverse : colors.textSecondary}
+              />
             </TouchableOpacity>
-          }
-          containerStyle={styles.searchInput}
-        />
+            <TouchableOpacity
+              style={[styles.viewToggleButton, viewMode === 'map' && styles.viewToggleButtonActive]}
+              onPress={() => setViewMode('map')}
+            >
+              <Ionicons
+                name="map"
+                size={20}
+                color={viewMode === 'map' ? colors.textInverse : colors.textSecondary}
+              />
+            </TouchableOpacity>
+          </View>
+        </View>
       </View>
 
       {/* Date Selector */}
@@ -208,98 +246,213 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
         </ScrollView>
       </View>
 
-      {/* Content */}
-      <ScrollView
-        style={styles.content}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
-        }
-      >
-        <Text style={styles.resultsCount}>{filteredClubs.length} courts found</Text>
+      {/* Content - List View */}
+      {viewMode === 'list' ? (
+        <ScrollView
+          style={styles.content}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+          }
+        >
+          <Text style={styles.resultsCount}>{filteredClubs.length} courts found</Text>
 
-        {filteredClubs.length > 0 ? (
-          filteredClubs.map((club) => (
-            <Card
-              key={club.id}
-              style={styles.courtCard}
-              onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
-            >
-              {/* Court Image Placeholder */}
-              <View style={styles.courtImage}>
-                <Ionicons name="tennisball" size={40} color={colors.textTertiary} />
-              </View>
+          {filteredClubs.length > 0 ? (
+            filteredClubs.map((club) => (
+              <Card
+                key={club.id}
+                style={styles.courtCard}
+                onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
+              >
+                {/* Court Image Placeholder */}
+                <View style={styles.courtImage}>
+                  <Ionicons name="tennisball" size={40} color={colors.textTertiary} />
+                </View>
 
-              <View style={styles.courtContent}>
-                <View style={styles.courtHeader}>
-                  <View style={styles.courtInfo}>
-                    <Text style={styles.courtName}>{club.name}</Text>
-                    <View style={styles.courtLocation}>
-                      <Ionicons
-                        name="location-outline"
-                        size={14}
-                        color={colors.textSecondary}
-                      />
-                      <Text style={styles.courtAddress} numberOfLines={1}>
-                        {club.distance_km !== undefined ? `${club.distance_km.toFixed(1)} km - ` : ''}
-                        {club.address}, {club.city}
-                      </Text>
+                <View style={styles.courtContent}>
+                  <View style={styles.courtHeader}>
+                    <View style={styles.courtInfo}>
+                      <Text style={styles.courtName}>{club.name}</Text>
+                      <View style={styles.courtLocation}>
+                        <Ionicons
+                          name="location-outline"
+                          size={14}
+                          color={colors.textSecondary}
+                        />
+                        <Text style={styles.courtAddress} numberOfLines={1}>
+                          {club.distance_km !== undefined ? `${club.distance_km.toFixed(1)} km - ` : ''}
+                          {club.address}, {club.city}
+                        </Text>
+                      </View>
                     </View>
                   </View>
-                </View>
 
-                <View style={styles.amenities}>
-                  <Badge
-                    label={club.city}
-                    variant="default"
-                    size="small"
-                  />
-                  <Badge
-                    label={club.country}
-                    variant="default"
-                    size="small"
-                  />
-                </View>
-
-                <View style={styles.courtFooter}>
-                  <View style={styles.availability}>
-                    <Ionicons
-                      name="time-outline"
-                      size={14}
-                      color={club.is_active ? colors.secondary : colors.textTertiary}
+                  <View style={styles.amenities}>
+                    <Badge
+                      label={club.city}
+                      variant="default"
+                      size="small"
                     />
-                    <Text
-                      style={[
-                        styles.availabilityText,
-                        club.is_active && styles.availableText,
-                      ]}
-                    >
-                      {club.is_active ? 'Available' : 'Unavailable'}
-                    </Text>
+                    <Badge
+                      label={club.country}
+                      variant="default"
+                      size="small"
+                    />
                   </View>
-                  <TouchableOpacity
-                    style={styles.viewButton}
+
+                  <View style={styles.courtFooter}>
+                    <View style={styles.availability}>
+                      <Ionicons
+                        name="time-outline"
+                        size={14}
+                        color={club.is_active ? colors.secondary : colors.textTertiary}
+                      />
+                      <Text
+                        style={[
+                          styles.availabilityText,
+                          club.is_active && styles.availableText,
+                        ]}
+                      >
+                        {club.is_active ? 'Available' : 'Unavailable'}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.viewButton}
+                      onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
+                    >
+                      <Text style={styles.viewButtonText}>View Courts</Text>
+                      <Ionicons name="chevron-forward" size={16} color={colors.primary} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </Card>
+            ))
+          ) : (
+            <View style={styles.emptyState}>
+              <Ionicons name="tennisball-outline" size={64} color={colors.textTertiary} />
+              <Text style={styles.emptyStateTitle}>No courts found</Text>
+              <Text style={styles.emptyStateText}>
+                {searchQuery ? 'Try a different search term' : 'No courts available in your area'}
+              </Text>
+            </View>
+          )}
+
+          <View style={styles.bottomPadding} />
+        </ScrollView>
+      ) : (
+        /* Content - Map View */
+        <View style={styles.mapContainer}>
+          <MapView
+            ref={mapRef}
+            style={styles.map}
+            provider={PROVIDER_DEFAULT}
+            initialRegion={DEFAULT_REGION}
+            showsUserLocation
+            showsMyLocationButton
+          >
+            {filteredClubs.map((club) => {
+              // Use club's lat/lng if available, otherwise skip
+              if (!club.lat || !club.lng) return null;
+
+              return (
+                <Marker
+                  key={club.id}
+                  coordinate={{ latitude: club.lat, longitude: club.lng }}
+                  onPress={() => setSelectedClubId(club.id)}
+                >
+                  <View style={[
+                    styles.markerContainer,
+                    selectedClubId === club.id && styles.markerContainerSelected
+                  ]}>
+                    <Ionicons
+                      name="tennisball"
+                      size={20}
+                      color={selectedClubId === club.id ? colors.textInverse : colors.primary}
+                    />
+                  </View>
+                  <Callout
+                    tooltip
                     onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
                   >
-                    <Text style={styles.viewButtonText}>View Courts</Text>
-                    <Ionicons name="chevron-forward" size={16} color={colors.primary} />
-                  </TouchableOpacity>
-                </View>
-              </View>
-            </Card>
-          ))
-        ) : (
-          <View style={styles.emptyState}>
-            <Ionicons name="tennisball-outline" size={64} color={colors.textTertiary} />
-            <Text style={styles.emptyStateTitle}>No courts found</Text>
-            <Text style={styles.emptyStateText}>
-              {searchQuery ? 'Try a different search term' : 'No courts available in your area'}
-            </Text>
-          </View>
-        )}
+                    <View style={styles.calloutContainer}>
+                      <Text style={styles.calloutTitle}>{club.name}</Text>
+                      <Text style={styles.calloutAddress} numberOfLines={1}>
+                        {club.address}, {club.city}
+                      </Text>
+                      <View style={styles.calloutFooter}>
+                        <View style={styles.calloutAvailability}>
+                          <View style={[
+                            styles.calloutDot,
+                            { backgroundColor: club.is_active ? colors.secondary : colors.textTertiary }
+                          ]} />
+                          <Text style={styles.calloutAvailabilityText}>
+                            {club.is_active ? 'Available' : 'Unavailable'}
+                          </Text>
+                        </View>
+                        <Text style={styles.calloutAction}>Tap to view</Text>
+                      </View>
+                    </View>
+                  </Callout>
+                </Marker>
+              );
+            })}
+          </MapView>
 
-        <View style={styles.bottomPadding} />
-      </ScrollView>
+          {/* Selected Club Card Overlay */}
+          {selectedClubId && (
+            <View style={styles.selectedClubOverlay}>
+              {(() => {
+                const club = filteredClubs.find(c => c.id === selectedClubId);
+                if (!club) return null;
+                return (
+                  <Card
+                    style={styles.selectedClubCard}
+                    onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
+                  >
+                    <View style={styles.selectedClubContent}>
+                      <View style={styles.selectedClubInfo}>
+                        <Text style={styles.selectedClubName}>{club.name}</Text>
+                        <Text style={styles.selectedClubAddress} numberOfLines={1}>
+                          {club.address}, {club.city}
+                        </Text>
+                        <View style={styles.selectedClubMeta}>
+                          <View style={[
+                            styles.calloutDot,
+                            { backgroundColor: club.is_active ? colors.secondary : colors.textTertiary }
+                          ]} />
+                          <Text style={[
+                            styles.selectedClubAvailability,
+                            club.is_active && { color: colors.secondary }
+                          ]}>
+                            {club.is_active ? 'Available' : 'Unavailable'}
+                          </Text>
+                          {club.distance_km !== undefined && (
+                            <Text style={styles.selectedClubDistance}>
+                              {' '}· {club.distance_km.toFixed(1)} km away
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.selectedClubButton}
+                        onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
+                      >
+                        <Ionicons name="chevron-forward" size={24} color={colors.primary} />
+                      </TouchableOpacity>
+                    </View>
+                  </Card>
+                );
+              })()}
+              <TouchableOpacity
+                style={styles.closeSelectedClub}
+                onPress={() => setSelectedClubId(null)}
+              >
+                <Ionicons name="close" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      )}
     </SafeAreaView>
   );
 };
@@ -329,11 +482,29 @@ const styles = StyleSheet.create({
   searchContainer: {
     paddingHorizontal: spacing.lg,
   },
-  searchInput: {
-    marginBottom: spacing.sm,
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
-  filterIconButton: {
-    padding: spacing.xs,
+  searchInputWrapper: {
+    flex: 1,
+  },
+  searchInput: {
+    marginBottom: 0,
+  },
+  viewToggle: {
+    flexDirection: 'row',
+    backgroundColor: colors.backgroundSecondary,
+    borderRadius: borderRadius.md,
+    padding: 4,
+  },
+  viewToggleButton: {
+    padding: spacing.sm,
+    borderRadius: borderRadius.sm,
+  },
+  viewToggleButtonActive: {
+    backgroundColor: colors.primary,
   },
   dateSelector: {
     borderBottomWidth: 1,
@@ -485,5 +656,131 @@ const styles = StyleSheet.create({
   },
   bottomPadding: {
     height: spacing.xxl,
+  },
+  // Map View Styles
+  mapContainer: {
+    flex: 1,
+  },
+  map: {
+    flex: 1,
+  },
+  markerContainer: {
+    backgroundColor: colors.background,
+    padding: spacing.sm,
+    borderRadius: borderRadius.full,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    shadowColor: colors.shadow,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  markerContainerSelected: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  calloutContainer: {
+    backgroundColor: colors.background,
+    padding: spacing.md,
+    borderRadius: borderRadius.md,
+    minWidth: 200,
+    maxWidth: 280,
+    shadowColor: colors.shadow,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  calloutTitle: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.text,
+    marginBottom: spacing.xs,
+  },
+  calloutAddress: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
+    marginBottom: spacing.sm,
+  },
+  calloutFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  calloutAvailability: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  calloutDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  calloutAvailabilityText: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  calloutAction: {
+    ...typography.caption,
+    color: colors.primary,
+    fontWeight: '500',
+  },
+  selectedClubOverlay: {
+    position: 'absolute',
+    bottom: spacing.lg,
+    left: spacing.lg,
+    right: spacing.lg,
+  },
+  selectedClubCard: {
+    marginBottom: 0,
+  },
+  selectedClubContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  selectedClubInfo: {
+    flex: 1,
+  },
+  selectedClubName: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.text,
+    marginBottom: spacing.xs,
+  },
+  selectedClubAddress: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
+    marginBottom: spacing.xs,
+  },
+  selectedClubMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  selectedClubAvailability: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginLeft: spacing.xs,
+  },
+  selectedClubDistance: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  selectedClubButton: {
+    padding: spacing.sm,
+  },
+  closeSelectedClub: {
+    position: 'absolute',
+    top: -spacing.sm,
+    right: -spacing.sm,
+    backgroundColor: colors.background,
+    borderRadius: borderRadius.full,
+    padding: spacing.xs,
+    shadowColor: colors.shadow,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.2,
+    shadowRadius: 2,
+    elevation: 2,
   },
 });

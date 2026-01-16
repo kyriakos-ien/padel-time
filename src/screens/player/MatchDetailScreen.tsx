@@ -81,9 +81,12 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
   // Join flow state
   const [isJoining, setIsJoining] = useState(false);
   const [showTeamSelection, setShowTeamSelection] = useState(false);
+  const [showPaymentConfirmation, setShowPaymentConfirmation] = useState(false);
   const [showPaymentCheckout, setShowPaymentCheckout] = useState(false);
   const [paymentClientSecret, setPaymentClientSecret] = useState<string | null>(null);
+  const [paymentIntentId, setPaymentIntentId] = useState<string | null>(null);
   const [paymentAmount, setPaymentAmount] = useState(0);
+  const [selectedTeam, setSelectedTeam] = useState<ParticipantTeam | null>(null);
 
   const isEvent = !!matchId;
 
@@ -134,20 +137,33 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
     setShowTeamSelection(true);
   };
 
-  const handleTeamSelect = async (team: ParticipantTeam) => {
+  // When user clicks on an empty spot, show payment confirmation first
+  const handleTeamSelect = (team: ParticipantTeam) => {
     if (!event) return;
 
+    // Calculate payment amount (1/4 of total price)
+    const bookingData = (event as any)?.bookings;
+    const totalPrice = event.slot?.price_total || bookingData?.price_total || 0;
+    const playerPrice = Math.ceil(totalPrice / 4);
+
+    setSelectedTeam(team);
+    setPaymentAmount(playerPrice);
+    setShowPaymentConfirmation(true);
+  };
+
+  // Proceed to actual payment after confirmation
+  const handleConfirmPayment = async () => {
+    if (!event || !selectedTeam) return;
+
     setIsJoining(true);
-    setShowTeamSelection(false);
+    setShowPaymentConfirmation(false);
 
     try {
-      const result = await eventsApi.joinEvent(event.id, team);
+      const result = await eventsApi.joinEvent(event.id, selectedTeam);
 
       if (result.success && result.payment.client_secret) {
-        // Calculate payment amount (1/4 of total price)
-        const pricePerPlayer = event.slot?.price_total ? Math.ceil(event.slot.price_total / 4) : 0;
-        setPaymentAmount(pricePerPlayer);
         setPaymentClientSecret(result.payment.client_secret);
+        setPaymentIntentId(result.payment.payment_intent_id);
         setShowPaymentCheckout(true);
       }
     } catch (err: any) {
@@ -161,8 +177,26 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
     }
   };
 
-  const handlePaymentSuccess = async () => {
+  const handleCancelPaymentConfirmation = () => {
+    setShowPaymentConfirmation(false);
+    setSelectedTeam(null);
+  };
+
+  const handlePaymentSuccess = async (stripePaymentIntentId: string) => {
     setShowPaymentCheckout(false);
+
+    // Confirm payment with backend to update event counters
+    // Use the payment_intent_id we stored, or fall back to Stripe's
+    const intentIdToUse = paymentIntentId || stripePaymentIntentId;
+    if (event && intentIdToUse) {
+      try {
+        await eventsApi.confirmPayment(event.id, intentIdToUse);
+      } catch (err) {
+        console.error('Failed to confirm payment with backend:', err);
+        // Still show success - webhook will handle it eventually
+      }
+    }
+
     Alert.alert(
       'Success!',
       'You have joined the match.',
@@ -284,13 +318,17 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
     );
   }
 
-  // Get display data
-  const clubName = event?.club?.name || booking?.club?.name || 'Club';
-  const courtName = event?.court?.name || booking?.court?.name || 'Court';
-  const clubAddress = `${event?.club?.address || booking?.club?.address || ''}, ${event?.club?.city || booking?.club?.city || ''}`;
+  // Get display data - handle both 'club'/'court' and 'clubs'/'courts' (Supabase relation aliasing)
+  const club = (event as any)?.clubs || event?.club || booking?.club;
+  const court = (event as any)?.courts || event?.court || booking?.court;
+  const clubName = club?.name || 'Club';
+  const courtName = court?.name || 'Court';
+  const clubAddress = `${club?.address || ''}, ${club?.city || ''}`.replace(/^, |, $/g, '');
   const startAt = event?.slot?.start_at || booking?.start_at || '';
   const endAt = event?.slot?.end_at || booking?.end_at || '';
-  const priceTotal = event?.slot?.price_total || booking?.price_total || 0;
+  // Get price from slot or booking - handle both nested and direct structures
+  const bookingData = (event as any)?.bookings || booking;
+  const priceTotal = event?.slot?.price_total || bookingData?.price_total || 0;
   const pricePerPlayer = isEvent ? Math.ceil(priceTotal / 4) : priceTotal;
   const creator = event?.creator || event?.participants?.find(p => p.user_id === event?.creator_user_id)?.user;
   const matchType = event?.match_type === 'COMPETITIVE' ? 'Competitive' : 'Friendly';
@@ -388,80 +426,141 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
           </Text>
 
           {isEvent && event ? (
-            <View style={styles.teamsContainer}>
-              {/* Team 1 */}
-              <View style={styles.teamColumn}>
-                <Text style={styles.teamLabel}>Team 1</Text>
-                <View style={styles.teamPlayers}>
-                  {team1Participants.map((participant) => (
-                    <View key={participant.id} style={styles.playerItem}>
-                      <Avatar
-                        name={participant.user_id === user?.id ? 'You' : (participant.user?.first_name || 'Player')}
-                        size="medium"
-                      />
-                      <Text style={styles.playerName}>
-                        {participant.user_id === user?.id ? 'You' : (participant.user?.first_name || 'Player')}
-                      </Text>
-                      {participant.user_id === event.creator_user_id && (
-                        <View style={styles.organizerBadge}>
-                          <Text style={styles.organizerBadgeText}>Host</Text>
-                        </View>
-                      )}
+            <View style={styles.playersRow}>
+              {/* Team 1 - Player 1 */}
+              {team1Participants[0] ? (
+                <View style={styles.playerSlot}>
+                  <Avatar
+                    name={team1Participants[0].user_id === user?.id ? 'You' : (team1Participants[0].user?.first_name || 'Player')}
+                    size="medium"
+                  />
+                  <Text style={styles.playerSlotName} numberOfLines={1}>
+                    {team1Participants[0].user_id === user?.id ? 'You' : (team1Participants[0].user?.first_name || 'Player')}
+                  </Text>
+                  {team1Participants[0].user_id === event.creator_user_id && (
+                    <View style={styles.hostBadgeSmall}>
+                      <Text style={styles.hostBadgeSmallText}>Host</Text>
                     </View>
-                  ))}
-                  {/* Empty slots for Team 1 */}
-                  {[...Array(Math.max(0, 2 - team1Participants.length))].map((_, i) => (
-                    <View key={`empty-t1-${i}`} style={styles.playerItem}>
-                      <View style={styles.emptyAvatar}>
-                        <Ionicons name="person-add" size={20} color={colors.textTertiary} />
-                      </View>
-                      <Text style={styles.emptyPlayerText}>Open spot</Text>
-                    </View>
-                  ))}
+                  )}
                 </View>
+              ) : (
+                <TouchableOpacity
+                  style={[styles.playerSlot, styles.emptySlot, canJoin && styles.emptySlotJoinable]}
+                  onPress={canJoin ? () => handleTeamSelect('TEAM1') : undefined}
+                  disabled={!canJoin}
+                >
+                  <View style={[styles.emptyAvatarSmall, canJoin && styles.emptyAvatarJoinable]}>
+                    <Ionicons name="add" size={24} color={canJoin ? colors.primary : colors.textTertiary} />
+                  </View>
+                  <Text style={[styles.emptySlotText, canJoin && styles.emptySlotTextJoinable]}>
+                    {canJoin ? 'Join' : 'Open'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {/* Team 1 - Player 2 */}
+              {team1Participants[1] ? (
+                <View style={styles.playerSlot}>
+                  <Avatar
+                    name={team1Participants[1].user_id === user?.id ? 'You' : (team1Participants[1].user?.first_name || 'Player')}
+                    size="medium"
+                  />
+                  <Text style={styles.playerSlotName} numberOfLines={1}>
+                    {team1Participants[1].user_id === user?.id ? 'You' : (team1Participants[1].user?.first_name || 'Player')}
+                  </Text>
+                  {team1Participants[1].user_id === event.creator_user_id && (
+                    <View style={styles.hostBadgeSmall}>
+                      <Text style={styles.hostBadgeSmallText}>Host</Text>
+                    </View>
+                  )}
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={[styles.playerSlot, styles.emptySlot, canJoin && styles.emptySlotJoinable]}
+                  onPress={canJoin ? () => handleTeamSelect('TEAM1') : undefined}
+                  disabled={!canJoin}
+                >
+                  <View style={[styles.emptyAvatarSmall, canJoin && styles.emptyAvatarJoinable]}>
+                    <Ionicons name="add" size={24} color={canJoin ? colors.primary : colors.textTertiary} />
+                  </View>
+                  <Text style={[styles.emptySlotText, canJoin && styles.emptySlotTextJoinable]}>
+                    {canJoin ? 'Join' : 'Open'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {/* VS Divider */}
+              <View style={styles.vsDivider}>
+                <Text style={styles.vsTextSmall}>VS</Text>
               </View>
 
-              <View style={styles.vsContainer}>
-                <Text style={styles.vsText}>VS</Text>
-              </View>
-
-              {/* Team 2 */}
-              <View style={styles.teamColumn}>
-                <Text style={styles.teamLabel}>Team 2</Text>
-                <View style={styles.teamPlayers}>
-                  {team2Participants.map((participant) => (
-                    <View key={participant.id} style={styles.playerItem}>
-                      <Avatar
-                        name={participant.user_id === user?.id ? 'You' : (participant.user?.first_name || 'Player')}
-                        size="medium"
-                      />
-                      <Text style={styles.playerName}>
-                        {participant.user_id === user?.id ? 'You' : (participant.user?.first_name || 'Player')}
-                      </Text>
-                      {participant.user_id === event.creator_user_id && (
-                        <View style={styles.organizerBadge}>
-                          <Text style={styles.organizerBadgeText}>Host</Text>
-                        </View>
-                      )}
+              {/* Team 2 - Player 1 */}
+              {team2Participants[0] ? (
+                <View style={styles.playerSlot}>
+                  <Avatar
+                    name={team2Participants[0].user_id === user?.id ? 'You' : (team2Participants[0].user?.first_name || 'Player')}
+                    size="medium"
+                  />
+                  <Text style={styles.playerSlotName} numberOfLines={1}>
+                    {team2Participants[0].user_id === user?.id ? 'You' : (team2Participants[0].user?.first_name || 'Player')}
+                  </Text>
+                  {team2Participants[0].user_id === event.creator_user_id && (
+                    <View style={styles.hostBadgeSmall}>
+                      <Text style={styles.hostBadgeSmallText}>Host</Text>
                     </View>
-                  ))}
-                  {/* Empty slots for Team 2 */}
-                  {[...Array(Math.max(0, 2 - team2Participants.length))].map((_, i) => (
-                    <View key={`empty-t2-${i}`} style={styles.playerItem}>
-                      <View style={styles.emptyAvatar}>
-                        <Ionicons name="person-add" size={20} color={colors.textTertiary} />
-                      </View>
-                      <Text style={styles.emptyPlayerText}>Open spot</Text>
-                    </View>
-                  ))}
+                  )}
                 </View>
-              </View>
+              ) : (
+                <TouchableOpacity
+                  style={[styles.playerSlot, styles.emptySlot, canJoin && styles.emptySlotJoinable]}
+                  onPress={canJoin ? () => handleTeamSelect('TEAM2') : undefined}
+                  disabled={!canJoin}
+                >
+                  <View style={[styles.emptyAvatarSmall, canJoin && styles.emptyAvatarJoinable]}>
+                    <Ionicons name="add" size={24} color={canJoin ? colors.primary : colors.textTertiary} />
+                  </View>
+                  <Text style={[styles.emptySlotText, canJoin && styles.emptySlotTextJoinable]}>
+                    {canJoin ? 'Join' : 'Open'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {/* Team 2 - Player 2 */}
+              {team2Participants[1] ? (
+                <View style={styles.playerSlot}>
+                  <Avatar
+                    name={team2Participants[1].user_id === user?.id ? 'You' : (team2Participants[1].user?.first_name || 'Player')}
+                    size="medium"
+                  />
+                  <Text style={styles.playerSlotName} numberOfLines={1}>
+                    {team2Participants[1].user_id === user?.id ? 'You' : (team2Participants[1].user?.first_name || 'Player')}
+                  </Text>
+                  {team2Participants[1].user_id === event.creator_user_id && (
+                    <View style={styles.hostBadgeSmall}>
+                      <Text style={styles.hostBadgeSmallText}>Host</Text>
+                    </View>
+                  )}
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={[styles.playerSlot, styles.emptySlot, canJoin && styles.emptySlotJoinable]}
+                  onPress={canJoin ? () => handleTeamSelect('TEAM2') : undefined}
+                  disabled={!canJoin}
+                >
+                  <View style={[styles.emptyAvatarSmall, canJoin && styles.emptyAvatarJoinable]}>
+                    <Ionicons name="add" size={24} color={canJoin ? colors.primary : colors.textTertiary} />
+                  </View>
+                  <Text style={[styles.emptySlotText, canJoin && styles.emptySlotTextJoinable]}>
+                    {canJoin ? 'Join' : 'Open'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
           ) : (
             <View style={styles.privateBookingInfo}>
-              <View style={styles.playerItem}>
+              <View style={styles.playerSlot}>
                 <Avatar name={user?.first_name || 'You'} size="medium" />
-                <Text style={styles.playerName}>You</Text>
+                <Text style={styles.playerSlotName}>You</Text>
               </View>
               <Text style={styles.privateBookingNote}>
                 This is your private court booking. Invite friends to play with you!
@@ -528,7 +627,7 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
         </View>
       )}
 
-      {/* Team Selection Modal */}
+      {/* Team Selection Modal - kept for backwards compatibility */}
       {showTeamSelection && (
         <View style={styles.modalOverlay}>
           <View style={styles.teamSelectionModal}>
@@ -573,6 +672,68 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
             >
               <Text style={styles.cancelTeamButtonText}>Cancel</Text>
             </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {/* Payment Confirmation Modal */}
+      {showPaymentConfirmation && event && (
+        <View style={styles.modalOverlay}>
+          <View style={styles.paymentConfirmModal}>
+            <Text style={styles.paymentConfirmTitle}>Confirm Booking</Text>
+
+            {/* Match Details */}
+            <View style={styles.paymentConfirmDetails}>
+              <View style={styles.paymentConfirmRow}>
+                <Ionicons name="location-outline" size={18} color={colors.textSecondary} />
+                <Text style={styles.paymentConfirmLabel}>{clubName}</Text>
+              </View>
+              <View style={styles.paymentConfirmRow}>
+                <Ionicons name="tennisball-outline" size={18} color={colors.textSecondary} />
+                <Text style={styles.paymentConfirmLabel}>{courtName}</Text>
+              </View>
+              <View style={styles.paymentConfirmRow}>
+                <Ionicons name="calendar-outline" size={18} color={colors.textSecondary} />
+                <Text style={styles.paymentConfirmLabel}>
+                  {formatMatchDate(startAt)} at {formatMatchTime(startAt)}
+                </Text>
+              </View>
+              <View style={styles.paymentConfirmRow}>
+                <Ionicons name="time-outline" size={18} color={colors.textSecondary} />
+                <Text style={styles.paymentConfirmLabel}>{calculateDuration(startAt, endAt)}</Text>
+              </View>
+              <View style={styles.paymentConfirmRow}>
+                <Ionicons name="people-outline" size={18} color={colors.textSecondary} />
+                <Text style={styles.paymentConfirmLabel}>
+                  Joining {selectedTeam === 'TEAM1' ? 'Team 1' : 'Team 2'}
+                </Text>
+              </View>
+            </View>
+
+            {/* Price Summary */}
+            <View style={styles.paymentConfirmPriceSummary}>
+              <Text style={styles.paymentConfirmPriceLabel}>Your share (1/4 of court)</Text>
+              <Text style={styles.paymentConfirmPriceAmount}>
+                {(paymentAmount / 100).toFixed(2)}€
+              </Text>
+            </View>
+
+            {/* Action Buttons */}
+            <View style={styles.paymentConfirmActions}>
+              <Button
+                title={isJoining ? 'Processing...' : 'Pay & Join'}
+                onPress={handleConfirmPayment}
+                disabled={isJoining}
+                style={styles.paymentConfirmPayButton}
+              />
+              <TouchableOpacity
+                style={styles.paymentConfirmCancelButton}
+                onPress={handleCancelPaymentConfirmation}
+                disabled={isJoining}
+              >
+                <Text style={styles.paymentConfirmCancelText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       )}
@@ -864,6 +1025,81 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     marginTop: spacing.xs,
   },
+  // New horizontal row styles
+  playersRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.backgroundSecondary,
+    borderRadius: borderRadius.lg,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.sm,
+  },
+  playerSlot: {
+    alignItems: 'center',
+    width: 70,
+    paddingHorizontal: spacing.xs,
+  },
+  playerSlotName: {
+    ...typography.caption,
+    color: colors.text,
+    marginTop: spacing.xs,
+    textAlign: 'center',
+    width: '100%',
+  },
+  emptySlot: {
+    opacity: 0.7,
+  },
+  emptySlotJoinable: {
+    opacity: 1,
+  },
+  emptyAvatarSmall: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.backgroundTertiary,
+    borderWidth: 2,
+    borderColor: colors.border,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyAvatarJoinable: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primary + '10',
+  },
+  emptySlotText: {
+    ...typography.caption,
+    color: colors.textTertiary,
+    marginTop: spacing.xs,
+  },
+  emptySlotTextJoinable: {
+    color: colors.primary,
+    fontWeight: '600',
+  },
+  vsDivider: {
+    width: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vsTextSmall: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: colors.textTertiary,
+  },
+  hostBadgeSmall: {
+    backgroundColor: colors.primary + '20',
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 2,
+    borderRadius: borderRadius.full,
+    marginTop: 4,
+  },
+  hostBadgeSmallText: {
+    ...typography.caption,
+    fontSize: 10,
+    color: colors.primary,
+    fontWeight: '600',
+  },
   privateBookingInfo: {
     alignItems: 'center',
     padding: spacing.md,
@@ -1002,6 +1238,69 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   cancelTeamButtonText: {
+    ...typography.body,
+    color: colors.textSecondary,
+  },
+  // Payment Confirmation Modal styles
+  paymentConfirmModal: {
+    backgroundColor: colors.background,
+    borderRadius: borderRadius.lg,
+    padding: spacing.xl,
+    margin: spacing.lg,
+    width: '90%',
+    maxWidth: 400,
+  },
+  paymentConfirmTitle: {
+    ...typography.h3,
+    color: colors.text,
+    textAlign: 'center',
+    marginBottom: spacing.lg,
+  },
+  paymentConfirmDetails: {
+    backgroundColor: colors.backgroundSecondary,
+    borderRadius: borderRadius.md,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    gap: spacing.sm,
+  },
+  paymentConfirmRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  paymentConfirmLabel: {
+    ...typography.body,
+    color: colors.text,
+    flex: 1,
+  },
+  paymentConfirmPriceSummary: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    marginBottom: spacing.lg,
+  },
+  paymentConfirmPriceLabel: {
+    ...typography.body,
+    color: colors.textSecondary,
+  },
+  paymentConfirmPriceAmount: {
+    ...typography.h2,
+    color: colors.text,
+  },
+  paymentConfirmActions: {
+    gap: spacing.sm,
+  },
+  paymentConfirmPayButton: {
+    width: '100%',
+  },
+  paymentConfirmCancelButton: {
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+  },
+  paymentConfirmCancelText: {
     ...typography.body,
     color: colors.textSecondary,
   },

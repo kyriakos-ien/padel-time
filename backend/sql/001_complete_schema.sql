@@ -444,7 +444,8 @@ RETURNS TABLE (
   city TEXT,
   country TEXT,
   distance_meters DOUBLE PRECISION,
-  location GEOGRAPHY
+  lat DOUBLE PRECISION,
+  lng DOUBLE PRECISION
 ) AS $$
 BEGIN
   RETURN QUERY
@@ -458,7 +459,8 @@ BEGIN
       c.location,
       ST_SetSRID(ST_MakePoint(search_lng, search_lat), 4326)::geography
     ) AS distance_meters,
-    c.location
+    ST_Y(c.location::geometry) AS lat,
+    ST_X(c.location::geometry) AS lng
   FROM clubs c
   WHERE
     c.is_active = true

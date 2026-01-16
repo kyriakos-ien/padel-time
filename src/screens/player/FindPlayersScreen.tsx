@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,7 +6,8 @@ import {
   SafeAreaView,
   ScrollView,
   TouchableOpacity,
-  Alert,
+  ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -17,55 +18,46 @@ import { Ionicons } from '@expo/vector-icons';
 import { Card, Input, Avatar, SkillBadge, Button } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
 import { SkillLevel } from '../../types';
+import { eventsApi } from '../../services/api/events';
+import { GameEvent } from '../../services/api/types';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface FindPlayersScreenProps {
   navigation: any;
 }
 
-// Mock data
-const openMatches = [
-  {
-    id: '1',
-    courtName: 'Padel Club Barcelona',
-    date: 'Today',
-    time: '18:00',
-    playersNeeded: 2,
-    skillLevel: 'intermediate' as SkillLevel,
-    organizer: { name: 'Carlos M.' },
-    price: 12,
-  },
-  {
-    id: '2',
-    courtName: 'Central Padel',
-    date: 'Tomorrow',
-    time: '10:00',
-    playersNeeded: 1,
-    skillLevel: 'advanced' as SkillLevel,
-    organizer: { name: 'Maria L.' },
-    price: 10,
-  },
-  {
-    id: '3',
-    courtName: 'Sport Center Elite',
-    date: 'Sat, Jan 11',
-    time: '16:00',
-    playersNeeded: 3,
-    skillLevel: 'beginner' as SkillLevel,
-    organizer: { name: 'David G.' },
-    price: 8,
-  },
-  {
-    id: '4',
-    courtName: 'Beach Padel Club',
-    date: 'Sun, Jan 12',
-    time: '11:00',
-    playersNeeded: 1,
-    skillLevel: 'professional' as SkillLevel,
-    organizer: { name: 'Ana R.' },
-    price: 15,
-  },
-];
+// Helper functions
+const formatMatchDate = (dateString: string): string => {
+  const date = new Date(dateString);
+  const today = new Date();
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
 
+  if (date.toDateString() === today.toDateString()) {
+    return 'Today';
+  } else if (date.toDateString() === tomorrow.toDateString()) {
+    return 'Tomorrow';
+  } else {
+    return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  }
+};
+
+const formatMatchTime = (dateString: string): string => {
+  const date = new Date(dateString);
+  return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+};
+
+const levelToSkillBadge = (level: number): SkillLevel => {
+  if (level <= 3) return 'beginner';
+  if (level <= 5) return 'intermediate';
+  if (level <= 8) return 'advanced';
+  return 'professional';
+};
+
+// MVP: Only showing matches tab, players tab hidden
+type TabType = 'matches' | 'players';
+
+// Mock data for Players tab (hidden for MVP)
 const availablePlayers = [
   {
     id: '1',
@@ -83,25 +75,7 @@ const availablePlayers = [
     availability: 'Available weekends',
     matchesPlayed: 120,
   },
-  {
-    id: '3',
-    name: 'Sofia Martinez',
-    skillLevel: 'beginner' as SkillLevel,
-    rating: 4.2,
-    availability: 'Available evenings',
-    matchesPlayed: 15,
-  },
-  {
-    id: '4',
-    name: 'Pablo Fernandez',
-    skillLevel: 'professional' as SkillLevel,
-    rating: 4.9,
-    availability: 'Available mornings',
-    matchesPlayed: 250,
-  },
 ];
-
-type TabType = 'matches' | 'players';
 
 // Filter Bubble Component
 interface FilterBubbleProps {
@@ -155,9 +129,15 @@ const FilterBubble: React.FC<FilterBubbleProps> = ({ label, isSelected, onPress 
 export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
   navigation,
 }) => {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<TabType>('matches');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<SkillLevel | 'all'>('all');
+
+  // Data fetching state
+  const [openMatches, setOpenMatches] = useState<GameEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const filters: { value: SkillLevel | 'all'; label: string }[] = [
     { value: 'all', label: 'All' },
@@ -167,63 +147,72 @@ export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
     { value: 'professional', label: 'Pro' },
   ];
 
-  // Filter matches based on selected skill level and search query
-  const filteredMatches = useMemo(() => {
-    return openMatches.filter((match) => {
-      const matchesSkill = selectedFilter === 'all' || match.skillLevel === selectedFilter;
-      const matchesSearch = searchQuery === '' ||
-        match.courtName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        match.organizer.name.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesSkill && matchesSearch;
-    });
-  }, [selectedFilter, searchQuery]);
+  // Fetch open matches from backend
+  const fetchOpenMatches = useCallback(async () => {
+    try {
+      const events = await eventsApi.getOpenEvents();
+      setOpenMatches(events);
+    } catch (err) {
+      console.error('Failed to fetch open matches:', err);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
 
-  // Filter players based on selected skill level and search query
-  const filteredPlayers = useMemo(() => {
-    return availablePlayers.filter((player) => {
-      const matchesSkill = selectedFilter === 'all' || player.skillLevel === selectedFilter;
-      const matchesSearch = searchQuery === '' ||
-        player.name.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesSkill && matchesSearch;
-    });
-  }, [selectedFilter, searchQuery]);
+  useEffect(() => {
+    fetchOpenMatches();
+  }, [fetchOpenMatches]);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchOpenMatches();
+  }, [fetchOpenMatches]);
+
+  // Filter matches based on selected skill level and search query
+  const filteredMatches = openMatches.filter((event) => {
+    const eventSkillLevel = levelToSkillBadge(event.required_level);
+    const matchesSkill = selectedFilter === 'all' || eventSkillLevel === selectedFilter;
+
+    // Get club name from event (handle Supabase relation aliasing)
+    const club = (event as any)?.clubs || event?.club;
+    const clubName = club?.name || '';
+    const creator = event?.creator;
+    const creatorName = creator ? `${creator.first_name} ${creator.last_name}` : '';
+
+    const matchesSearch = searchQuery === '' ||
+      clubName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      creatorName.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesSkill && matchesSearch;
+  });
+
+  // Filter players based on selected skill level and search query (for future use)
+  const filteredPlayers = availablePlayers.filter((player) => {
+    const matchesSkill = selectedFilter === 'all' || player.skillLevel === selectedFilter;
+    const matchesSearch = searchQuery === '' ||
+      player.name.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesSkill && matchesSearch;
+  });
 
   const handleJoinMatch = (matchId: string) => {
-    Alert.alert(
-      'Join Match',
-      'Are you sure you want to join this match?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Join',
-          onPress: () => {
-            // TODO: Implement join match logic
-            Alert.alert('Success', 'You have joined the match!');
-          }
-        },
-      ]
-    );
+    // Navigate to match detail screen for team selection and payment
+    navigation.navigate('MatchDetail', { matchId });
   };
 
   const handleInvitePlayer = (playerName: string) => {
-    Alert.alert(
-      'Invite Player',
-      `Send an invite to ${playerName}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Send Invite',
-          onPress: () => {
-            // TODO: Implement invite logic
-            Alert.alert('Invite Sent', `Invitation sent to ${playerName}!`);
-          }
-        },
-      ]
-    );
+    // MVP: Players tab is hidden, but keeping function for future
+    console.log('Invite player:', playerName);
   };
 
   const handleCreateMatch = () => {
     navigation.navigate('Courts');
+  };
+
+  // Check if current user is the creator of an event
+  const isUserCreator = (event: GameEvent): boolean => {
+    if (!user?.id) return false;
+    const creatorId = event.creator_user_id || (event.creator as any)?.id;
+    return creatorId === user.id;
   };
 
   return (
@@ -236,7 +225,7 @@ export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
       {/* Search */}
       <View style={styles.searchContainer}>
         <Input
-          placeholder="Search matches or players..."
+          placeholder="Search matches..."
           value={searchQuery}
           onChangeText={setSearchQuery}
           leftIcon={
@@ -246,7 +235,8 @@ export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
         />
       </View>
 
-      {/* Tabs */}
+      {/* MVP: Tabs hidden - only showing Open Matches */}
+      {/*
       <View style={styles.tabContainer}>
         <TouchableOpacity
           style={[styles.tab, activeTab === 'matches' && styles.tabActive]}
@@ -285,6 +275,7 @@ export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
           </Text>
         </TouchableOpacity>
       </View>
+      */}
 
       {/* Filters */}
       <View style={styles.filtersWrapper}>
@@ -305,8 +296,20 @@ export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
       </View>
 
       {/* Content */}
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        {activeTab === 'matches' ? (
+      <ScrollView
+        style={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+        }
+      >
+        {/* Loading State */}
+        {loading ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={styles.loadingText}>Loading matches...</Text>
+          </View>
+        ) : activeTab === 'matches' ? (
           <>
             {filteredMatches.length === 0 ? (
               <View style={styles.emptyState}>
@@ -317,65 +320,88 @@ export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
                 </Text>
               </View>
             ) : (
-              filteredMatches.map((match) => (
-                <Card
-                  key={match.id}
-                  style={styles.matchCard}
-                  onPress={() => navigation.navigate('MatchDetail', { matchId: match.id })}
-                >
-                  <View style={styles.matchHeader}>
-                    <View style={styles.matchInfo}>
-                      <Text style={styles.matchCourt}>{match.courtName}</Text>
-                      <View style={styles.matchMeta}>
+              filteredMatches.map((event) => {
+                // Extract data from event (handle Supabase relation aliasing)
+                const club = (event as any)?.clubs || event?.club;
+                const clubName = club?.name || 'Unknown Club';
+                const slot = event?.slot;
+                const startAt = slot?.start_at || '';
+                const bookingData = (event as any)?.bookings;
+                const priceTotal = slot?.price_total || bookingData?.price_total || 0;
+                const pricePerPlayer = Math.ceil(priceTotal / 4 / 100); // Convert cents to euros
+                const spotsLeft = (event.slots_total || 4) - (event.slots_filled || 0);
+                const creator = event?.creator;
+                const creatorName = creator ? `${creator.first_name} ${creator.last_name}` : 'Unknown';
+                const userIsCreator = isUserCreator(event);
+
+                return (
+                  <Card
+                    key={event.id}
+                    style={styles.matchCard}
+                    onPress={() => navigation.navigate('MatchDetail', { matchId: event.id })}
+                  >
+                    <View style={styles.matchHeader}>
+                      <View style={styles.matchInfo}>
+                        <Text style={styles.matchCourt}>{clubName}</Text>
+                        <View style={styles.matchMeta}>
+                          <Ionicons
+                            name="calendar-outline"
+                            size={14}
+                            color={colors.textSecondary}
+                          />
+                          <Text style={styles.matchMetaText}>
+                            {startAt ? `${formatMatchDate(startAt)} at ${formatMatchTime(startAt)}` : 'TBD'}
+                          </Text>
+                        </View>
+                      </View>
+                      <SkillBadge level={levelToSkillBadge(event.required_level)} />
+                    </View>
+
+                    <View style={styles.matchDetails}>
+                      <View style={styles.matchDetail}>
                         <Ionicons
-                          name="calendar-outline"
-                          size={14}
+                          name="people"
+                          size={16}
                           color={colors.textSecondary}
                         />
-                        <Text style={styles.matchMetaText}>
-                          {match.date} at {match.time}
+                        <Text style={styles.matchDetailText}>
+                          {spotsLeft} {spotsLeft === 1 ? 'spot' : 'spots'} left
                         </Text>
                       </View>
+                      <View style={styles.matchDetail}>
+                        <Text style={styles.matchPrice}>{pricePerPlayer}€</Text>
+                        <Text style={styles.matchPriceLabel}>/player</Text>
+                      </View>
                     </View>
-                    <SkillBadge level={match.skillLevel} />
-                  </View>
 
-                  <View style={styles.matchDetails}>
-                    <View style={styles.matchDetail}>
-                      <Ionicons
-                        name="people"
-                        size={16}
-                        color={colors.textSecondary}
-                      />
-                      <Text style={styles.matchDetailText}>
-                        {match.playersNeeded} {match.playersNeeded === 1 ? 'spot' : 'spots'} left
-                      </Text>
+                    <View style={styles.matchFooter}>
+                      <View style={styles.organizer}>
+                        <Avatar name={userIsCreator ? 'You' : creatorName} size="small" />
+                        <Text style={styles.organizerText}>
+                          {userIsCreator ? "You're hosting" : `by ${creatorName}`}
+                        </Text>
+                        {userIsCreator && (
+                          <View style={styles.hostBadge}>
+                            <Text style={styles.hostBadgeText}>Host</Text>
+                          </View>
+                        )}
+                      </View>
+                      {!userIsCreator && (
+                        <Button
+                          title="Join"
+                          onPress={() => handleJoinMatch(event.id)}
+                          size="small"
+                          variant="primary"
+                        />
+                      )}
                     </View>
-                    <View style={styles.matchDetail}>
-                      <Text style={styles.matchPrice}>{match.price}€</Text>
-                      <Text style={styles.matchPriceLabel}>/player</Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.matchFooter}>
-                    <View style={styles.organizer}>
-                      <Avatar name={match.organizer.name} size="small" />
-                      <Text style={styles.organizerText}>
-                        by {match.organizer.name}
-                      </Text>
-                    </View>
-                    <Button
-                      title="Join"
-                      onPress={() => handleJoinMatch(match.id)}
-                      size="small"
-                      variant="primary"
-                    />
-                  </View>
-                </Card>
-              ))
+                  </Card>
+                );
+              })
             )}
           </>
         ) : (
+          /* MVP: Players tab hidden but code kept for future */
           <>
             {filteredPlayers.length === 0 ? (
               <View style={styles.emptyState}>
@@ -523,6 +549,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
   },
+  loadingContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.xxl,
+  },
+  loadingText: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
+    marginTop: spacing.md,
+  },
   emptyState: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -608,6 +644,17 @@ const styles = StyleSheet.create({
   organizerText: {
     ...typography.bodySmall,
     color: colors.textSecondary,
+  },
+  hostBadge: {
+    backgroundColor: colors.primary + '20',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: borderRadius.sm,
+  },
+  hostBadgeText: {
+    ...typography.caption,
+    fontWeight: '600',
+    color: colors.primary,
   },
   playerCard: {
     marginBottom: spacing.md,

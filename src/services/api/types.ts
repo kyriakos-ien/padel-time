@@ -48,6 +48,8 @@ export interface Club {
     created_at: string;
     updated_at: string;
     distance_km?: number; // Added by discovery service
+    lat?: number; // Latitude (from GeoJSON location)
+    lng?: number; // Longitude (from GeoJSON location)
 }
 
 // Court

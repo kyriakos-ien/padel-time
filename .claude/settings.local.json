@@ -5,7 +5,9 @@
       "Bash(npx tsc:*)",
       "mcp__ide__getDiagnostics",
       "Bash(grep:*)",
-      "Bash(npm run migrate:*)"
+      "Bash(npm run migrate:*)",
+      "Bash(npx expo install:*)",
+      "Bash(python3:*)"
     ]
   }
 }

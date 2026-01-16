@@ -20,6 +20,10 @@ const joinEventSchema = z.object({
     team: z.enum(['TEAM1', 'TEAM2'])
 });
 
+const confirmPaymentSchema = z.object({
+    payment_intent_id: z.string()
+});
+
 /**
  * POST /events
  * Create a public game
@@ -57,6 +61,27 @@ router.post('/:id/join', asyncHandler(async (req: AuthRequest, res) => {
         success: true,
         participant: result.participant,
         payment_intent: result.paymentIntent
+    });
+}));
+
+/**
+ * POST /events/:id/confirm-payment
+ * Confirm payment after Stripe payment succeeds
+ * Updates event counters and adds user to the match
+ */
+router.post('/:id/confirm-payment', asyncHandler(async (req: AuthRequest, res) => {
+    const eventId = req.params.id;
+    const data = confirmPaymentSchema.parse(req.body);
+
+    const result = await eventService.confirmJoinPayment(
+        req.userId!,
+        eventId,
+        data.payment_intent_id
+    );
+
+    res.json({
+        success: true,
+        event: result.event
     });
 }));
 

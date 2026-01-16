@@ -85,6 +85,8 @@ PadelTime is a React Native mobile app for padel sports. Players can find matche
 | `000_drop_all.sql` | Drop all tables, types, functions - for clean reset |
 | `001_complete_schema.sql` | Complete consolidated schema |
 | `002_rls_policies.sql` | Row Level Security policies |
+| `003_seed_dummy_data.sql` | Seed data for development (clubs, courts, slots, events) |
+| `004_update_find_nearby_clubs.sql` | Migration to add lat/lng to find_nearby_clubs RPC |
 
 ### Key Tables
 - `users` - Player accounts with email/phone auth, skill level (1-10), points, trust_score
@@ -161,6 +163,124 @@ npx expo start
 ---
 
 ## Changelog
+
+### 2026-01-16 (Session 8)
+**MatchDetailScreen UI Improvements, Payment Confirmation Flow, FindPlayersScreen & CourtsScreen Map View**
+
+Frontend changes:
+- **Redesigned Players Section in `MatchDetailScreen.tsx`**:
+  - Changed from vertical team columns to **horizontal row layout**
+  - All 4 player slots now displayed in a single row: `[P1] [P2] VS [P3] [P4]`
+  - Filled slots show player avatar and name with "Host" badge for creator
+  - Empty slots show dashed circle with `+` icon
+
+- **Made empty player spots clickable**:
+  - Users can now click directly on an empty spot to join that team
+  - When `canJoin` is true (user not already participant, event is OPEN):
+    - Empty spots highlighted with primary color border
+    - Shows "Join" text instead of "Open"
+  - Clicking a spot triggers the payment confirmation flow for that team
+
+- **Added Payment Confirmation Modal**:
+  - New modal appears before Stripe checkout showing:
+    - Club name and court
+    - Date and time of match
+    - Match duration
+    - Selected team (Team 1 or Team 2)
+    - Price summary (player's 1/4 share of court cost)
+  - "Pay & Join" button proceeds to Stripe payment
+  - "Cancel" button dismisses modal
+  - Flow: Click empty spot → Payment confirmation → Stripe checkout → Success
+
+- **Fixed backend data fetching**:
+  - Fixed club/court data extraction to handle Supabase relation aliasing
+  - Backend returns `clubs` and `courts`, frontend now checks both `club`/`clubs` and `court`/`courts`
+  - Added fallback for price data from `bookings` object when not on `slot`
+  - Fixed empty address display with proper string cleanup
+
+Backend changes:
+- **Relaxed skill level check in `joinEvent()` in `events.service.ts`**:
+  - Previously required exact skill level match (`user.level === event.required_level`)
+  - Now allows users within ±2 levels to join
+  - Provides flexibility while maintaining skill-based matching
+  - Error message now shows both required and user levels for clarity
+
+- **Added `confirmJoinPayment()` function in `events.service.ts`**:
+  - Called by frontend after Stripe payment succeeds
+  - Updates payment status to 'SUCCEEDED'
+  - Increments event's `slots_filled` and gender counters
+  - Confirms event and booking when 4th player joins
+  - Idempotent - safe to call multiple times
+
+- **Added `POST /events/:id/confirm-payment` endpoint in `events.controller.ts`**:
+  - Accepts `payment_intent_id` in request body
+  - Ensures user is added to the match after payment
+
+Frontend changes:
+- **Added `confirmPayment()` method in `src/services/api/events.ts`**:
+  - Calls new backend endpoint after Stripe payment succeeds
+
+- **Updated `handlePaymentSuccess()` in `MatchDetailScreen.tsx`**:
+  - Now calls `eventsApi.confirmPayment()` to update event counters
+  - Stores `paymentIntentId` from join response for confirmation
+  - Falls back gracefully if confirmation fails (webhook will handle it)
+
+- **Updated `FindPlayersScreen.tsx` with backend integration**:
+  - Connected to backend API via `eventsApi.getOpenEvents()`
+  - Added loading state with ActivityIndicator
+  - Added pull-to-refresh with RefreshControl
+  - **Match cards now display real data**:
+    - Club name from event's club relation
+    - Date/time formatted from slot start_at
+    - Price per player calculated from total price
+    - Spots left (4 - slots_filled)
+    - Skill level badge based on required_level
+    - Creator name with avatar
+  - **MVP: Players tab hidden**:
+    - Tab UI commented out (code retained for future use)
+    - Only "Open Matches" content displayed
+    - Mock player data kept for future implementation
+  - **Host badge** shows when current user is the event creator
+  - Join button navigates to MatchDetailScreen for team selection
+  - Filter by skill level and search by club/creator name working
+  - Handles Supabase relation aliasing (`clubs` vs `club`)
+
+- **Updated `CourtsScreen.tsx` with Map View**:
+  - Added **list/map view toggle** button next to search bar
+  - **Removed filter icon** from search input
+  - **Map View** shows all courts on an interactive map:
+    - Uses `react-native-maps` with Apple Maps (default provider)
+    - Custom markers with tennis ball icons
+    - Selected marker highlighted with different color
+    - Callout tooltips show club name, address, availability
+    - Bottom card overlay when marker selected
+    - Navigation to CourtDetail on marker/card tap
+  - **List View** unchanged - scrollable list of court cards
+  - View toggle persists selected mode during session
+  - Map centered on Athens (37.9838, 23.7275) as default region
+  - Added `react-native-maps` package dependency
+
+Backend changes:
+- **Updated `discovery.service.ts` to return lat/lng coordinates**:
+  - Added `parseWKBPoint()` function to parse PostGIS WKB (Well-Known Binary) hex format
+  - `findNearbyClubs()` now extracts lat/lng from WKB location data returned by RPC
+  - `fallbackNearbyClubsSearch()` extracts coordinates from GeoJSON location
+  - Returns `lat`, `lng`, and `distance_km` for each club
+  - Clubs sorted by distance from user's location
+
+- **Created `004_update_find_nearby_clubs.sql` migration**:
+  - Updates PostGIS `find_nearby_clubs` RPC function to return `lat` and `lng` directly
+  - Uses `ST_Y()` and `ST_X()` to extract coordinates from geometry
+  - Removes `location` blob from response (no longer needed)
+
+- **Updated `Club` type in `src/services/api/types.ts`**:
+  - Added optional `lat` and `lng` fields
+
+Bug fixes:
+- Fixed match details not showing correctly (club name, court name, address)
+- Fixed price calculation using correct data source
+- Fixed "Skill level does not match requirement" error when joining events
+- Fixed user not being added to match after successful payment
 
 ### 2026-01-16 (Session 7)
 **HomeScreen Open Matches & Event Viewing Fixes**

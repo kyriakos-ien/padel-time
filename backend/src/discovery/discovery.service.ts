@@ -6,7 +6,38 @@ import { logger } from '../utils/logger';
 const DEFAULT_RADIUS_KM = parseFloat(process.env.DEFAULT_SEARCH_RADIUS_KM || '20');
 
 /**
+ * Parse WKB (Well-Known Binary) hex string to extract coordinates
+ * WKB format for EWKB Point: byte_order(1) + type(4) + srid(4) + X(8) + Y(8)
+ */
+function parseWKBPoint(wkbHex: string): { lat: number; lng: number } | null {
+    try {
+        // For little-endian EWKB Point:
+        // Bytes 0: byte order (01 = little endian)
+        // Bytes 1-4: type with SRID flag (01000020 = Point with SRID)
+        // Bytes 5-8: SRID (E6100000 = 4326 in little endian)
+        // Bytes 9-16: X coordinate (lng) as double
+        // Bytes 17-24: Y coordinate (lat) as double
+        if (wkbHex.length < 50) return null;
+
+        const xHex = wkbHex.substring(18, 34); // 16 hex chars = 8 bytes for X (lng)
+        const yHex = wkbHex.substring(34, 50); // 16 hex chars = 8 bytes for Y (lat)
+
+        // Convert little-endian hex to double
+        const xBuffer = Buffer.from(xHex, 'hex');
+        const yBuffer = Buffer.from(yHex, 'hex');
+
+        const lng = xBuffer.readDoubleLE(0);
+        const lat = yBuffer.readDoubleLE(0);
+
+        return { lat, lng };
+    } catch (e) {
+        return null;
+    }
+}
+
+/**
  * Find nearby clubs using PostGIS
+ * Returns clubs with lat, lng, and distance_km fields for map display
  */
 export async function findNearbyClubs(
     lat: number,
@@ -29,17 +60,42 @@ export async function findNearbyClubs(
         return fallbackNearbyClubsSearch(lat, lng, radiusKm);
     }
 
-    return data || [];
+    if (!data) return [];
+
+    // Process response - check if RPC returns lat/lng directly or needs WKB parsing
+    return data.map((club: any) => {
+        let clubLat = club.lat;
+        let clubLng = club.lng;
+
+        // If lat/lng not in response, try to parse from WKB location
+        if ((clubLat === undefined || clubLng === undefined) && club.location) {
+            const coords = parseWKBPoint(club.location);
+            if (coords) {
+                clubLat = coords.lat;
+                clubLng = coords.lng;
+            }
+        }
+
+        return {
+            ...club,
+            lat: clubLat,
+            lng: clubLng,
+            distance_km: club.distance_meters
+                ? Math.round(club.distance_meters / 100) / 10 // Convert meters to km, round to 1 decimal
+                : undefined
+        };
+    });
 }
 
 /**
  * Fallback nearby clubs search (if RPC function not created)
+ * Returns clubs with lat, lng, and distance_km fields
  */
 async function fallbackNearbyClubsSearch(
     lat: number,
     lng: number,
     radiusKm: number
-): Promise<Club[]> {
+): Promise<any[]> {
     // This is a simplified version - in production, create the PostGIS RPC function
     const { data: clubs } = await supabase
         .from('clubs')
@@ -48,26 +104,35 @@ async function fallbackNearbyClubsSearch(
 
     if (!clubs) return [];
 
-    // Filter by distance (simplified - use PostGIS in production)
-    const nearby = clubs.filter(club => {
-        // Parse GeoJSON location
-        try {
-            const location = typeof club.location === 'string'
-                ? JSON.parse(club.location)
-                : club.location;
+    // Filter by distance and add lat/lng to response
+    const nearby = clubs
+        .map(club => {
+            // Parse GeoJSON location
+            try {
+                const location = typeof club.location === 'string'
+                    ? JSON.parse(club.location)
+                    : club.location;
 
-            const clubLng = location.coordinates[0];
-            const clubLat = location.coordinates[1];
+                const clubLng = location.coordinates[0];
+                const clubLat = location.coordinates[1];
 
-            // Haversine distance calculation
-            const distance = calculateDistance(lat, lng, clubLat, clubLng);
-            return distance <= radiusKm;
-        } catch (e) {
-            return false;
-        }
-    });
+                // Haversine distance calculation
+                const distance = calculateDistance(lat, lng, clubLat, clubLng);
 
-    return nearby;
+                return {
+                    ...club,
+                    lat: clubLat,
+                    lng: clubLng,
+                    distance_km: Math.round(distance * 10) / 10 // Round to 1 decimal
+                };
+            } catch (e) {
+                return null;
+            }
+        })
+        .filter(club => club !== null && club.distance_km <= radiusKm)
+        .sort((a, b) => a!.distance_km - b!.distance_km);
+
+    return nearby as any[];
 }
 
 /**

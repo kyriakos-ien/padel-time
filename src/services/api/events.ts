@@ -97,6 +97,18 @@ export const eventsApi = {
     },
 
     /**
+     * Confirm payment after Stripe payment succeeds
+     * Updates event counters and adds user to the match
+     */
+    async confirmPayment(eventId: string, paymentIntentId: string): Promise<{ success: boolean; event: GameEvent }> {
+        const response = await apiClient.post<{ success: boolean; event: GameEvent }>(
+            `/events/${eventId}/confirm-payment`,
+            { payment_intent_id: paymentIntentId }
+        );
+        return response.data;
+    },
+
+    /**
      * Switch team in a public game
      * Only allowed before game is full
      */
