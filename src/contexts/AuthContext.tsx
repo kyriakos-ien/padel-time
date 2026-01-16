@@ -78,11 +78,13 @@ interface AuthActions {
     updateProfile: (data: {
         first_name?: string;
         last_name?: string;
-        email?: string;
+        email?: string | null;
         level?: number;
-        strong_hand?: 'LEFT' | 'RIGHT';
-        preferred_court_side?: 'LEFT' | 'RIGHT';
-        preferred_time_of_day?: 'MORNING' | 'AFTERNOON' | 'EVENING';
+        date_of_birth?: string | null;
+        avatar_url?: string | null;
+        strong_hand?: 'LEFT' | 'RIGHT' | null;
+        preferred_court_side?: 'LEFT' | 'RIGHT' | null;
+        preferred_time_of_day?: 'MORNING' | 'AFTERNOON' | 'EVENING' | null;
     }) => Promise<{ success: boolean; error?: string }>;
 
     // Session management
@@ -390,11 +392,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
     const updateProfile = useCallback(async (data: {
         first_name?: string;
         last_name?: string;
-        email?: string;
+        email?: string | null;
         level?: number;
-        strong_hand?: 'LEFT' | 'RIGHT';
-        preferred_court_side?: 'LEFT' | 'RIGHT';
-        preferred_time_of_day?: 'MORNING' | 'AFTERNOON' | 'EVENING';
+        date_of_birth?: string | null;
+        avatar_url?: string | null;
+        strong_hand?: 'LEFT' | 'RIGHT' | null;
+        preferred_court_side?: 'LEFT' | 'RIGHT' | null;
+        preferred_time_of_day?: 'MORNING' | 'AFTERNOON' | 'EVENING' | null;
     }) => {
         setLoading(true);
         try {

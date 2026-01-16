@@ -5,11 +5,13 @@ import { User, Gender } from './types';
 interface UpdateProfileRequest {
     first_name?: string;
     last_name?: string;
-    email?: string;
+    email?: string | null;
     level?: number;
-    strong_hand?: 'LEFT' | 'RIGHT';
-    preferred_court_side?: 'LEFT' | 'RIGHT';
-    preferred_time_of_day?: 'MORNING' | 'AFTERNOON' | 'EVENING';
+    date_of_birth?: string | null;
+    avatar_url?: string | null;
+    strong_hand?: 'LEFT' | 'RIGHT' | null;
+    preferred_court_side?: 'LEFT' | 'RIGHT' | null;
+    preferred_time_of_day?: 'MORNING' | 'AFTERNOON' | 'EVENING' | null;
 }
 
 // Response types

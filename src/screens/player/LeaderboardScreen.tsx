@@ -1,3 +1,139 @@
+import React from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  SafeAreaView,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+
+interface LeaderboardScreenProps {
+  navigation: any;
+}
+
+// =============================================================================
+// COMING SOON PLACEHOLDER - Leaderboard feature hidden for MVP
+// The full implementation is commented out below and will be enabled in a future update
+// =============================================================================
+
+export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
+  navigation,
+}) => {
+  return (
+    <SafeAreaView style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <Text style={styles.title}>Leaderboard</Text>
+      </View>
+
+      {/* Coming Soon Content */}
+      <View style={styles.comingSoonContainer}>
+        <View style={styles.iconContainer}>
+          <Ionicons name="trophy-outline" size={80} color={colors.primary} />
+        </View>
+        <Text style={styles.comingSoonTitle}>Coming Soon</Text>
+        <Text style={styles.comingSoonDescription}>
+          We're working on an exciting ranking system where you can compete with other players and climb the leaderboard.
+        </Text>
+        <View style={styles.featureList}>
+          <View style={styles.featureItem}>
+            <Ionicons name="checkmark-circle" size={20} color={colors.secondary} />
+            <Text style={styles.featureText}>Global & local rankings</Text>
+          </View>
+          <View style={styles.featureItem}>
+            <Ionicons name="checkmark-circle" size={20} color={colors.secondary} />
+            <Text style={styles.featureText}>Points for every match</Text>
+          </View>
+          <View style={styles.featureItem}>
+            <Ionicons name="checkmark-circle" size={20} color={colors.secondary} />
+            <Text style={styles.featureText}>Weekly & monthly challenges</Text>
+          </View>
+          <View style={styles.featureItem}>
+            <Ionicons name="checkmark-circle" size={20} color={colors.secondary} />
+            <Text style={styles.featureText}>Achievements & badges</Text>
+          </View>
+        </View>
+        <Text style={styles.stayTuned}>Stay tuned for updates!</Text>
+      </View>
+    </SafeAreaView>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  title: {
+    ...typography.h2,
+    color: colors.text,
+  },
+  comingSoonContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: spacing.xl,
+  },
+  iconContainer: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: colors.primary + '15',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.lg,
+  },
+  comingSoonTitle: {
+    ...typography.h1,
+    color: colors.text,
+    marginBottom: spacing.sm,
+  },
+  comingSoonDescription: {
+    ...typography.body,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: spacing.xl,
+    lineHeight: 24,
+  },
+  featureList: {
+    alignSelf: 'stretch',
+    backgroundColor: colors.backgroundSecondary,
+    borderRadius: borderRadius.lg,
+    padding: spacing.lg,
+    marginBottom: spacing.xl,
+  },
+  featureItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  featureText: {
+    ...typography.body,
+    color: colors.text,
+  },
+  stayTuned: {
+    ...typography.bodySmall,
+    color: colors.textTertiary,
+    fontStyle: 'italic',
+  },
+});
+
+// =============================================================================
+// ORIGINAL LEADERBOARD IMPLEMENTATION - Commented out for MVP
+// Uncomment and restore when ready to enable ranking/points system
+// =============================================================================
+
+/*
 import React, { useState } from 'react';
 import {
   View,
@@ -149,7 +285,6 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
       <View style={styles.header}>
         <Text style={styles.title}>Leaderboard</Text>
         <TouchableOpacity style={styles.infoButton} onPress={showRankingInfo}>
@@ -157,7 +292,6 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
         </TouchableOpacity>
       </View>
 
-      {/* Region Filter */}
       <View style={styles.filtersContainer}>
         <View style={styles.regionSelector}>
           <Ionicons name="location-outline" size={18} color={colors.textSecondary} />
@@ -169,9 +303,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false}>
-        {/* Top 3 Podium */}
         <View style={styles.podium}>
-          {/* 2nd Place */}
           <View style={styles.podiumItem}>
             <View style={styles.podiumAvatarContainer}>
               <Avatar name={leaderboardData[1].name} size="large" />
@@ -186,7 +318,6 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
             <View style={[styles.podiumBar, styles.podiumBar2]} />
           </View>
 
-          {/* 1st Place */}
           <View style={styles.podiumItem}>
             <View style={styles.crownContainer}>
               <Ionicons name="trophy" size={24} color="#F59E0B" />
@@ -204,7 +335,6 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
             <View style={[styles.podiumBar, styles.podiumBar1]} />
           </View>
 
-          {/* 3rd Place */}
           <View style={styles.podiumItem}>
             <View style={styles.podiumAvatarContainer}>
               <Avatar name={leaderboardData[2].name} size="large" />
@@ -220,7 +350,6 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
           </View>
         </View>
 
-        {/* Rest of leaderboard */}
         <View style={styles.listContainer}>
           {leaderboardData.slice(3).map((player) => (
             <Card key={player.rank} style={styles.playerCard} onPress={() => {}}>
@@ -249,7 +378,6 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
           ))}
         </View>
 
-        {/* Your Position */}
         <View style={styles.yourPosition}>
           <Text style={styles.yourPositionLabel}>Your Position</Text>
           <Card style={styles.yourPositionCard}>
@@ -454,3 +582,4 @@ const styles = StyleSheet.create({
     height: spacing.xxl,
   },
 });
+*/

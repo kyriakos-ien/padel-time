@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   Alert,
   ActivityIndicator,
+  Modal,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import Animated, {
@@ -18,7 +19,10 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, Avatar, SkillBadge, Section, Button } from '../../components';
+import * as ImagePicker from 'expo-image-picker';
+import { Avatar, SkillBadge, Section, Button } from '../../components';
+// Card import commented out for MVP (stats section hidden)
+// import { Card } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
 import { eventsApi, userApi } from '../../services/api';
 import { GameEvent } from '../../services/api/types';
@@ -403,9 +407,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
   const { user, updateProfile, logout } = useAuth();
   const { city, address } = useLocation();
   const [profileLoading, setProfileLoading] = useState(true);
-  const [statsLoading, setStatsLoading] = useState(true);
+  // Stats loading/data commented out for MVP (no ranking/points system yet)
+  // const [statsLoading, setStatsLoading] = useState(true);
   const [userProfile, setUserProfile] = useState<any>(null);
-  const [userStats, setUserStats] = useState<any>(null);
+  // const [userStats, setUserStats] = useState<any>(null);
   const [handPreference, setHandPreference] = useState<HandPreference | null>(null);
   const [sidePreference, setSidePreference] = useState<SidePreference | null>(null);
   const [timePreference, setTimePreference] = useState<TimePreference | null>(null);
@@ -413,6 +418,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
   const [matchesLoading, setMatchesLoading] = useState(false);
   const [recentMatches, setRecentMatches] = useState<MatchDisplayData[]>([]);
   const [updatingPreferences, setUpdatingPreferences] = useState(false);
+  const [showPhotoModal, setShowPhotoModal] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
   // Debounce timer for batching preference updates
   const preferenceUpdateTimerRef = React.useRef<NodeJS.Timeout | null>(null);
@@ -425,7 +432,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
   // Fetch data on initial mount
   useEffect(() => {
     fetchUserProfile();
-    fetchUserStats();
+    // fetchUserStats(); // Commented out for MVP (no ranking/points system yet)
     fetchMyMatches();
   }, []);
 
@@ -461,18 +468,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
     }
   }, []);
 
-  const fetchUserStats = useCallback(async () => {
-    try {
-      setStatsLoading(true);
-      const stats = await userApi.getMyStats();
-      setUserStats(stats);
-    } catch (error) {
-      console.error('Error fetching user stats:', error);
-      // Don't show alert for stats, just log error
-    } finally {
-      setStatsLoading(false);
-    }
-  }, []);
+  // fetchUserStats commented out for MVP (no ranking/points system yet)
+  // const fetchUserStats = useCallback(async () => {
+  //   try {
+  //     setStatsLoading(true);
+  //     const stats = await userApi.getMyStats();
+  //     setUserStats(stats);
+  //   } catch (error) {
+  //     console.error('Error fetching user stats:', error);
+  //     // Don't show alert for stats, just log error
+  //   } finally {
+  //     setStatsLoading(false);
+  //   }
+  // }, []);
 
   const fetchMyMatches = useCallback(async () => {
     try {
@@ -715,6 +723,148 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
     );
   };
 
+  // Photo upload handlers
+  const handleAvatarPress = () => {
+    setShowPhotoModal(true);
+  };
+
+  const requestCameraPermission = async (): Promise<boolean> => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert(
+        'Camera Permission Required',
+        'Please grant camera permission in your device settings to take photos.',
+        [{ text: 'OK' }]
+      );
+      return false;
+    }
+    return true;
+  };
+
+  const requestGalleryPermission = async (): Promise<boolean> => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert(
+        'Photo Library Permission Required',
+        'Please grant photo library permission in your device settings to select photos.',
+        [{ text: 'OK' }]
+      );
+      return false;
+    }
+    return true;
+  };
+
+  const handleTakePhoto = async () => {
+    setShowPhotoModal(false);
+
+    const hasPermission = await requestCameraPermission();
+    if (!hasPermission) return;
+
+    try {
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        await uploadPhoto(result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Error taking photo:', error);
+      Alert.alert('Error', 'Failed to take photo. Please try again.');
+    }
+  };
+
+  const handleChooseFromGallery = async () => {
+    setShowPhotoModal(false);
+
+    const hasPermission = await requestGalleryPermission();
+    if (!hasPermission) return;
+
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        await uploadPhoto(result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Error selecting photo:', error);
+      Alert.alert('Error', 'Failed to select photo. Please try again.');
+    }
+  };
+
+  const uploadPhoto = async (uri: string) => {
+    setUploadingPhoto(true);
+
+    try {
+      // For now, we'll use the local URI as a placeholder
+      // In production, you would upload to Supabase Storage and get a public URL
+      // Example Supabase upload:
+      // const fileName = `avatars/${user?.id}/${Date.now()}.jpg`;
+      // const { data, error } = await supabase.storage
+      //   .from('avatars')
+      //   .upload(fileName, file, { contentType: 'image/jpeg' });
+      // const publicUrl = supabase.storage.from('avatars').getPublicUrl(fileName).data.publicUrl;
+
+      // For MVP, store the local URI (will work during the session)
+      // TODO: Implement actual Supabase Storage upload
+      const result = await updateProfile({ avatar_url: uri });
+
+      if (result.success) {
+        // Refresh profile to get updated avatar
+        await fetchUserProfile();
+        Alert.alert('Success', 'Profile photo updated!');
+      } else {
+        Alert.alert('Error', result.error || 'Failed to update profile photo.');
+      }
+    } catch (error) {
+      console.error('Error uploading photo:', error);
+      Alert.alert('Error', 'Failed to upload photo. Please try again.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    setShowPhotoModal(false);
+
+    Alert.alert(
+      'Remove Photo',
+      'Are you sure you want to remove your profile photo?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            setUploadingPhoto(true);
+            try {
+              const result = await updateProfile({ avatar_url: null });
+              if (result.success) {
+                await fetchUserProfile();
+                Alert.alert('Success', 'Profile photo removed.');
+              } else {
+                Alert.alert('Error', result.error || 'Failed to remove profile photo.');
+              }
+            } catch (error) {
+              console.error('Error removing photo:', error);
+              Alert.alert('Error', 'Failed to remove photo. Please try again.');
+            } finally {
+              setUploadingPhoto(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false}>
@@ -734,11 +884,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
             </View>
           ) : (
             <>
-              <TouchableOpacity style={styles.avatarContainer}>
-                <Avatar
-                  name={userProfile ? `${userProfile.first_name} ${userProfile.last_name}` : user?.first_name ? `${user.first_name} ${user.last_name}` : 'User'}
-                  size="xlarge"
-                />
+              <TouchableOpacity style={styles.avatarContainer} onPress={handleAvatarPress} disabled={uploadingPhoto}>
+                {uploadingPhoto ? (
+                  <View style={styles.avatarLoadingContainer}>
+                    <ActivityIndicator size="large" color={colors.primary} />
+                  </View>
+                ) : (
+                  <Avatar
+                    source={userProfile?.avatar_url || undefined}
+                    name={userProfile ? `${userProfile.first_name} ${userProfile.last_name}` : user?.first_name ? `${user.first_name} ${user.last_name}` : 'User'}
+                    size="xlarge"
+                  />
+                )}
                 <View style={styles.editAvatarBadge}>
                   <Ionicons name="camera" size={14} color={colors.textInverse} />
                 </View>
@@ -763,8 +920,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
           )}
         </View>
 
-        {/* Stats */}
-        <Card style={styles.statsCard}>
+        {/* Stats - Commented out for MVP (no ranking/points system yet) */}
+        {/* <Card style={styles.statsCard}>
           {statsLoading ? (
             <View style={styles.statsLoadingContainer}>
               <ActivityIndicator size="small" color={colors.primary} />
@@ -789,7 +946,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
               </View>
             </View>
           )}
-        </Card>
+        </Card> */}
 
         {/* Recent Matches */}
         <Section
@@ -992,6 +1149,56 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
 
         <View style={styles.bottomPadding} />
       </ScrollView>
+
+      {/* Photo Picker Modal */}
+      <Modal
+        visible={showPhotoModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowPhotoModal(false)}
+      >
+        <TouchableOpacity
+          style={styles.photoModalOverlay}
+          activeOpacity={1}
+          onPress={() => setShowPhotoModal(false)}
+        >
+          <View style={styles.photoModalContent}>
+            <Text style={styles.photoModalTitle}>Change Profile Photo</Text>
+
+            <TouchableOpacity style={styles.photoModalOption} onPress={handleTakePhoto}>
+              <View style={styles.photoModalIconContainer}>
+                <Ionicons name="camera" size={24} color={colors.primary} />
+              </View>
+              <Text style={styles.photoModalOptionText}>Take Photo</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.photoModalOption} onPress={handleChooseFromGallery}>
+              <View style={styles.photoModalIconContainer}>
+                <Ionicons name="images" size={24} color={colors.primary} />
+              </View>
+              <Text style={styles.photoModalOptionText}>Choose from Gallery</Text>
+            </TouchableOpacity>
+
+            {userProfile?.avatar_url && (
+              <TouchableOpacity style={styles.photoModalOption} onPress={handleRemovePhoto}>
+                <View style={[styles.photoModalIconContainer, styles.photoModalIconDanger]}>
+                  <Ionicons name="trash" size={24} color={colors.error} />
+                </View>
+                <Text style={[styles.photoModalOptionText, styles.photoModalOptionDanger]}>
+                  Remove Photo
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={styles.photoModalCancelButton}
+              onPress={() => setShowPhotoModal(false)}
+            >
+              <Text style={styles.photoModalCancelText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 };

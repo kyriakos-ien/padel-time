@@ -523,8 +523,9 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
           </View>
         )}
 
-        {/* Match Type - Only for Open Matches */}
-        {gameVisibility === 'open' && (
+        {/* Match Type - Commented out for MVP (no ranking/points system yet) */}
+        {/* All matches are created as FRIENDLY by default */}
+        {/* {gameVisibility === 'open' && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Match Type</Text>
             <View style={styles.optionRow}>
@@ -578,7 +579,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
               </TouchableOpacity>
             </View>
           </View>
-        )}
+        )} */}
 
         {/* Gender Selection - Only for Open Matches */}
         {gameVisibility === 'open' && (

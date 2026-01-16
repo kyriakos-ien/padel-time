@@ -60,8 +60,9 @@ PadelTime is a React Native mobile app for padel sports. Players can find matche
 | Court Booking | Working | CourtDetailScreen fetches club, courts, slots from API |
 | Public Games (Events) | Working | HomeScreen shows open events from API |
 | Match Results | In Progress | Submit/confirm flow |
-| Leaderboard | UI Ready | - |
+| Leaderboard | Hidden for MVP | Coming Soon placeholder shown |
 | User Profile | Working | Full backend integration with preferences |
+| Ranking/Points | Hidden for MVP | No points system in MVP, all matches are friendly |
 
 ### Backend Services
 
@@ -87,9 +88,10 @@ PadelTime is a React Native mobile app for padel sports. Players can find matche
 | `002_rls_policies.sql` | Row Level Security policies |
 | `003_seed_dummy_data.sql` | Seed data for development (clubs, courts, slots, events) |
 | `004_update_find_nearby_clubs.sql` | Migration to add lat/lng to find_nearby_clubs RPC |
+| `005_add_date_of_birth.sql` | Migration to add date_of_birth column to users table |
 
 ### Key Tables
-- `users` - Player accounts with email/phone auth, skill level (1-10), points, trust_score
+- `users` - Player accounts with email/phone auth, skill level (1-10), points, trust_score, date_of_birth
 - `user_auth_identities` - Auth provider linkages (EMAIL, PHONE, GOOGLE, APPLE)
 - `clubs` - Padel venues with PostGIS location
 - `courts` - Individual courts per club
@@ -119,7 +121,7 @@ PadelTime is a React Native mobile app for padel sports. Players can find matche
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | GET | /users/me | Yes | Get current user profile |
-| PATCH | /users/me | Yes | Update profile (name, email, level, preferences) |
+| PATCH | /users/me | Yes | Update profile (name, email, level, date_of_birth, preferences) |
 | GET | /users/me/stats | Yes | Get user statistics |
 | DELETE | /users/me | Yes | Soft delete account |
 | GET | /users/leaderboard | Yes | Get leaderboard |
@@ -163,6 +165,72 @@ npx expo start
 ---
 
 ## Changelog
+
+### 2026-01-16 (Session 10)
+**MVP Simplification - Hidden Ranking/Points Features**
+
+Frontend changes:
+- **Hidden stats section in `ProfileScreen.tsx`**:
+  - Commented out the stats card showing Matches, Win Rate, and Points
+  - Commented out `fetchUserStats()` function and related state
+  - Stats will be re-enabled when ranking system is implemented
+
+- **Replaced `LeaderboardScreen.tsx` with Coming Soon placeholder**:
+  - Shows trophy icon with "Coming Soon" message
+  - Lists upcoming features: global/local rankings, points, challenges, badges
+  - Original leaderboard implementation preserved as commented code at bottom of file
+
+- **Hidden Match Type option in `CreateGameScreen.tsx`**:
+  - Commented out Competitive/Friendly selector for open matches
+  - All matches default to FRIENDLY (backend still accepts match_type but UI doesn't show it)
+  - Match type selection will be re-enabled when ranking system is implemented
+
+Note: All changes are UI-only. Backend still supports match_type field for future use.
+
+### 2026-01-16 (Session 9)
+**SettingsScreen Backend Integration**
+
+Frontend changes:
+- **Fully connected `SettingsScreen.tsx` to backend**:
+  - Fetches user profile from AuthContext
+  - Displays actual user data (name, email, phone, date of birth)
+  - **Edit Name** - Modal with text input, splits into first_name/last_name
+  - **Edit Email** - Modal with email keyboard
+  - **Edit Date of Birth** - Native date picker (iOS spinner, Android default)
+  - Phone number displayed but not editable (read-only)
+  - All changes saved via `updateProfile()` API call
+
+- **Added edit modals for profile fields**:
+  - Generic `EditModal` component with text input
+  - Date picker modal for iOS with Done/Cancel buttons
+  - Native Android date picker integration
+  - Loading indicators per field during save
+
+- **Account actions connected to backend**:
+  - **Logout** - Calls `logout()` from AuthContext, clears token, resets navigation
+  - **Delete Account** - Calls `userApi.deleteAccount()` (soft delete), then logs out
+
+- **Added `@react-native-community/datetimepicker` package** for date of birth picker
+
+Backend changes:
+- **Added `date_of_birth` field to users table**:
+  - Nullable DATE column (user can set it later)
+  - Created migration `005_add_date_of_birth.sql`
+
+- **Updated `users.service.ts`**:
+  - Added `date_of_birth` to `UpdateProfileData` interface
+  - Added `date_of_birth` to update logic
+
+- **Updated `users.controller.ts`**:
+  - Added `date_of_birth` to Zod schema with YYYY-MM-DD format validation
+
+- **Updated `User` type in `backend/src/types/database.ts`**:
+  - Added `date_of_birth: string | null`
+
+- **Updated frontend API types**:
+  - Added `date_of_birth` to `User` interface in `src/services/api/types.ts`
+  - Updated `UpdateProfileRequest` in `src/services/api/user.ts`
+  - Updated `updateProfile()` signature in `AuthContext.tsx`
 
 ### 2026-01-16 (Session 8)
 **MatchDetailScreen UI Improvements, Payment Confirmation Flow, FindPlayersScreen & CourtsScreen Map View**

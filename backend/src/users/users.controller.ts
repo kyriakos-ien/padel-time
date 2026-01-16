@@ -14,6 +14,8 @@ const updateProfileSchema = z.object({
     last_name: z.string().min(1).max(100).optional(),
     email: z.string().email().optional().nullable(),
     level: z.number().int().min(1).max(10).optional(),
+    date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format').optional().nullable(),
+    avatar_url: z.string().url().max(2048).optional().nullable(),
     strong_hand: z.enum(['LEFT', 'RIGHT']).optional().nullable(),
     preferred_court_side: z.enum(['LEFT', 'RIGHT']).optional().nullable(),
     preferred_time_of_day: z.enum(['MORNING', 'AFTERNOON', 'EVENING']).optional().nullable()

@@ -7,8 +7,10 @@ import { createAuditLog } from '../utils/audit';
 interface UpdateProfileData {
     first_name?: string;
     last_name?: string;
-    email?: string;
+    email?: string | null;
     level?: number;
+    date_of_birth?: string | null;
+    avatar_url?: string | null;
     strong_hand?: 'LEFT' | 'RIGHT' | null;
     preferred_court_side?: 'LEFT' | 'RIGHT' | null;
     preferred_time_of_day?: 'MORNING' | 'AFTERNOON' | 'EVENING' | null;
@@ -84,6 +86,8 @@ export async function updateProfile(
     if (data.last_name !== undefined) updateData.last_name = data.last_name;
     if (data.email !== undefined) updateData.email = data.email;
     if (data.level !== undefined) updateData.level = data.level;
+    if (data.date_of_birth !== undefined) updateData.date_of_birth = data.date_of_birth;
+    if (data.avatar_url !== undefined) updateData.avatar_url = data.avatar_url;
     if (data.strong_hand !== undefined) updateData.strong_hand = data.strong_hand;
     if (data.preferred_court_side !== undefined) updateData.preferred_court_side = data.preferred_court_side;
     if (data.preferred_time_of_day !== undefined) updateData.preferred_time_of_day = data.preferred_time_of_day;

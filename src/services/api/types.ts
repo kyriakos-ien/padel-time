@@ -24,6 +24,8 @@ export interface User {
     phone_verified_at: string;
     gender: Gender;
     role: UserRole;
+    date_of_birth: string | null;
+    avatar_url: string | null;
     strong_hand: string | null;
     preferred_court_side: string | null;
     preferred_time_of_day: string | null;
