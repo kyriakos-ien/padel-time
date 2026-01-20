@@ -2,6 +2,17 @@ import React, { createContext, useContext, useState, useEffect, useCallback, Rea
 import { authApi, userApi, tokenStorage } from '../services/api';
 import { User, Gender } from '../services/api/types';
 
+// Pending signup data (collected during onboarding, before account creation)
+interface PendingSignupData {
+    email: string;
+    password: string;
+    first_name: string;
+    last_name: string;
+    gender: Gender;
+    level?: number;
+    location?: string;
+}
+
 // Auth state
 interface AuthState {
     user: User | null;
@@ -9,11 +20,31 @@ interface AuthState {
     isAuthenticated: boolean;
     isLoading: boolean;
     isInitialized: boolean;
+    pendingSignup: PendingSignupData | null;
 }
 
 // Auth actions
 interface AuthActions {
-    // Email auth
+    // Pending signup (stores data without creating account)
+    setPendingSignup: (data: {
+        email: string;
+        password: string;
+        first_name: string;
+        last_name: string;
+        gender: Gender;
+    }) => void;
+
+    updatePendingSignup: (data: Partial<PendingSignupData>) => void;
+
+    clearPendingSignup: () => void;
+
+    // Complete email signup (creates account after phone verification)
+    completeEmailSignUp: (data: {
+        phone_number: string;
+        code: string;
+    }) => Promise<{ success: boolean; error?: string }>;
+
+    // Email auth (legacy - for direct signup without phone verification)
     signUpWithEmail: (data: {
         email: string;
         password: string;
@@ -108,6 +139,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         isAuthenticated: false,
         isLoading: false,
         isInitialized: false,
+        pendingSignup: null,
     });
 
     // Initialize auth state from stored token
@@ -154,10 +186,87 @@ export function AuthProvider({ children }: AuthProviderProps) {
             token,
             isAuthenticated: true,
             isLoading: false,
+            pendingSignup: null, // Clear pending signup on successful auth
         }));
     };
 
-    // Email Sign Up
+    // Pending signup functions (for collecting data before phone verification)
+    const setPendingSignup = useCallback((data: {
+        email: string;
+        password: string;
+        first_name: string;
+        last_name: string;
+        gender: Gender;
+    }) => {
+        setState(prev => ({
+            ...prev,
+            pendingSignup: {
+                ...data,
+                level: prev.pendingSignup?.level,
+                location: prev.pendingSignup?.location,
+            },
+        }));
+    }, []);
+
+    const updatePendingSignup = useCallback((data: Partial<PendingSignupData>) => {
+        setState(prev => ({
+            ...prev,
+            pendingSignup: prev.pendingSignup
+                ? { ...prev.pendingSignup, ...data }
+                : null,
+        }));
+    }, []);
+
+    const clearPendingSignup = useCallback(() => {
+        setState(prev => ({ ...prev, pendingSignup: null }));
+    }, []);
+
+    // Complete email signup (creates account after phone verification)
+    const completeEmailSignUp = useCallback(async (data: {
+        phone_number: string;
+        code: string;
+    }) => {
+        if (!state.pendingSignup) {
+            return { success: false, error: 'No pending signup data' };
+        }
+
+        setLoading(true);
+        try {
+            // First, create the account with email/password
+            const signupResponse = await authApi.signUpWithEmail({
+                email: state.pendingSignup.email,
+                password: state.pendingSignup.password,
+                first_name: state.pendingSignup.first_name,
+                last_name: state.pendingSignup.last_name,
+                gender: state.pendingSignup.gender,
+            });
+
+            if (!signupResponse.user || !signupResponse.token) {
+                setLoading(false);
+                return { success: false, error: 'Failed to create account' };
+            }
+
+            // Account created, now link the phone number
+            const linkResponse = await authApi.linkPhoneNumber(data.phone_number, data.code);
+
+            // Update profile with skill level if set
+            if (state.pendingSignup.level) {
+                await userApi.updateProfile({ level: state.pendingSignup.level });
+            }
+
+            // Set auth success with the user from link response (which includes phone)
+            setAuthSuccess(linkResponse.user, signupResponse.token);
+            return { success: true };
+        } catch (error: any) {
+            setLoading(false);
+            return {
+                success: false,
+                error: error.response?.data?.error?.message || 'Failed to complete signup',
+            };
+        }
+    }, [state.pendingSignup]);
+
+    // Email Sign Up (legacy - creates account immediately)
     const signUpWithEmail = useCallback(async (data: {
         email: string;
         password: string;
@@ -423,6 +532,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
             isAuthenticated: false,
             isLoading: false,
             isInitialized: true,
+            pendingSignup: null,
         });
     }, []);
 
@@ -443,6 +553,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     const value: AuthContextValue = {
         ...state,
+        setPendingSignup,
+        updatePendingSignup,
+        clearPendingSignup,
+        completeEmailSignUp,
         signUpWithEmail,
         loginWithEmail,
         sendOtp,

@@ -35,7 +35,7 @@ type Step = 'phone' | 'otp';
 export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = ({
   navigation,
 }) => {
-  const { sendOtp, linkPhoneNumber, isLoading } = useAuth();
+  const { sendOtp, completeEmailSignUp, pendingSignup, isLoading } = useAuth();
   const [step, setStep] = useState<Step>('phone');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [countryCode, setCountryCode] = useState('+30');
@@ -104,13 +104,24 @@ export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = (
     const fullPhone = getFullPhoneNumber();
     const otpCode = otp.join('');
 
-    const result = await linkPhoneNumber(fullPhone, otpCode);
+    // Check if we have pending signup data (new user flow)
+    if (pendingSignup) {
+      // Complete the email signup with phone verification
+      const result = await completeEmailSignUp({
+        phone_number: fullPhone,
+        code: otpCode,
+      });
 
-    if (result.success) {
-      navigation.navigate('MainApp');
+      if (result.success) {
+        navigation.navigate('MainApp');
+      } else {
+        setError(result.error || 'Failed to create account');
+        Alert.alert('Signup Failed', result.error || 'Failed to create account');
+      }
     } else {
-      setError(result.error || 'Invalid verification code');
-      Alert.alert('Verification Failed', result.error || 'Invalid verification code');
+      // No pending signup - this shouldn't happen in the normal flow
+      setError('No signup data found. Please start over.');
+      Alert.alert('Error', 'No signup data found. Please start over.');
     }
   };
 

@@ -420,6 +420,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
   const [updatingPreferences, setUpdatingPreferences] = useState(false);
   const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const pendingPhotoAction = React.useRef<'camera' | 'gallery' | null>(null);
 
   // Debounce timer for batching preference updates
   const preferenceUpdateTimerRef = React.useRef<NodeJS.Timeout | null>(null);
@@ -741,28 +742,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
     return true;
   };
 
-  const requestGalleryPermission = async (): Promise<boolean> => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert(
-        'Photo Library Permission Required',
-        'Please grant photo library permission in your device settings to select photos.',
-        [{ text: 'OK' }]
-      );
-      return false;
-    }
-    return true;
-  };
-
-  const handleTakePhoto = async () => {
-    setShowPhotoModal(false);
-
+  const launchCamera = async () => {
     const hasPermission = await requestCameraPermission();
     if (!hasPermission) return;
 
     try {
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
@@ -777,15 +762,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
     }
   };
 
-  const handleChooseFromGallery = async () => {
-    setShowPhotoModal(false);
-
-    const hasPermission = await requestGalleryPermission();
-    if (!hasPermission) return;
-
+  const launchGallery = async () => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
@@ -797,6 +776,27 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
     } catch (error) {
       console.error('Error selecting photo:', error);
       Alert.alert('Error', 'Failed to select photo. Please try again.');
+    }
+  };
+
+  const handleTakePhoto = () => {
+    pendingPhotoAction.current = 'camera';
+    setShowPhotoModal(false);
+  };
+
+  const handleChooseFromGallery = () => {
+    pendingPhotoAction.current = 'gallery';
+    setShowPhotoModal(false);
+  };
+
+  const handlePhotoModalClose = () => {
+    const action = pendingPhotoAction.current;
+    pendingPhotoAction.current = null;
+
+    if (action === 'camera') {
+      launchCamera();
+    } else if (action === 'gallery') {
+      launchGallery();
     }
   };
 
@@ -1129,7 +1129,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
             <Ionicons name="notifications-outline" size={22} color={colors.textSecondary} />
             <Text style={styles.quickActionText}>Notifications</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.quickAction} onPress={() => {}}>
+          <TouchableOpacity style={styles.quickAction} onPress={() => navigation.navigate('Help')}>
             <Ionicons name="help-circle-outline" size={22} color={colors.textSecondary} />
             <Text style={styles.quickActionText}>Help</Text>
           </TouchableOpacity>
@@ -1156,12 +1156,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
         transparent
         animationType="fade"
         onRequestClose={() => setShowPhotoModal(false)}
+        onDismiss={handlePhotoModalClose}
       >
-        <TouchableOpacity
-          style={styles.photoModalOverlay}
-          activeOpacity={1}
-          onPress={() => setShowPhotoModal(false)}
-        >
+        <View style={styles.photoModalOverlay}>
+          <TouchableOpacity
+            style={styles.photoModalBackdrop}
+            onPress={() => setShowPhotoModal(false)}
+          />
           <View style={styles.photoModalContent}>
             <Text style={styles.photoModalTitle}>Change Profile Photo</Text>
 
@@ -1197,7 +1198,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
               <Text style={styles.photoModalCancelText}>Cancel</Text>
             </TouchableOpacity>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -1636,5 +1637,71 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  avatarLoadingContainer: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: colors.backgroundSecondary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoModalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+  },
+  photoModalBackdrop: {
+    flex: 1,
+  },
+  photoModalContent: {
+    backgroundColor: colors.background,
+    borderTopLeftRadius: borderRadius.xl,
+    borderTopRightRadius: borderRadius.xl,
+    padding: spacing.lg,
+    paddingBottom: spacing.xxl,
+  },
+  photoModalTitle: {
+    ...typography.h3,
+    color: colors.text,
+    textAlign: 'center',
+    marginBottom: spacing.lg,
+  },
+  photoModalOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+    gap: spacing.md,
+  },
+  photoModalIconContainer: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.primaryLight + '20',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoModalIconDanger: {
+    backgroundColor: colors.error + '15',
+  },
+  photoModalOptionText: {
+    ...typography.body,
+    color: colors.text,
+    fontWeight: '500',
+  },
+  photoModalOptionDanger: {
+    color: colors.error,
+  },
+  photoModalCancelButton: {
+    marginTop: spacing.md,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+    backgroundColor: colors.backgroundSecondary,
+    borderRadius: borderRadius.md,
+  },
+  photoModalCancelText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    fontWeight: '600',
   },
 });

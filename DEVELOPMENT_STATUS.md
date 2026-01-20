@@ -1,6 +1,6 @@
 # PadelTime Development Status
 
-**Last Updated:** 2026-01-16
+**Last Updated:** 2026-01-20
 
 ## Overview
 PadelTime is a React Native mobile app for padel sports. Players can find matches, book courts, and track rankings. Court owners can manage their venues and bookings.
@@ -165,6 +165,96 @@ npx expo start
 ---
 
 ## Changelog
+
+### 2026-01-20 (Session 12)
+**LocationSetupScreen - Auto-detect Location Feature**
+
+Frontend changes:
+- **Updated `LocationSetupScreen.tsx` with location permission and auto-detection**:
+  - Requests foreground location permission via `expo-location` on screen load
+  - Uses `getCurrentPositionAsync()` to get device coordinates
+  - Uses `reverseGeocodeAsync()` to convert coordinates to city and country
+  - Auto-fills location field with "City, Country" format
+  - Shows loading indicator while fetching location
+  - Button text changes to "Getting location..." during fetch
+  - Handles permission denied with alert prompting user to enable in settings
+  - Handles geocoding failures with fallback to manual entry
+  - Error handling for location fetch failures
+
+Note: `expo-location` package was already installed in dependencies.
+
+**Signup Flow - Deferred Account Creation**
+
+Changed the signup flow so that the account is only created in the database after successful phone verification (not immediately after entering email/password).
+
+Flow changes:
+- **Old flow**: CreateAccount (creates account) → SkillLevel (updates profile) → Location → PhoneVerification (links phone)
+- **New flow**: CreateAccount (stores data) → SkillLevel (stores data) → Location (stores data) → PhoneVerification (creates account + links phone + saves profile)
+
+Frontend changes:
+- **Updated `AuthContext.tsx`**:
+  - Added `PendingSignupData` interface to store signup data temporarily
+  - Added `pendingSignup` state to track data during onboarding
+  - Added `setPendingSignup()` to store initial signup data (email, password, name, gender)
+  - Added `updatePendingSignup()` to add skill level and location during onboarding
+  - Added `clearPendingSignup()` to reset pending data
+  - Added `completeEmailSignUp()` which:
+    1. Creates the account with email/password
+    2. Links the phone number with OTP verification
+    3. Updates profile with skill level if set
+    4. Sets auth success and clears pending signup
+
+- **Updated `CreateAccountScreen.tsx`**:
+  - Now calls `setPendingSignup()` instead of `signUpWithEmail()`
+  - Account is NOT created at this step
+  - Button changed from "Create Account" to "Continue"
+
+- **Updated `SkillLevelScreen.tsx`**:
+  - Now calls `updatePendingSignup({ level })` instead of `updateProfile()`
+  - Skill level is stored in pending data, not sent to API
+
+- **Updated `LocationSetupScreen.tsx`**:
+  - Now calls `updatePendingSignup({ location })` on continue
+  - Location is stored in pending data
+
+- **Updated `PhoneVerificationScreen.tsx`**:
+  - Now calls `completeEmailSignUp()` with phone + OTP
+  - This is where the account is actually created in the database
+  - If phone verification fails, no account exists (clean state)
+
+### 2026-01-17 (Session 11)
+**Profile Photo Upload Feature**
+
+Frontend changes:
+- **Added profile photo upload UI in `ProfileScreen.tsx`**:
+  - Avatar is now tappable with camera badge indicator
+  - Photo picker modal slides up from bottom with options:
+    - **Take Photo** - Opens device camera
+    - **Choose from Gallery** - Opens photo library
+    - **Remove Photo** - Deletes current avatar (only shown if avatar exists)
+  - Photos cropped to 1:1 aspect ratio before upload
+  - Loading indicator while uploading
+  - Permissions requested for camera and photo library access
+  - Added all missing photo modal styles (overlay, content, options, buttons)
+
+- **Added `expo-image-picker` package** (already in dependencies)
+
+Backend changes:
+- **Added `avatar_url` field to users table**:
+  - Created migration `006_add_avatar_url.sql`
+  - Nullable TEXT column for storing avatar URL
+
+- **Updated `users.service.ts`**:
+  - Added `avatar_url` to `UpdateProfileData` interface
+  - Added `avatar_url` to update logic
+
+- **Updated `users.controller.ts`**:
+  - Added `avatar_url` to Zod schema with URL validation (max 2048 chars)
+
+- **Updated frontend API types**:
+  - Added `avatar_url` to `User` interface in `src/services/api/types.ts`
+
+Note: Currently stores local URI for MVP. TODO: Implement Supabase Storage upload for production.
 
 ### 2026-01-16 (Session 10)
 **MVP Simplification - Hidden Ranking/Points Features**

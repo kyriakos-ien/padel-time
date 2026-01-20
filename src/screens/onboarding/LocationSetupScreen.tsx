@@ -1,14 +1,18 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   SafeAreaView,
   TouchableOpacity,
+  ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { Button, Input } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface LocationSetupScreenProps {
   navigation: any;
@@ -17,14 +21,110 @@ interface LocationSetupScreenProps {
 export const LocationSetupScreen: React.FC<LocationSetupScreenProps> = ({
   navigation,
 }) => {
+  const { updatePendingSignup, pendingSignup } = useAuth();
   const [location, setLocation] = useState('');
+  const [isLoadingLocation, setIsLoadingLocation] = useState(false);
 
-  const handleUseCurrentLocation = () => {
-    // In a real app, this would request location permissions
-    setLocation('Current Location');
+  // Automatically request location when screen loads
+  useEffect(() => {
+    handleUseCurrentLocation();
+  }, []);
+
+  const handleUseCurrentLocation = async () => {
+    console.log('=== handleUseCurrentLocation called ===');
+    setIsLoadingLocation(true);
+
+    try {
+      // Request location permission
+      console.log('Requesting permission...');
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      console.log('Permission status:', status);
+
+      if (status !== 'granted') {
+        Alert.alert(
+          'Permission Denied',
+          'Please enable location permissions in your device settings to use this feature.',
+          [{ text: 'OK' }]
+        );
+        setIsLoadingLocation(false);
+        return;
+      }
+
+      // Get current position
+      console.log('Getting current position...');
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      console.log('Position:', position.coords.latitude, position.coords.longitude);
+
+      // Reverse geocode to get city and country
+      console.log('Reverse geocoding...');
+      const geocodeResults = await Location.reverseGeocodeAsync({
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      });
+
+      console.log('Geocode results:', JSON.stringify(geocodeResults, null, 2));
+
+      if (geocodeResults && geocodeResults.length > 0) {
+        const geocodeResult = geocodeResults[0];
+
+        // Try multiple fields for city - expo-location returns different fields on different platforms
+        const city =
+          geocodeResult.city ||
+          geocodeResult.subregion ||
+          geocodeResult.district ||
+          geocodeResult.region ||
+          geocodeResult.name;
+        const country = geocodeResult.country || geocodeResult.isoCountryCode;
+
+        console.log('Parsed city:', city, 'country:', country);
+
+        if (city && country) {
+          setLocation(`${city}, ${country}`);
+        } else if (city) {
+          setLocation(city);
+        } else if (country) {
+          setLocation(country);
+        } else {
+          // Last resort - show what we have
+          const fallback = geocodeResult.formattedAddress || geocodeResult.street || geocodeResult.name;
+          if (fallback) {
+            setLocation(fallback);
+          } else {
+            Alert.alert(
+              'Location Not Found',
+              'Could not determine your city. Please enter it manually.',
+              [{ text: 'OK' }]
+            );
+          }
+        }
+      } else {
+        Alert.alert(
+          'Location Not Found',
+          'Could not determine your location. Please enter it manually.',
+          [{ text: 'OK' }]
+        );
+      }
+    } catch (error) {
+      console.error('Location error:', error);
+      Alert.alert(
+        'Location Error',
+        'Failed to get your location. Please try again or enter it manually.',
+        [{ text: 'OK' }]
+      );
+    } finally {
+      console.log('=== handleUseCurrentLocation finished ===');
+      setIsLoadingLocation(false);
+    }
   };
 
   const handleContinue = () => {
+    // Store location in pending signup data (will be saved after account creation)
+    if (pendingSignup && location) {
+      updatePendingSignup({ location });
+    }
+
     navigation.navigate('PhoneVerification');
   };
 
@@ -54,17 +154,26 @@ export const LocationSetupScreen: React.FC<LocationSetupScreenProps> = ({
           style={styles.locationButton}
           onPress={handleUseCurrentLocation}
           activeOpacity={0.7}
+          disabled={isLoadingLocation}
         >
           <View style={styles.locationIcon}>
-            <Ionicons name="navigate" size={24} color={colors.primary} />
+            {isLoadingLocation ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Ionicons name="navigate" size={24} color={colors.primary} />
+            )}
           </View>
           <View style={styles.locationText}>
-            <Text style={styles.locationTitle}>Use current location</Text>
+            <Text style={styles.locationTitle}>
+              {isLoadingLocation ? 'Getting location...' : 'Use current location'}
+            </Text>
             <Text style={styles.locationDescription}>
-              Automatically detect your location
+              {isLoadingLocation ? 'Please wait' : 'Automatically detect your location'}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+          {!isLoadingLocation && (
+            <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+          )}
         </TouchableOpacity>
 
         <View style={styles.divider}>

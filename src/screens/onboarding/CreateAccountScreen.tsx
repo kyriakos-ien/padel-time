@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   ScrollView,
   Alert,
-  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Button, Input } from '../../components';
@@ -22,7 +21,7 @@ interface CreateAccountScreenProps {
 export const CreateAccountScreen: React.FC<CreateAccountScreenProps> = ({
   navigation,
 }) => {
-  const { signUpWithEmail, isLoading } = useAuth();
+  const { setPendingSignup } = useAuth();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -30,13 +29,14 @@ export const CreateAccountScreen: React.FC<CreateAccountScreenProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [gender, setGender] = useState<Gender | null>(null);
 
-  const handleCreateAccount = async () => {
+  const handleCreateAccount = () => {
     if (!gender) {
       Alert.alert('Required', 'Please select your gender');
       return;
     }
 
-    const result = await signUpWithEmail({
+    // Store signup data in pending state (account will be created after phone verification)
+    setPendingSignup({
       email: email.trim(),
       password,
       first_name: firstName.trim(),
@@ -44,12 +44,8 @@ export const CreateAccountScreen: React.FC<CreateAccountScreenProps> = ({
       gender,
     });
 
-    if (result.success) {
-      // Navigate to onboarding flow (SkillLevel)
-      navigation.navigate('SkillLevel');
-    } else {
-      Alert.alert('Sign Up Failed', result.error || 'Failed to create account');
-    }
+    // Navigate to onboarding flow (SkillLevel)
+    navigation.navigate('SkillLevel');
   };
 
   const isValid =
@@ -194,11 +190,11 @@ export const CreateAccountScreen: React.FC<CreateAccountScreenProps> = ({
 
       <View style={styles.footer}>
         <Button
-          title={isLoading ? "Creating Account..." : "Create Account"}
+          title="Continue"
           onPress={handleCreateAccount}
           size="large"
           style={styles.button}
-          disabled={!isValid || isLoading}
+          disabled={!isValid}
         />
         <View style={styles.loginPrompt}>
           <Text style={styles.loginText}>Already have an account? </Text>

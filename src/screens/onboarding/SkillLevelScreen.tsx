@@ -6,7 +6,6 @@ import {
   SafeAreaView,
   TouchableOpacity,
   Pressable,
-  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
@@ -62,7 +61,7 @@ const skillLevels: { level: SkillLevel; title: string; description: string }[] =
 export const SkillLevelScreen: React.FC<SkillLevelScreenProps> = ({
   navigation,
 }) => {
-  const { updateProfile, isLoading } = useAuth();
+  const { updatePendingSignup, pendingSignup } = useAuth();
   const [selectedLevel, setSelectedLevel] = useState<SkillLevel | null>(null);
   const progressWidth = useSharedValue(0);
 
@@ -77,17 +76,17 @@ export const SkillLevelScreen: React.FC<SkillLevelScreenProps> = ({
     width: `${progressWidth.value}%`,
   }));
 
-  const handleContinue = async () => {
+  const handleContinue = () => {
     if (!selectedLevel) return;
 
     const numericLevel = skillLevelToNumber[selectedLevel];
-    const result = await updateProfile({ level: numericLevel });
 
-    if (result.success) {
-      navigation.navigate('LocationSetup');
-    } else {
-      Alert.alert('Error', result.error || 'Failed to save skill level');
+    // Store skill level in pending signup data (will be saved after account creation)
+    if (pendingSignup) {
+      updatePendingSignup({ level: numericLevel });
     }
+
+    navigation.navigate('LocationSetup');
   };
 
   return (
@@ -143,11 +142,11 @@ export const SkillLevelScreen: React.FC<SkillLevelScreenProps> = ({
         style={styles.footer}
       >
         <Button
-          title={isLoading ? "Saving..." : "Continue"}
+          title="Continue"
           onPress={handleContinue}
           size="large"
           style={styles.button}
-          disabled={!selectedLevel || isLoading}
+          disabled={!selectedLevel}
         />
       </Animated.View>
     </SafeAreaView>
