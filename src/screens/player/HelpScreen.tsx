@@ -6,7 +6,6 @@ import {
   SafeAreaView,
   ScrollView,
   TouchableOpacity,
-  Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
@@ -143,7 +142,7 @@ const FAQSectionComponent: React.FC<{ section: FAQSection }> = ({ section }) => 
 
 export const HelpScreen: React.FC<HelpScreenProps> = ({ navigation }) => {
   const handleContactSupport = () => {
-    Linking.openURL('mailto:support@padeltime.app?subject=PadelTime Support Request');
+    navigation.navigate('ContactSupport');
   };
 
   return (
@@ -259,7 +258,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   sectionTitle: {
-    ...typography.h4,
+    ...typography.body,
+    fontWeight: '600',
+    fontSize: 18,
     color: colors.text,
   },
   sectionContent: {
@@ -298,7 +299,9 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   contactTitle: {
-    ...typography.h4,
+    ...typography.body,
+    fontWeight: '600',
+    fontSize: 18,
     color: colors.text,
     marginBottom: spacing.xs,
   },

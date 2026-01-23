@@ -1,6 +1,6 @@
 # PadelTime Development Status
 
-**Last Updated:** 2026-01-20
+**Last Updated:** 2026-01-23
 
 ## Overview
 PadelTime is a React Native mobile app for padel sports. Players can find matches, book courts, and track rankings. Court owners can manage their venues and bookings.
@@ -166,6 +166,39 @@ npx expo start
 
 ## Changelog
 
+### 2026-01-23 (Session 13)
+**Help Screen & Contact Support Feature**
+
+Frontend changes:
+- **Created `HelpScreen.tsx`**:
+  - FAQ page with expandable accordion sections
+  - 4 categories: Account, Bookings, Payments, Matches
+  - Each category has 3 common questions with answers
+  - Expand/collapse animation on question tap
+  - "Contact Support" button at bottom
+
+- **Created `ContactSupportScreen.tsx`**:
+  - Full support form with category selector, subject, and message fields
+  - **Category dropdown** with 6 options: Account Issues, Booking Problems, Payment Issues, Technical Issues, Feature Request, Other
+  - **Subject field** with 100 character limit
+  - **Message field** with 2000 character limit and live character counter
+  - **Screenshot attachments** - up to 3 images via camera or gallery
+  - Form validation with alerts for missing required fields
+  - **Send Email button** opens device email app with pre-filled content
+  - Uses `expo-mail-composer` for email with attachment support
+
+- **Updated navigation**:
+  - Added `HelpScreen` and `ContactSupportScreen` routes to `AppNavigator.tsx`
+  - Added exports to `src/screens/player/index.ts`
+
+- **Connected Help buttons**:
+  - `ProfileScreen.tsx` Help quick action now navigates to HelpScreen
+  - `SettingsScreen.tsx` Help row now navigates to HelpScreen
+  - `HelpScreen.tsx` "Contact Support" button navigates to ContactSupportScreen
+
+Dependencies:
+- Added `expo-mail-composer` package for email composition with attachments
+
 ### 2026-01-20 (Session 12)
 **LocationSetupScreen - Auto-detect Location Feature**
 
@@ -221,6 +254,29 @@ Frontend changes:
   - Now calls `completeEmailSignUp()` with phone + OTP
   - This is where the account is actually created in the database
   - If phone verification fails, no account exists (clean state)
+
+**Price Display Consistency Fix**
+
+Fixed inconsistent price calculations across screens. All prices from the API are in cents and need to be converted to euros for display.
+
+Frontend changes:
+- **Fixed `FindPlayersScreen.tsx`**:
+  - Changed `Math.ceil(priceTotal / 4 / 100)` to `Math.ceil(priceTotal / 100 / 4)`
+  - Now consistent with HomeScreen's calculation order
+
+Price handling standard:
+- API returns `price_total` in **cents**
+- All screens now use: `Math.ceil(price_total / 100 / 4)` for per-player price
+- Order: convert cents to euros first, then divide by 4 players
+- MatchDetailScreen stores `paymentAmount` in cents, converts to euros only for display
+
+**HomeScreen "Create a match" Navigation Fix**
+
+Frontend changes:
+- **Fixed `HomeScreen.tsx`**:
+  - "Create a match" button in empty Open Matches section now navigates to `CourtsScreen` instead of `CreateGameScreen`
+  - This aligns with the user flow: users should first browse courts, select a time slot, then create a game
+  - Changed `navigation.navigate('CreateGame')` to `navigation.navigate('Courts')`
 
 ### 2026-01-17 (Session 11)
 **Profile Photo Upload Feature**
@@ -710,3 +766,27 @@ Database:
 4. Add password reset flow
 5. Complete match results submission/confirmation flow
 6. Fetch actual card details from Stripe after payment (currently using placeholder)
+
+---
+
+## Optional Enhancements
+
+### In-App Support Ticket System
+Replace email-based contact support with direct in-app form submission.
+
+**Backend requirements:**
+- `support_tickets` table (id, user_id, category, subject, message, status, created_at)
+- `support_ticket_attachments` table for image uploads
+- `POST /support/tickets` endpoint
+- Supabase Storage bucket for attachments
+- Email notification to support team (via Supabase Edge Function + Resend/SendGrid)
+
+**Frontend changes:**
+- Update `ContactSupportScreen.tsx` to call API instead of email composer
+- Upload attachments to Supabase Storage before creating ticket
+- Show success confirmation after submission
+
+**Optional admin features:**
+- Admin dashboard to view/manage tickets
+- Reply functionality
+- Status tracking (open, in_progress, resolved, closed)

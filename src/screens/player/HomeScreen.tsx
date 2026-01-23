@@ -437,7 +437,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
               <Text style={styles.emptyStateText}>No open matches nearby</Text>
               <TouchableOpacity
                 style={styles.createMatchButton}
-                onPress={() => navigation.navigate('CreateGame')}
+                onPress={() => navigation.navigate('Courts')}
               >
                 <Text style={styles.createMatchButtonText}>Create a match</Text>
               </TouchableOpacity>

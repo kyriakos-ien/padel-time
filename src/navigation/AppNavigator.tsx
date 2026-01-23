@@ -9,7 +9,7 @@ import {
   LoginScreen,
   CreateAccountScreen,
 } from '../screens/onboarding';
-import { CourtDetailScreen, MatchDetailScreen, CreateGameScreen, AchievementsScreen, FriendsScreen, SettingsScreen, SubmitResultScreen, ConfirmResultScreen, HelpScreen } from '../screens/player';
+import { CourtDetailScreen, MatchDetailScreen, CreateGameScreen, AchievementsScreen, FriendsScreen, SettingsScreen, SubmitResultScreen, ConfirmResultScreen, HelpScreen, ContactSupportScreen } from '../screens/player';
 import { PlayerTabNavigator } from './PlayerTabNavigator';
 import { CourtOwnerTabNavigator } from './CourtOwnerTabNavigator';
 
@@ -201,6 +201,15 @@ export const AppNavigator = () => {
       <Stack.Screen
         name="Help"
         component={HelpScreen}
+        options={{
+          animation: 'slide_from_right',
+          animationDuration: 300,
+          gestureEnabled: true,
+        }}
+      />
+      <Stack.Screen
+        name="ContactSupport"
+        component={ContactSupportScreen}
         options={{
           animation: 'slide_from_right',
           animationDuration: 300,

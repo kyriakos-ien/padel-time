@@ -12,3 +12,4 @@ export { SettingsScreen } from './SettingsScreen';
 export { SubmitResultScreen } from './SubmitResultScreen';
 export { ConfirmResultScreen } from './ConfirmResultScreen';
 export { HelpScreen } from './HelpScreen';
+export { ContactSupportScreen } from './ContactSupportScreen';

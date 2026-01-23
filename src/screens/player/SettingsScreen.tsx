@@ -320,11 +320,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) =>
   };
 
   const handleHelp = () => {
-    Alert.alert(
-      'Help & Support',
-      'How can we help you?\n\nEmail: support@padeltime.com\nPhone: +34 900 123 456\n\nFAQ and guides available in the app.',
-      [{ text: 'OK' }]
-    );
+    navigation.navigate('Help');
   };
 
   const handleRankingInfo = () => {
