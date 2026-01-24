@@ -110,6 +110,7 @@ interface AuthActions {
         first_name?: string;
         last_name?: string;
         email?: string | null;
+        gender?: Gender;
         level?: number;
         date_of_birth?: string | null;
         avatar_url?: string | null;
@@ -502,6 +503,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         first_name?: string;
         last_name?: string;
         email?: string | null;
+        gender?: Gender;
         level?: number;
         date_of_birth?: string | null;
         avatar_url?: string | null;

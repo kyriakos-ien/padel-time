@@ -12,6 +12,7 @@ import {
   Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Localization from 'expo-localization';
 import Animated, {
   FadeInDown,
   FadeInUp,
@@ -32,13 +33,47 @@ interface PhoneVerificationScreenProps {
 
 type Step = 'phone' | 'otp';
 
+// Map region codes to phone country codes
+// Focused on Greece (primary market) with common European countries
+const REGION_TO_PHONE_CODE: Record<string, string> = {
+  GR: '+30', // Greece (primary market)
+  ES: '+34', // Spain
+  PT: '+351', // Portugal
+  IT: '+39', // Italy
+  FR: '+33', // France
+  DE: '+49', // Germany
+  GB: '+44', // United Kingdom
+  NL: '+31', // Netherlands
+  BE: '+32', // Belgium
+  AT: '+43', // Austria
+  CH: '+41', // Switzerland
+  CY: '+357', // Cyprus
+  US: '+1',  // United States
+};
+
+const DEFAULT_COUNTRY_CODE = '+30'; // Default to Greece
+
+// Get country code from device locale
+const getDefaultCountryCode = (): string => {
+  try {
+    // Get device region (e.g., "GR", "ES", "US")
+    const region = Localization.getLocales()[0]?.regionCode;
+    if (region && REGION_TO_PHONE_CODE[region]) {
+      return REGION_TO_PHONE_CODE[region];
+    }
+  } catch (error) {
+    console.warn('Failed to detect device region:', error);
+  }
+  return DEFAULT_COUNTRY_CODE;
+};
+
 export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = ({
   navigation,
 }) => {
   const { sendOtp, completeEmailSignUp, pendingSignup, isLoading } = useAuth();
   const [step, setStep] = useState<Step>('phone');
   const [phoneNumber, setPhoneNumber] = useState('');
-  const [countryCode, setCountryCode] = useState('+30');
+  const [countryCode, setCountryCode] = useState(() => getDefaultCountryCode());
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [resendTimer, setResendTimer] = useState(0);
   const [error, setError] = useState<string | null>(null);

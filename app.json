@@ -30,7 +30,8 @@
         }
       ],
       "expo-secure-store",
-      "expo-mail-composer"
+      "expo-mail-composer",
+      "expo-localization"
     ],
     "ios": {
       "supportsTablet": true,

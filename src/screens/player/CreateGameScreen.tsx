@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -119,6 +119,9 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethodType | null>(null);
   const [savedCard, setSavedCard] = useState<SavedCard | null>(null);
 
+  // Ref to prevent duplicate payment requests (state updates are async, refs are immediate)
+  const isPaymentInFlight = useRef(false);
+
   // Load saved card on mount
   useEffect(() => {
     loadSavedCard();
@@ -198,25 +201,57 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
     setShowBookingSummary(true);
   };
 
-  const handleConfirmAndPay = async () => {
-    const selectedSlotId = selectedCourt?.slotId;
-    if (!selectedSlotId) return;
+  // Validate payment amount before processing
+  const validatePaymentAmount = (amount: number): { valid: boolean; error?: string } => {
+    if (typeof amount !== 'number' || isNaN(amount)) {
+      return { valid: false, error: 'Invalid payment amount. Please try again.' };
+    }
+    if (amount <= 0) {
+      return { valid: false, error: 'Payment amount must be greater than zero.' };
+    }
+    if (amount > 1000) {
+      return { valid: false, error: 'Payment amount exceeds maximum allowed (€1000). Please contact support.' };
+    }
+    // Check for reasonable precision (avoid floating point issues)
+    if (!Number.isFinite(amount)) {
+      return { valid: false, error: 'Invalid payment amount. Please try again.' };
+    }
+    return { valid: true };
+  };
 
+  // Shared function to create booking or event and get payment intent
+  const initiatePayment = useCallback(async (): Promise<boolean> => {
+    const selectedSlotId = selectedCourt?.slotId;
+    if (!selectedSlotId) {
+      Alert.alert('Error', 'Please select a court first.');
+      return false;
+    }
+
+    // Validate payment amount before proceeding
+    const validation = validatePaymentAmount(total);
+    if (!validation.valid) {
+      Alert.alert('Payment Error', validation.error || 'Invalid payment amount.');
+      return false;
+    }
+
+    // Prevent duplicate requests using ref (immediate check)
+    if (isPaymentInFlight.current) {
+      console.log('Payment already in flight, ignoring duplicate request');
+      return false;
+    }
+
+    isPaymentInFlight.current = true;
     setIsProcessingPayment(true);
 
     try {
       let result;
-      const totalAmount = total * 100; // Convert to cents
+      const totalAmount = Math.round(total * 100); // Convert to cents (rounded to avoid floating point issues)
 
       if (gameVisibility === 'private') {
         // Create private booking
         result = await createBooking(selectedSlotId);
       } else {
         // Create public event
-        // Map gender option to API gender rule
-        // 'all' = no restriction, we'll use MIXED as default
-        // 'mixed' = MIXED (strict 2 men + 2 women)
-        // 'same' = SAME_GENDER (all same gender as creator)
         const genderRule = genderOption === 'same' ? 'SAME_GENDER' : 'MIXED';
         const apiMatchType = matchType === 'competitive' ? 'COMPETITIVE' : 'FRIENDLY';
 
@@ -233,12 +268,14 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
         setPaymentAmount(totalAmount);
         setShowBookingSummary(false);
         setShowPaymentCheckout(true);
+        return true;
       } else {
         Alert.alert(
           'Error',
           result.error || 'Failed to create booking. Please try again.',
           [{ text: 'OK' }]
         );
+        return false;
       }
     } catch (error: any) {
       Alert.alert(
@@ -246,9 +283,15 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
         error.message || 'An unexpected error occurred. Please try again.',
         [{ text: 'OK' }]
       );
+      return false;
     } finally {
+      isPaymentInFlight.current = false;
       setIsProcessingPayment(false);
     }
+  }, [selectedCourt, total, gameVisibility, genderOption, matchType, createBooking, createEvent]);
+
+  const handleConfirmAndPay = async () => {
+    await initiatePayment();
   };
 
   const handlePaymentSuccess = async (paymentIntentId: string) => {
@@ -295,53 +338,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   const handleAddCard = async () => {
     // When user wants to add a new card, we need to create a booking/event first
     // to get a payment intent, then show the Stripe checkout
-    const selectedSlotId = selectedCourt?.slotId;
-    if (!selectedSlotId) {
-      Alert.alert('Error', 'Please select a court first.');
-      return;
-    }
-
-    setIsProcessingPayment(true);
-
-    try {
-      let result;
-      const totalAmount = total * 100;
-
-      if (gameVisibility === 'private') {
-        result = await createBooking(selectedSlotId);
-      } else {
-        const genderRule = genderOption === 'same' ? 'SAME_GENDER' : 'MIXED';
-        const apiMatchType = matchType === 'competitive' ? 'COMPETITIVE' : 'FRIENDLY';
-
-        result = await createEvent({
-          slot_id: selectedSlotId,
-          gender_rule: genderRule,
-          match_type: apiMatchType,
-          bring_partner: false,
-        });
-      }
-
-      if (result.success && result.clientSecret) {
-        setPaymentClientSecret(result.clientSecret);
-        setPaymentAmount(totalAmount);
-        setShowBookingSummary(false);
-        setShowPaymentCheckout(true);
-      } else {
-        Alert.alert(
-          'Error',
-          result.error || 'Failed to create booking. Please try again.',
-          [{ text: 'OK' }]
-        );
-      }
-    } catch (error: any) {
-      Alert.alert(
-        'Error',
-        error.message || 'An unexpected error occurred.',
-        [{ text: 'OK' }]
-      );
-    } finally {
-      setIsProcessingPayment(false);
-    }
+    await initiatePayment();
   };
 
   const handlePaymentCancel = () => {

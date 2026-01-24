@@ -81,6 +81,7 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
 
   const [selectedDateIndex, setSelectedDateIndex] = useState(0);
   const [selectedTimeSlot, setSelectedTimeSlot] = useState<AggregatedSlot | null>(null);
@@ -156,6 +157,7 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
 
     try {
       setSlotsLoading(true);
+      setSlotsError(null);
       setSelectedTimeSlot(null);
 
       // Get slots for the selected date (full day range)
@@ -181,6 +183,7 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
     } catch (err) {
       console.error('Failed to fetch slots:', err);
       setAllSlots([]);
+      setSlotsError('Failed to load available times. Please try again.');
     } finally {
       setSlotsLoading(false);
     }
@@ -373,6 +376,15 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
               <View style={styles.slotsLoading}>
                 <ActivityIndicator size="small" color={colors.primary} />
                 <Text style={styles.slotsLoadingText}>Loading available times...</Text>
+              </View>
+            ) : slotsError ? (
+              <View style={styles.slotsErrorContainer}>
+                <Ionicons name="cloud-offline-outline" size={48} color={colors.error} />
+                <Text style={styles.slotsErrorText}>{slotsError}</Text>
+                <TouchableOpacity style={styles.retryButton} onPress={fetchAllSlots}>
+                  <Ionicons name="refresh" size={18} color={colors.primary} />
+                  <Text style={styles.retryButtonText}>Retry</Text>
+                </TouchableOpacity>
               </View>
             ) : aggregatedSlots.length > 0 ? (
               <View style={styles.timeSlots}>
@@ -630,6 +642,31 @@ const styles = StyleSheet.create({
   slotsLoadingText: {
     ...typography.body,
     color: colors.textSecondary,
+  },
+  slotsErrorContainer: {
+    alignItems: 'center',
+    paddingVertical: spacing.xl,
+    gap: spacing.sm,
+  },
+  slotsErrorText: {
+    ...typography.body,
+    color: colors.error,
+    textAlign: 'center',
+  },
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.primaryLight + '20',
+    marginTop: spacing.sm,
+  },
+  retryButtonText: {
+    ...typography.body,
+    color: colors.primary,
+    fontWeight: '600',
   },
   timeSlots: {
     flexDirection: 'row',

@@ -12,6 +12,11 @@ interface GetBookingsParams {
     to?: string;
 }
 
+// Optional config for API calls (supports AbortController)
+interface ApiOptions {
+    signal?: AbortSignal;
+}
+
 // Response types
 interface CreateBookingResponse {
     success: boolean;
@@ -63,28 +68,34 @@ export const bookingsApi = {
     /**
      * Get user's bookings
      */
-    async getMyBookings(params?: GetBookingsParams): Promise<Booking[]> {
-        const response = await apiClient.get<{ success: boolean; bookings: Booking[] }>('/bookings', { params });
+    async getMyBookings(params?: GetBookingsParams, options?: ApiOptions): Promise<Booking[]> {
+        const response = await apiClient.get<{ success: boolean; bookings: Booking[] }>('/bookings', {
+            params,
+            signal: options?.signal,
+        });
         return response.data.bookings || [];
     },
 
     /**
      * Get a specific booking
      */
-    async getBooking(bookingId: string): Promise<Booking> {
-        const response = await apiClient.get<Booking>(`/bookings/${bookingId}`);
+    async getBooking(bookingId: string, options?: ApiOptions): Promise<Booking> {
+        const response = await apiClient.get<Booking>(`/bookings/${bookingId}`, {
+            signal: options?.signal,
+        });
         return response.data;
     },
 
     /**
-     * Get upcoming bookings
+     * Get upcoming bookings (both confirmed and pending payment)
      */
-    async getUpcomingBookings(): Promise<Booking[]> {
+    async getUpcomingBookings(options?: ApiOptions): Promise<Booking[]> {
         const now = new Date().toISOString();
+        // Fetch all future bookings, filter status on frontend
+        // to include both CONFIRMED and PENDING_PAYMENT
         return this.getMyBookings({
             from: now,
-            status: 'CONFIRMED',
-        });
+        }, options);
     },
 
     /**

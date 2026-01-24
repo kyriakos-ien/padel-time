@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -88,6 +88,9 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
   const [paymentAmount, setPaymentAmount] = useState(0);
   const [selectedTeam, setSelectedTeam] = useState<ParticipantTeam | null>(null);
 
+  // Ref to prevent duplicate join requests (state updates are async, refs are immediate)
+  const isJoinInFlight = useRef(false);
+
   const isEvent = !!matchId;
 
   // Fetch data
@@ -131,6 +134,24 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
   const team1Participants = event?.participants?.filter(p => p.team === 'TEAM1') || [];
   const team2Participants = event?.participants?.filter(p => p.team === 'TEAM2') || [];
 
+  // Validate payment amount before processing (amount in cents)
+  const validatePaymentAmount = (amountCents: number): { valid: boolean; error?: string } => {
+    if (typeof amountCents !== 'number' || isNaN(amountCents)) {
+      return { valid: false, error: 'Invalid payment amount. Please try again.' };
+    }
+    if (amountCents <= 0) {
+      return { valid: false, error: 'Payment amount must be greater than zero.' };
+    }
+    // Max €250 per player share (€1000 total court / 4 players)
+    if (amountCents > 25000) {
+      return { valid: false, error: 'Payment amount exceeds maximum allowed. Please contact support.' };
+    }
+    if (!Number.isFinite(amountCents)) {
+      return { valid: false, error: 'Invalid payment amount. Please try again.' };
+    }
+    return { valid: true };
+  };
+
   // Handle join match
   const handleJoinMatch = () => {
     if (!event) return;
@@ -146,6 +167,13 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
     const totalPrice = event.slot?.price_total || bookingData?.price_total || 0;
     const playerPrice = Math.ceil(totalPrice / 4);
 
+    // Validate the calculated amount
+    const validation = validatePaymentAmount(playerPrice);
+    if (!validation.valid) {
+      Alert.alert('Payment Error', validation.error || 'Invalid payment amount for this match.');
+      return;
+    }
+
     setSelectedTeam(team);
     setPaymentAmount(playerPrice);
     setShowPaymentConfirmation(true);
@@ -155,6 +183,21 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
   const handleConfirmPayment = async () => {
     if (!event || !selectedTeam) return;
 
+    // Double-check payment amount is still valid
+    const validation = validatePaymentAmount(paymentAmount);
+    if (!validation.valid) {
+      Alert.alert('Payment Error', validation.error || 'Invalid payment amount.');
+      setShowPaymentConfirmation(false);
+      return;
+    }
+
+    // Prevent duplicate requests using ref (immediate check)
+    if (isJoinInFlight.current) {
+      console.log('Join request already in flight, ignoring duplicate');
+      return;
+    }
+
+    isJoinInFlight.current = true;
     setIsJoining(true);
     setShowPaymentConfirmation(false);
 
@@ -173,6 +216,7 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
         [{ text: 'OK' }]
       );
     } finally {
+      isJoinInFlight.current = false;
       setIsJoining(false);
     }
   };

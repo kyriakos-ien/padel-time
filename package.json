@@ -30,6 +30,7 @@
     "expo-file-system": "~19.0.21",
     "expo-image-picker": "~17.0.10",
     "expo-linear-gradient": "^15.0.8",
+    "expo-localization": "~17.0.8",
     "expo-location": "~19.0.8",
     "expo-mail-composer": "~15.0.8",
     "expo-secure-store": "~15.0.8",

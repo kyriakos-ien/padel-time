@@ -36,7 +36,6 @@ PadelTime is a React Native mobile app for padel sports. Players can find matche
 ### Known Issues
 - Google OAuth requires Web Client ID (iOS/Android native clients require PKCE flow - skipped for now)
 - Apple Sign-In not implemented
-- Phone country code hardcoded to +30 (Greece)
 - **Dev Mode OTP**: In development, use code `123456` (no SMS sent due to Twilio geo restrictions)
 
 ---
@@ -148,6 +147,7 @@ STRIPE_WEBHOOK_SECRET=xxx (optional)
 # Frontend (.env)
 EXPO_PUBLIC_API_URL=http://localhost:3000
 EXPO_PUBLIC_GOOGLE_CLIENT_ID=xxx (optional)
+EXPO_PUBLIC_EXPO_USERNAME=your-expo-username (required for Google OAuth redirect)
 ```
 
 ### Running the App
@@ -165,6 +165,66 @@ npx expo start
 ---
 
 ## Changelog
+
+### 2026-01-23 (Session 14)
+**Frontend Code Quality Audit - Critical Fixes**
+
+Conducted comprehensive code quality audit of core user flows (auth, booking, payments). Fixed all 7 critical issues identified:
+
+**1. Hardcoded Expo redirect URI** (`WelcomeScreen.tsx`):
+- Previously hardcoded `@kyriakos_ien/PadelTime` in redirect URI
+- Now uses `EXPO_PUBLIC_EXPO_USERNAME` env var and `Constants.expoConfig.slug`
+- Fails gracefully with user-friendly error if not configured
+
+**2. Hardcoded country code (+30)** (`PhoneVerificationScreen.tsx`):
+- Added device locale detection using `expo-localization`
+- Maps region codes to phone country codes (Greece primary market + common European countries)
+- Falls back to +30 (Greece) if detection fails
+- Added `getDefaultCountryCode()` function with `REGION_TO_PHONE_CODE` mapping
+
+**3. Race conditions in payment flow** (`CreateGameScreen.tsx`, `MatchDetailScreen.tsx`):
+- Added ref-based locks (`isPaymentInFlight`, `isJoinInFlight`) to prevent duplicate requests
+- Refs provide immediate synchronous checks (vs async state updates)
+- Extracted shared `initiatePayment()` function in CreateGameScreen
+
+**4. Uncleared async operations / memory leaks** (`HomeScreen.tsx`, API services):
+- Added `AbortController` pattern to HomeScreen with cleanup on unmount
+- Updated `discovery.ts`, `events.ts`, `bookings.ts` to accept optional `signal` parameter
+- API calls now properly cancelled when component unmounts
+- Prevents "setState on unmounted component" warnings
+
+**5. Silent slot fetching failures** (`CourtDetailScreen.tsx`):
+- Added `slotsError` state to track slot fetch errors
+- Shows user-friendly error message with cloud-offline icon
+- Added "Retry" button to re-attempt fetch
+- No longer shows misleading "No available slots" on network errors
+
+**6. Payment amount validation** (`CreateGameScreen.tsx`, `MatchDetailScreen.tsx`):
+- Added `validatePaymentAmount()` function in both screens
+- Validates: is number, is positive, is finite, within reasonable limits
+- CreateGameScreen: max €1000 per booking
+- MatchDetailScreen: max €250 per player (€1000 / 4 players)
+- Prevents processing invalid/zero/negative/NaN amounts
+
+**7. Loading state cleanup** (`WelcomeScreen.tsx`):
+- Removed redundant `setIsGoogleLoading(false)` calls before early returns
+- Now relies solely on `finally` block for loading state reset
+- Cleaner, more maintainable code pattern
+- Added comments to clarify `finally` block handles cleanup
+
+Dependencies:
+- Added `expo-localization` for device locale detection
+
+Files modified:
+- `src/screens/onboarding/WelcomeScreen.tsx`
+- `src/screens/onboarding/PhoneVerificationScreen.tsx`
+- `src/screens/player/CreateGameScreen.tsx`
+- `src/screens/player/MatchDetailScreen.tsx`
+- `src/screens/player/CourtDetailScreen.tsx`
+- `src/screens/player/HomeScreen.tsx`
+- `src/services/api/discovery.ts`
+- `src/services/api/events.ts`
+- `src/services/api/bookings.ts`
 
 ### 2026-01-23 (Session 13)
 **Help Screen & Contact Support Feature**

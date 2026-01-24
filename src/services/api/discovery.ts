@@ -13,18 +13,24 @@ interface GetSlotsParams {
     to: string; // ISO date string
 }
 
+// Optional config for all API calls (supports AbortController)
+interface ApiOptions {
+    signal?: AbortSignal;
+}
+
 // Discovery API Service
 export const discoveryApi = {
     /**
      * Get nearby clubs using PostGIS geo search
      */
-    async getNearbyClubs(params: NearbyClubsParams): Promise<Club[]> {
+    async getNearbyClubs(params: NearbyClubsParams, options?: ApiOptions): Promise<Club[]> {
         const response = await apiClient.get<{ success: boolean; clubs: Club[] }>('/clubs/nearby', {
             params: {
                 lat: params.lat,
                 lng: params.lng,
                 radius_km: params.radius_km || 20,
             },
+            signal: options?.signal,
         });
         return response.data.clubs || [];
     },

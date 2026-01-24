@@ -200,6 +200,15 @@ export interface AuditLog {
     created_at: string;
 }
 
+// Locked slot type returned by lock_slot_for_booking RPC
+export interface LockedSlot {
+    id: string;
+    court_id: string;
+    start_at: string;
+    end_at: string;
+    status: SlotStatus;
+}
+
 // Supabase Database type
 export interface Database {
     public: {
@@ -218,6 +227,24 @@ export interface Database {
             payouts: { Row: Payout; Insert: Omit<Payout, 'id' | 'created_at'>; Update: Partial<Payout> };
             match_results: { Row: MatchResult; Insert: Omit<MatchResult, 'id' | 'created_at' | 'updated_at'>; Update: Partial<MatchResult> };
             audit_logs: { Row: AuditLog; Insert: Omit<AuditLog, 'id' | 'created_at'>; Update: Partial<AuditLog> };
+        };
+        Functions: {
+            lock_slot_for_booking: {
+                Args: { slot_id: string };
+                Returns: LockedSlot[];
+            };
+            find_nearby_clubs: {
+                Args: { search_lat: number; search_lng: number; radius_meters: number };
+                Returns: { id: string; name: string; address: string; city: string; country: string; distance_meters: number }[];
+            };
+            get_user_upcoming_bookings_count: {
+                Args: { user_uuid: string };
+                Returns: number;
+            };
+            can_user_join_event: {
+                Args: { user_uuid: string; event_uuid: string };
+                Returns: boolean;
+            };
         };
     };
 }

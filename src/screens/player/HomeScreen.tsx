@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -68,18 +68,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const fetchData = useCallback(async () => {
+  // Ref to store AbortController for cleanup
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  const fetchData = useCallback(async (signal?: AbortSignal) => {
     try {
       // Use default location (Athens center) if no location available
       const lat = 37.9838;
       const lng = 23.7275;
 
       const [clubs, events, userEvents, userBookings] = await Promise.all([
-        discoveryApi.getNearbyClubs({ lat, lng, radius_km: 20 }),
-        eventsApi.getOpenEvents({ lat, lng, radius_km: 20 }),
-        eventsApi.getMyEvents().catch(() => []),
-        bookingsApi.getUpcomingBookings().catch(() => []),
+        discoveryApi.getNearbyClubs({ lat, lng, radius_km: 20 }, { signal }),
+        eventsApi.getOpenEvents({ lat, lng, radius_km: 20 }, { signal }),
+        eventsApi.getMyEvents({ signal }).catch(() => []),
+        bookingsApi.getUpcomingBookings({ signal }).catch(() => []),
       ]);
+
+      // Only update state if not aborted
+      if (signal?.aborted) return;
 
       setNearbyCourts(clubs.slice(0, 5));
       setOpenMatches(events.slice(0, 5));
@@ -90,11 +96,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       const now = new Date();
       const upcoming: UpcomingMatch[] = [];
 
-      // Add private bookings (already filtered to upcoming by API, but double-check)
+      // Add private bookings (confirmed or pending payment, future only)
       userBookings
         .filter((b: Booking) =>
           b.type === 'PRIVATE' &&
-          b.status === 'CONFIRMED' &&
+          (b.status === 'CONFIRMED' || b.status === 'PENDING_PAYMENT') &&
           new Date(b.start_at) > now
         )
         .forEach((booking: Booking) => {
@@ -120,7 +126,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       });
 
       setUpcomingMatches(upcoming.slice(0, 5));
-    } catch (error) {
+    } catch (error: any) {
+      // Ignore abort errors (expected when navigating away)
+      if (error.name === 'AbortError' || error.name === 'CanceledError') {
+        return;
+      }
       console.error('Failed to fetch home data:', error);
     } finally {
       setLoading(false);
@@ -129,12 +139,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
   }, []);
 
   useEffect(() => {
-    fetchData();
+    // Create new AbortController for this effect
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    fetchData(controller.signal);
+
+    // Cleanup: abort any in-flight requests when component unmounts
+    return () => {
+      controller.abort();
+    };
   }, [fetchData]);
 
   const onRefresh = useCallback(() => {
+    // Abort any existing request before starting new one
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setRefreshing(true);
-    fetchData();
+    fetchData(controller.signal);
   }, [fetchData]);
 
   const getGreeting = () => {
@@ -221,8 +245,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
                           </Text>
                         </View>
                       </View>
-                      <View style={styles.privateTag}>
-                        <Text style={styles.privateTagText}>Private</Text>
+                      <View style={booking.status === 'PENDING_PAYMENT' ? styles.pendingTag : styles.privateTag}>
+                        <Text style={booking.status === 'PENDING_PAYMENT' ? styles.pendingTagText : styles.privateTagText}>
+                          {booking.status === 'PENDING_PAYMENT' ? 'Pending Payment' : 'Private'}
+                        </Text>
                       </View>
                     </View>
                     <View style={styles.matchPlayers}>
@@ -592,6 +618,17 @@ const styles = StyleSheet.create({
   privateTagText: {
     ...typography.caption,
     color: colors.textSecondary,
+    fontWeight: '500',
+  },
+  pendingTag: {
+    backgroundColor: colors.warning + '20',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: borderRadius.full,
+  },
+  pendingTagText: {
+    ...typography.caption,
+    color: colors.warning,
     fontWeight: '500',
   },
   confirmedTag: {

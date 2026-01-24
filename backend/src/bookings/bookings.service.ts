@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import supabase from '../db/client';
-import { Booking, CourtSlot } from '../types/database';
+import { Booking, CourtSlot, LockedSlot } from '../types/database';
 import { BadRequestError, ConflictError, NotFoundError } from '../utils/errors';
 import { logger } from '../utils/logger';
 import { calculateSlotPrice } from '../payments/pricing.service';
@@ -27,13 +27,16 @@ export async function createPrivateBooking(
     userId: string,
     slotId: string
 ): Promise<CreateBookingResult> {
-    // Start transaction
-    const { data: slot, error: slotError } = await supabase
-        .rpc('lock_slot_for_booking', { slot_id: slotId });
+    // Start transaction - RPC returns an array since it uses RETURNS TABLE
+    const { data: slotRows, error: slotError } = await supabase
+        .rpc('lock_slot_for_booking', { slot_id: slotId }) as { data: LockedSlot[] | null; error: any };
 
-    if (slotError || !slot) {
+    if (slotError || !slotRows || slotRows.length === 0) {
         throw new NotFoundError('Slot not found');
     }
+
+    // Get the first (and only) row from the result
+    const slot = slotRows[0];
 
     // Verify slot is available
     if (slot.status !== 'AVAILABLE') {

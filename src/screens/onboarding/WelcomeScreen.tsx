@@ -58,8 +58,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
           'Configuration Error',
           'Google Client ID is not configured. Please add EXPO_PUBLIC_GOOGLE_CLIENT_ID to your .env file.'
         );
-        setIsGoogleLoading(false);
-        return;
+        return; // finally block handles loading reset
       }
 
       const isExpoGo = Constants.appOwnership === 'expo';
@@ -68,14 +67,22 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
       // For development builds, use localhost (Google Web client accepts this)
       let redirectUri: string;
       
+      // Get Expo username from environment variable or app config
+      const expoUsername = process.env.EXPO_PUBLIC_EXPO_USERNAME || Constants.expoConfig?.owner;
+      const appSlug = Constants.expoConfig?.slug || 'PadelTime';
+
+      if (!expoUsername) {
+        console.error('Missing EXPO_PUBLIC_EXPO_USERNAME environment variable');
+        Alert.alert('Configuration Error', 'Google Sign-In is not properly configured. Please contact support.');
+        return; // finally block handles loading reset
+      }
+
+      // Build redirect URI dynamically
+      redirectUri = `https://auth.expo.io/@${expoUsername}/${appSlug}`;
+
       if (isExpoGo) {
-        // For Expo Go, use the Expo proxy URL
-        redirectUri = 'https://auth.expo.io/@kyriakos_ien/PadelTime';
         console.log('Using Expo proxy URL for Expo Go');
       } else {
-        // For development builds, use Expo proxy URL (works better than localhost)
-        // Localhost opens in browser, but Expo proxy handles redirects properly
-        redirectUri = 'https://auth.expo.io/@kyriakos_ien/PadelTime';
         console.log('Using Expo proxy URL for development build');
         console.log('⚠️ Note: Make sure this URL is in Google Console');
       }
@@ -160,8 +167,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
             'Sign In Error',
             error_description || error || 'An error occurred during Google sign-in'
           );
-          setIsGoogleLoading(false);
-          return;
+          return; // finally block handles loading reset
         }
 
         if (!id_token) {
@@ -170,8 +176,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
             'Sign In Error',
             'No ID token received from Google. Please try again.'
           );
-          setIsGoogleLoading(false);
-          return;
+          return; // finally block handles loading reset
         }
 
         console.log('✅ Google ID Token received, length:', id_token.length);
@@ -216,8 +221,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
         if (!authResult.success) {
           console.error('❌ Authentication failed:', authResult.error);
           Alert.alert('Sign In Failed', authResult.error || 'Failed to sign in with Google');
-          setIsGoogleLoading(false);
-          return;
+          return; // finally block handles loading reset
         }
 
         // Handle new users who need phone verification
@@ -233,8 +237,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
             console.error('❌ Navigation error:', navError);
             Alert.alert('Navigation Error', 'Failed to navigate. Please try again.');
           }
-          setIsGoogleLoading(false);
-          return;
+          return; // finally block handles loading reset
         }
 
         console.log('✅ Existing user - navigating to main app');

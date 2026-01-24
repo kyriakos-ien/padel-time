@@ -208,6 +208,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) =>
     }
   };
 
+  // Format gender for display
+  const formatGenderForDisplay = (gender: string | null | undefined): string => {
+    if (!gender) return 'Not set';
+    if (gender === 'MALE') return 'Male';
+    if (gender === 'FEMALE') return 'Female';
+    return gender;
+  };
+
   // Handle field edit
   const handleEditField = (
     field: string,
@@ -493,6 +501,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) =>
               }}
               loading={savingField === 'date_of_birth'}
             />
+            <View style={styles.divider} />
+            <SettingsRow
+              icon="male-female-outline"
+              iconColor={colors.primary}
+              label="Gender"
+              value={formatGenderForDisplay(user?.gender)}
+              showChevron={false}
+            />
           </View>
 
           {/* Payment Section */}
@@ -701,6 +717,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) =>
           minimumDate={new Date(1920, 0, 1)}
         />
       )}
+
     </SafeAreaView>
   );
 };

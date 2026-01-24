@@ -25,6 +25,11 @@ interface GetEventsParams {
     radius_km?: number;
 }
 
+// Optional config for API calls (supports AbortController)
+interface ApiOptions {
+    signal?: AbortSignal;
+}
+
 // Response types (matching backend response format)
 interface CreateEventResponse {
     success: boolean;
@@ -144,24 +149,31 @@ export const eventsApi = {
     /**
      * Get available public games
      */
-    async getEvents(params?: GetEventsParams): Promise<GameEvent[]> {
-        const response = await apiClient.get<{ success: boolean; events: GameEvent[] }>('/events', { params });
+    async getEvents(params?: GetEventsParams, options?: ApiOptions): Promise<GameEvent[]> {
+        const response = await apiClient.get<{ success: boolean; events: GameEvent[] }>('/events', {
+            params,
+            signal: options?.signal,
+        });
         return response.data.events || [];
     },
 
     /**
      * Get a specific event by ID (user must be creator or participant)
      */
-    async getEvent(eventId: string): Promise<GameEvent> {
-        const response = await apiClient.get<{ success: boolean; event: GameEvent }>(`/events/${eventId}`);
+    async getEvent(eventId: string, options?: ApiOptions): Promise<GameEvent> {
+        const response = await apiClient.get<{ success: boolean; event: GameEvent }>(`/events/${eventId}`, {
+            signal: options?.signal,
+        });
         return response.data.event;
     },
 
     /**
      * Get events user is participating in (as creator or participant)
      */
-    async getMyEvents(): Promise<GameEvent[]> {
-        const response = await apiClient.get<{ success: boolean; events: GameEvent[] }>('/events/my');
+    async getMyEvents(options?: ApiOptions): Promise<GameEvent[]> {
+        const response = await apiClient.get<{ success: boolean; events: GameEvent[] }>('/events/my', {
+            signal: options?.signal,
+        });
         return response.data.events || [];
     },
 
@@ -187,11 +199,11 @@ export const eventsApi = {
         lat?: number;
         lng?: number;
         radius_km?: number;
-    }): Promise<GameEvent[]> {
+    }, options?: ApiOptions): Promise<GameEvent[]> {
         return this.getEvents({
             status: 'OPEN',
             ...params,
-        });
+        }, options);
     },
 
     /**
