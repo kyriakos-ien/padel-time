@@ -1,4 +1,4 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
 import { authenticate, requireRole, AuthRequest } from '../../middleware/auth.middleware';
 import { testSupabase, setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
 import { testUsers } from '../helpers/fixtures';
@@ -170,7 +170,7 @@ describe('Auth Middleware', () => {
 
   describe('requireRole', () => {
     it('should allow access when user has required role', () => {
-      mockRequest.user = testUsers.user1;
+      mockRequest.user = testUsers.user1 as AuthRequest['user'];
       mockRequest.userId = userId;
 
       const middleware = requireRole('USER');
@@ -185,7 +185,7 @@ describe('Auth Middleware', () => {
     });
 
     it('should deny access when user does not have required role', () => {
-      mockRequest.user = testUsers.user1;
+      mockRequest.user = testUsers.user1 as AuthRequest['user'];
       mockRequest.userId = userId;
 
       const middleware = requireRole('CLUB_OWNER', 'ADMIN');
@@ -212,15 +212,16 @@ describe('Auth Middleware', () => {
       expect(mockNext).toHaveBeenCalledWith(expect.any(UnauthorizedError));
     });
 
-    it('should allow access when user has one of multiple required roles', () => {
+    it('should allow access when user has one of multiple required roles', async () => {
       const { data: owner } = await testSupabase
         .from('users')
         .insert(testUsers.clubOwner)
         .select()
         .single();
+      expect(owner).toBeTruthy();
 
-      mockRequest.user = owner;
-      mockRequest.userId = owner.id;
+      mockRequest.user = owner as AuthRequest['user'];
+      mockRequest.userId = owner!.id;
 
       const middleware = requireRole('CLUB_OWNER', 'ADMIN');
       middleware(

@@ -1,5 +1,4 @@
 import supabase from '../db/client';
-import { PricingRule } from '../types/database';
 import { BadRequestError } from '../utils/errors';
 import { logger } from '../utils/logger';
 
@@ -40,8 +39,11 @@ export async function calculateSlotPrice(
         throw new BadRequestError('No pricing available for this slot');
     }
 
+    type RuleRow = { court_id: string | null; weekday: number | null; price_total: number; currency: string };
+    const typedRules = (rules || []) as RuleRow[];
+
     // Sort by specificity (most specific first)
-    const sortedRules = rules.sort((a, b) => {
+    const sortedRules = typedRules.sort((a, b) => {
         const scoreA = (a.court_id ? 2 : 0) + (a.weekday !== null ? 1 : 0);
         const scoreB = (b.court_id ? 2 : 0) + (b.weekday !== null ? 1 : 0);
         return scoreB - scoreA;

@@ -5,7 +5,7 @@ import {
   getCourtSlots,
 } from '../../discovery/discovery.service';
 import { testSupabase, setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
-import { testUsers, testClubs, testCourts, createTestSlot, getFutureDate } from '../helpers/fixtures';
+import { testClubs, testCourts, createTestSlot, getFutureDate } from '../helpers/fixtures';
 import { NotFoundError } from '../../utils/errors';
 
 describe('Discovery Service', () => {

@@ -1,0 +1,160 @@
+# PadelTime Progress Tracker
+
+Last Updated: 2026-02-04
+Session: Canonical documentation creation
+
+---
+
+## CURRENT STATUS
+
+MVP Phase: In Progress
+Primary Focus: Admin dashboard development
+Overall Completion: ~60%
+
+---
+
+## WHAT'S BEEN BUILT
+
+### Frontend (Mobile App)
+[DONE] Project setup with Expo SDK 54
+[DONE] Navigation structure (onboarding + player + court owner tabs)
+[DONE] Theme system (colors, spacing, typography, borderRadius)
+[DONE] Reusable components (Button, Card, Badge, Input, Avatar, Section)
+[DONE] All onboarding screens (Splash, Welcome, UserType, SkillLevel, etc.)
+[DONE] Player tab screens (Home, FindPlayers, Courts, Leaderboard, Profile)
+[DONE] Court owner tab screens (Dashboard, ManageCourts, Bookings, Settings)
+[DONE] Modal screens (CourtDetail, MatchDetail, CreateGame, SubmitResult)
+[DONE] Auth context and state management
+[DONE] API service layer (auth, bookings, events, discovery, user)
+[DONE] Location context with permissions
+
+### Backend (API)
+[DONE] Express server with TypeScript
+[DONE] Supabase database client
+[DONE] Error handling middleware and classes
+[DONE] Winston logging
+[DONE] Auth endpoints (phone OTP, Apple, Google, email)
+[DONE] User endpoints (profile, stats, leaderboard)
+[DONE] Booking endpoints (create, cancel, list)
+[DONE] Event endpoints (create, join, cancel, results)
+[DONE] Discovery endpoints (nearby clubs, courts, slots)
+[DONE] Club owner endpoints (clubs, courts, hours, pricing, staff)
+[DONE] Admin endpoints (users, clubs, stats, impersonate, invites)
+[DONE] Stripe integration (PaymentIntent, webhooks, refunds)
+[DONE] Pricing service with specificity matching
+[DONE] Club access middleware (owner vs staff permissions)
+
+### Database
+[DONE] Core schema with all tables
+[DONE] All enums (user_role, booking_status, event_status, etc.)
+[DONE] PostGIS extension for geo queries
+[DONE] RPC functions (lock_slot, find_nearby_clubs, check_club_access)
+[DONE] Migrations for iterative changes (1-9)
+[DONE] Audit logging table
+
+### Documentation (Just Created)
+[DONE] PRD.md - Product requirements
+[DONE] APP_FLOW.md - User navigation paths
+[DONE] TECH_STACK.md - All dependencies with versions
+[DONE] FRONTEND_GUIDELINES.md - Complete design system
+[DONE] BACKEND_STRUCTURE.md - API and database reference
+[DONE] IMPLEMENTATION_PLAN.md - Build sequence with status
+[DONE] CLAUDE.md - Quick reference for AI sessions
+
+---
+
+## WHAT'S WORKING
+
+- Phone OTP authentication (dev mode: code is always "123456")
+- Apple/Google sign-in flow
+- User registration and login
+- Court discovery with PostGIS nearby search
+- Slot availability queries
+- Booking creation with Stripe PaymentIntent generation
+- Event creation and joining
+- Club owner dashboard navigation
+- Admin API endpoints
+
+---
+
+## WHAT NEEDS TESTING
+
+- [ ] Complete booking flow end-to-end with Stripe test mode
+- [ ] Webhook handling for payment confirmation
+- [ ] Refund processing
+- [ ] Event flow (create → join → fill → confirm → result)
+- [ ] Club owner manual booking creation
+- [ ] Staff invitation and access control
+- [ ] Payout processing
+
+---
+
+## KNOWN ISSUES / BLOCKERS
+
+1. Payment sheet not integrated in CourtDetailScreen
+   - PaymentIntent is generated but Stripe sheet not shown
+
+2. Booking confirmation UI missing
+   - After payment, need success screen/navigation
+
+3. Event filters not implemented in FindPlayersScreen
+   - Level, gender, date filters exist in API but not UI
+
+4. Admin dashboard incomplete
+   - Backend API ready, web dashboard scaffolded but not functional
+
+---
+
+## IMMEDIATE NEXT STEPS
+
+1. Admin Dashboard Web App
+   - Set up authentication (admin login)
+   - Build users list page with search/filter
+   - Build clubs list page
+   - Build platform stats dashboard
+   - Build club onboarding invite flow
+
+2. Then: End-to-End Testing
+   - Test booking flow with Stripe test keys
+   - Verify webhooks working
+   - Test event lifecycle
+
+---
+
+## DEFERRED (Post-MVP)
+
+- Rankings/leaderboard system (needs design)
+- Chat/messaging between players
+- Friend system
+- Tournament support
+- Push notifications
+- Advanced analytics
+
+---
+
+## SESSION NOTES
+
+2026-02-04: Created canonical documentation files
+- PRD.md: Product requirements with user stories
+- APP_FLOW.md: Complete navigation paths and screen inventory
+- TECH_STACK.md: All dependencies with exact versions
+- FRONTEND_GUIDELINES.md: Full design system
+- BACKEND_STRUCTURE.md: Database schema and API reference
+- IMPLEMENTATION_PLAN.md: Phase-by-phase build sequence
+- Updated CLAUDE.md as quick reference
+- Created this progress.txt file
+
+Next session should focus on admin dashboard development.
+
+---
+
+## HOW TO USE THIS FILE
+
+After each coding session:
+1. Update "Last Updated" date
+2. Move completed items from "NEXT STEPS" to "WHAT'S BEEN BUILT"
+3. Add any new issues to "KNOWN ISSUES"
+4. Update "NEXT STEPS" with immediate priorities
+5. Add session notes with what was accomplished
+
+This ensures continuity between AI sessions.

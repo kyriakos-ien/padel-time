@@ -1,7 +1,7 @@
 import request from 'supertest';
 import express, { Express } from 'express';
 import authRoutes from '../../auth/auth.controller';
-import { testSupabase, setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
+import { setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
 import { testUsers } from '../helpers/fixtures';
 
 // Mock services

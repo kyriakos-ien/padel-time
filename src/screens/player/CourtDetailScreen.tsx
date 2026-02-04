@@ -8,7 +8,15 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
+  Image,
 } from 'react-native';
+
+// Padel court images for display
+const PADEL_COURT_IMAGES = [
+  'https://dynamic-media-cdn.tripadvisor.com/media/photo-o/28/0e/dc/10/padel-courts.jpg?w=900&h=500&s=1',
+  'https://cdn.prod.website-files.com/639778ab6f2e51ed2139df9a/67a332d3e877fbf6f80399c1_6602c529afcd4a8bc0f24bd4_club-de-padel-comprar-pistas-mejorset.webp',
+  'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQSwB1MedNsh4NjgZ8s13EONynmzShnTw75lQ&s',
+];
 import { Ionicons } from '@expo/vector-icons';
 import { Button, Badge } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
@@ -299,9 +307,11 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
       >
         {/* Image */}
         <View style={styles.imageContainer}>
-          <View style={styles.imagePlaceholder}>
-            <Ionicons name="tennisball" size={64} color={colors.textTertiary} />
-          </View>
+          <Image
+            source={{ uri: PADEL_COURT_IMAGES[Math.abs(clubId.charCodeAt(0)) % PADEL_COURT_IMAGES.length] }}
+            style={styles.clubImage}
+            resizeMode="cover"
+          />
           <View style={styles.courtCountBadge}>
             <Ionicons name="tennisball" size={14} color={colors.textInverse} />
             <Text style={styles.courtCountText}>{courts.length} courts</Text>
@@ -535,10 +545,9 @@ const styles = StyleSheet.create({
     height: 250,
     backgroundColor: colors.backgroundTertiary,
   },
-  imagePlaceholder: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  clubImage: {
+    width: '100%',
+    height: '100%',
   },
   courtCountBadge: {
     position: 'absolute',

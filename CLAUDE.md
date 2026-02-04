@@ -1,76 +1,149 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to Claude Code when working with this repository.
 
-## Project Overview
+> **Quick Reference**: For detailed documentation, see the canonical docs:
+> - [PRD.md](PRD.md) - Product requirements and scope
+> - [APP_FLOW.md](APP_FLOW.md) - User navigation paths
+> - [TECH_STACK.md](TECH_STACK.md) - All dependencies with versions
+> - [FRONTEND_GUIDELINES.md](FRONTEND_GUIDELINES.md) - Design system
+> - [BACKEND_STRUCTURE.md](BACKEND_STRUCTURE.md) - API and database schema
+> - [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) - Build sequence and status
+> - [progress.txt](progress.txt) - Current session status (update after each task!)
 
-PadelTime is a React Native mobile app (similar to Playtomic) for padel sports. It allows players to find matches, book courts, and track rankings. Court owners can manage their venues and bookings.
+---
+
+## Project Summary
+
+**PadelTime** - Mobile app for padel players and club owners in Europe.
+
+| Aspect | Details |
+|--------|---------|
+| Target | Competitive padel players |
+| MVP Goal | 1 real club with 10 bookings |
+| Business | Platform fee (10%) + club subscription + freemium |
+| Status | MVP in progress, admin dashboard next priority |
+
+---
 
 ## Development Commands
 
 ```bash
-# Start development server
-npx expo start
+# Frontend
+npx expo start           # Start dev server
+npx tsc --noEmit --skipLibCheck  # Type check
 
-# Run on iOS simulator
-npx expo start --ios
-
-# Run on Android emulator
-npx expo start --android
-
-# Type check
-npx tsc --noEmit --skipLibCheck
+# Backend
+cd backend
+npm run dev              # Start dev server
+npm test                 # Run tests
+npx tsc --noEmit         # Type check
 ```
 
-## Architecture
+---
 
-### Tech Stack
-- **Framework**: React Native with Expo SDK 54
-- **Navigation**: React Navigation (native-stack + bottom-tabs)
-- **Styling**: React Native StyleSheet with theme constants
-- **Language**: TypeScript
+## Key Patterns
 
-### Project Structure
+### Frontend
+- **Theme**: Always import from `../../constants/theme` (colors, spacing, typography, borderRadius)
+- **Screens**: Use `SafeAreaView` wrapper with consistent header
+- **Modals**: `slide_from_bottom` animation, vertical gesture dismiss
+- **API calls**: Use service functions from `src/services/api/`
+- **State**: Context API (Auth, User, Bookings, Events, Location)
+
+### Backend
+- **Error handling**: Use error classes from `utils/errors.ts` (BadRequestError, etc.)
+- **Auth**: JWT in `Authorization: Bearer <token>` header
+- **Validation**: Zod schemas for all request bodies
+- **Pricing**: Most specific rule wins (court+weekday > court > weekday > any)
+- **Payments**: 10-minute hold on slots, webhook confirms booking
+
+---
+
+## File Structure
 
 ```
 src/
-├── components/       # Reusable UI components (Button, Card, Avatar, Badge, Input, Section)
-├── constants/        # Theme configuration (colors, spacing, typography, borderRadius)
-├── navigation/       # Navigation setup
-│   ├── AppNavigator.tsx        # Root stack navigator (onboarding + main flows)
-│   ├── PlayerTabNavigator.tsx  # Player bottom tabs
-│   └── CourtOwnerTabNavigator.tsx  # Court owner bottom tabs
-├── screens/
-│   ├── onboarding/   # Auth & setup screens (Splash, Welcome, SkillLevel, etc.)
-│   ├── player/       # Player screens (Home, Courts, FindPlayers, Leaderboard, Profile, etc.)
-│   └── courtOwner/   # Court owner screens (Dashboard, ManageCourts, Bookings, Settings)
-└── types/            # TypeScript type definitions
+├── components/      # Button, Card, Badge, Input, Avatar, Section
+├── constants/       # theme.ts (colors, spacing, typography)
+├── contexts/        # AuthContext, UserContext, BookingsContext, etc.
+├── navigation/      # AppNavigator, PlayerTabNavigator, CourtOwnerTabNavigator
+├── screens/         # onboarding/, player/, courtOwner/
+├── services/api/    # client.ts, auth.ts, bookings.ts, events.ts, etc.
+└── hooks/           # useApi.ts
+
+backend/
+├── src/
+│   ├── admin/       # Superadmin endpoints
+│   ├── auth/        # Phone/Apple/Google/Email auth
+│   ├── bookings/    # Private booking service
+│   ├── club-owner/  # Club management
+│   ├── events/      # Public games
+│   ├── payments/    # Stripe, pricing, webhooks
+│   ├── middleware/  # auth.middleware, club-access.middleware
+│   └── types/       # database.ts (all types and enums)
+├── migrations/      # SQL migrations
+└── sql/             # Core schema
 ```
 
-### Navigation Flow
+---
 
-1. **Onboarding**: Splash → Welcome → SkillLevel → LocationSetup → PhoneVerification → Login
-2. **Player App** (MainApp): Bottom tabs with Home, Find Players, Courts, Leaderboard, Profile
-3. **Court Owner App** (CourtOwnerApp): Bottom tabs with Dashboard, Manage Courts, Bookings, Settings
-4. **Detail Screens**: CourtDetail, MatchDetail, CreateGame, Achievements, Friends (modal-style, slide from bottom)
+## Database Enums (Quick Reference)
 
-### Theming
+| Enum | Values |
+|------|--------|
+| UserRole | USER, CLUB_OWNER, ADMIN |
+| BookingType | PRIVATE, PUBLIC_EVENT, MANUAL |
+| BookingStatus | PENDING_PAYMENT, CONFIRMED, CANCELLED, EXPIRED, REFUNDED |
+| SlotStatus | AVAILABLE, HELD, RESERVED_PUBLIC, BOOKED, BLOCKED |
+| EventStatus | OPEN, FULL, CONFIRMED, EXPIRED, CANCELLED |
 
-All styling uses centralized theme from `src/constants/theme.ts`:
-- `colors` - Color palette (primary blue, secondary green, backgrounds, text variants)
-- `spacing` - Consistent spacing scale (xs: 4, sm: 8, md: 16, lg: 24, xl: 32, xxl: 48)
-- `borderRadius` - Border radius scale (sm: 8, md: 12, lg: 16, xl: 24)
-- `typography` - Text styles (h1, h2, h3, body, bodySmall, caption, button)
+---
 
-### User Types
+## Staff vs Owner Permissions
 
-The app supports two user types defined in `src/types/index.ts`:
-- `player` - End users who book courts and play matches
-- `courtOwner` - Venue managers who list courts and manage bookings
+| Action | Owner | Staff |
+|--------|-------|-------|
+| Manage bookings/pricing/hours | ✅ | ✅ |
+| Add/delete courts | ✅ | ❌ |
+| View revenue/payouts | ✅ | ❌ |
+| Manage staff | ✅ | ❌ |
 
-### Key Patterns
+---
 
-- Screens use `SafeAreaView` with consistent header patterns
-- Bottom sheets implemented with React Native `Modal` + `Animated` API
-- Screen transitions use native-stack animations (slide_from_bottom for modals, slide_from_right for navigation)
-- All components import theme constants directly from `../../constants/theme`
+## Common Gotchas
+
+1. **Slot locking**: Always use `lock_slot_for_booking()` RPC for atomic booking
+2. **Public games**: Price must be divisible by 4 (split between 4 players)
+3. **Skill matching**: Events use level ±1 (e.g., level 5 can join levels 4-6)
+4. **Gender balance**: Mixed games allow max 2 per gender
+5. **Refunds**: Only if >24h before start time
+6. **Webhooks**: Check `stripe_webhook_events` for idempotency
+7. **Trust score**: 0-10 range, used to reduce no-shows
+
+---
+
+## MVP Scope
+
+**In Scope:**
+- Court discovery & booking
+- Public games (4-player split)
+- Club owner management
+
+**Out of Scope (MVP):**
+- Chat/messaging
+- Tournaments
+- Friend system
+- Rankings (needs design, deferred)
+
+---
+
+## Remember
+
+After completing any task, update [progress.txt](progress.txt) with:
+- What was built
+- What's working
+- What's broken/blocked
+- Next steps
+
+This enables session continuity.

@@ -6,7 +6,15 @@ import {
   SafeAreaView,
   ScrollView,
   TouchableOpacity,
+  Image,
 } from 'react-native';
+
+// Padel court images for display
+const PADEL_COURT_IMAGES = [
+  'https://dynamic-media-cdn.tripadvisor.com/media/photo-o/28/0e/dc/10/padel-courts.jpg?w=900&h=500&s=1',
+  'https://cdn.prod.website-files.com/639778ab6f2e51ed2139df9a/67a332d3e877fbf6f80399c1_6602c529afcd4a8bc0f24bd4_club-de-padel-comprar-pistas-mejorset.webp',
+  'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQSwB1MedNsh4NjgZ8s13EONynmzShnTw75lQ&s',
+];
 import { Ionicons } from '@expo/vector-icons';
 import { Card, Badge, Button } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
@@ -21,6 +29,7 @@ const courts = [
     id: '1',
     name: 'Court 1',
     type: 'Indoor',
+    sport: 'PADEL' as const,
     status: 'active',
     pricePerHour: 24,
     todayBookings: 8,
@@ -30,6 +39,7 @@ const courts = [
     id: '2',
     name: 'Court 2',
     type: 'Indoor',
+    sport: 'PADEL' as const,
     status: 'active',
     pricePerHour: 24,
     todayBookings: 6,
@@ -39,6 +49,7 @@ const courts = [
     id: '3',
     name: 'Court 3',
     type: 'Outdoor',
+    sport: 'TENNIS' as const,
     status: 'maintenance',
     pricePerHour: 20,
     todayBookings: 0,
@@ -48,6 +59,7 @@ const courts = [
     id: '4',
     name: 'Court 4',
     type: 'Outdoor',
+    sport: 'PADEL' as const,
     status: 'active',
     pricePerHour: 20,
     todayBookings: 5,
@@ -91,15 +103,22 @@ export const ManageCourtsScreen: React.FC<ManageCourtsScreenProps> = ({
       </View>
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        {courts.map((court) => (
+        {courts.map((court, index) => (
           <Card key={court.id} style={styles.courtCard} onPress={() => {}}>
             <View style={styles.courtHeader}>
-              <View style={styles.courtImage}>
-                <Ionicons name="tennisball" size={24} color={colors.textTertiary} />
-              </View>
+              <Image
+                source={{ uri: PADEL_COURT_IMAGES[index % PADEL_COURT_IMAGES.length] }}
+                style={styles.courtImage}
+                resizeMode="cover"
+              />
               <View style={styles.courtInfo}>
                 <View style={styles.courtNameRow}>
                   <Text style={styles.courtName}>{court.name}</Text>
+                  <Badge
+                    label={court.sport === 'PADEL' ? 'Padel' : 'Tennis'}
+                    variant={court.sport === 'PADEL' ? 'success' : 'warning'}
+                    size="small"
+                  />
                   <Badge
                     label={court.type}
                     variant={court.type === 'Indoor' ? 'primary' : 'default'}
@@ -231,8 +250,6 @@ const styles = StyleSheet.create({
     height: 56,
     borderRadius: borderRadius.md,
     backgroundColor: colors.backgroundTertiary,
-    alignItems: 'center',
-    justifyContent: 'center',
     marginRight: spacing.md,
   },
   courtInfo: {

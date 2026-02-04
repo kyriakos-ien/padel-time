@@ -1,0 +1,102 @@
+import { useState, useRef, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuthStore } from '../../store/auth';
+import { Building2, ChevronDown, Plus, Check } from 'lucide-react';
+
+interface HeaderProps {
+  title: string;
+}
+
+export default function Header({ title }: HeaderProps) {
+  const navigate = useNavigate();
+  const { club, clubs, switchClub } = useAuthStore();
+  const [isOpen, setIsOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSwitchClub = (selectedClub: typeof club) => {
+    if (selectedClub && selectedClub.id !== club?.id) {
+      switchClub(selectedClub);
+    }
+    setIsOpen(false);
+  };
+
+  const handleAddClub = () => {
+    setIsOpen(false);
+    navigate('/onboarding');
+  };
+
+  return (
+    <header className="h-16 bg-white border-b border-border px-6 flex items-center justify-between">
+      <h1 className="text-xl font-semibold text-text">{title}</h1>
+
+      <div className="relative" ref={dropdownRef}>
+        <button
+          onClick={() => setIsOpen(!isOpen)}
+          className="flex items-center gap-3 px-4 py-2 rounded-lg hover:bg-background-secondary transition-colors"
+        >
+          <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
+            <Building2 className="w-5 h-5 text-primary" />
+          </div>
+          <div className="text-left">
+            <p className="text-sm font-medium text-text">{club?.name || 'Select Club'}</p>
+            <p className="text-xs text-text-secondary">{club?.city}</p>
+          </div>
+          <ChevronDown className={`w-4 h-4 text-text-secondary transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+        </button>
+
+        {isOpen && (
+          <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-lg shadow-lg border border-border py-2 z-50">
+            {/* Current and other clubs */}
+            <div className="px-3 py-1.5">
+              <p className="text-xs font-medium text-text-tertiary uppercase tracking-wide">Your Clubs</p>
+            </div>
+
+            {clubs.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => handleSwitchClub(c)}
+                className="w-full px-3 py-2 flex items-center gap-3 hover:bg-background-secondary transition-colors"
+              >
+                <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
+                  <Building2 className="w-4 h-4 text-primary" />
+                </div>
+                <div className="text-left flex-1 min-w-0">
+                  <p className="text-sm font-medium text-text truncate">{c.name}</p>
+                  <p className="text-xs text-text-secondary truncate">{c.city}, {c.country}</p>
+                </div>
+                {c.id === club?.id && (
+                  <Check className="w-4 h-4 text-primary flex-shrink-0" />
+                )}
+              </button>
+            ))}
+
+            {/* Divider */}
+            <div className="my-2 border-t border-border" />
+
+            {/* Add new club */}
+            <button
+              onClick={handleAddClub}
+              className="w-full px-3 py-2 flex items-center gap-3 hover:bg-background-secondary transition-colors text-primary"
+            >
+              <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Plus className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-medium">Add New Club</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}

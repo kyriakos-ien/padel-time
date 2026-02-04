@@ -19,14 +19,15 @@ describe('Pricing Service', () => {
   beforeEach(async () => {
     await resetDatabase();
 
-    const { data: club } = await testSupabase
+    const { data: club, error: clubError } = await testSupabase
       .from('clubs')
       .insert(testClubs.club1)
       .select()
       .single();
+    if (clubError || !club) throw new Error(`Failed to seed club: ${clubError?.message ?? 'no data'}`);
     clubId = club.id;
 
-    const { data: court } = await testSupabase
+    const { data: court, error: courtError } = await testSupabase
       .from('courts')
       .insert({
         ...testCourts.court1,
@@ -34,6 +35,7 @@ describe('Pricing Service', () => {
       })
       .select()
       .single();
+    if (courtError || !court) throw new Error(`Failed to seed court: ${courtError?.message ?? 'no data'}`);
     courtId = court.id;
   });
 

@@ -1,5 +1,5 @@
 import supabase from '../db/client';
-import { MatchResult, Event, EventParticipant, Booking } from '../types/database';
+import { MatchResult } from '../types/database';
 import { BadRequestError, ConflictError, NotFoundError, ForbiddenError } from '../utils/errors';
 import { logger } from '../utils/logger';
 import { createAuditLog } from '../utils/audit';
@@ -18,7 +18,6 @@ interface ScoreData {
 }
 
 const SUBMISSION_WINDOW_HOURS = 24;
-const AUTO_CONFIRM_HOURS = 24;
 
 /**
  * Submit match result for an event
@@ -30,15 +29,17 @@ export async function submitMatchResult(
     data: SubmitMatchResultData
 ): Promise<MatchResult> {
     // Get event details
-    const { data: event, error: eventError } = await supabase
+    const { data: eventData, error: eventError } = await supabase
         .from('events')
         .select('*, bookings!inner(*, court_slots!inner(*))')
         .eq('id', eventId)
         .single();
 
-    if (eventError || !event) {
+    if (eventError || !eventData) {
         throw new NotFoundError('Event not found');
     }
+
+    const event = eventData as { creator_user_id: string; status: string; bookings: { court_slots: { end_at: string } }; booking_id: string };
 
     // Verify user is event creator
     if (event.creator_user_id !== userId) {
@@ -78,13 +79,14 @@ export async function submitMatchResult(
     }
 
     // Get event participants
-    const { data: participants } = await supabase
+    const { data: participantsData } = await supabase
         .from('event_participants')
         .select('user_id, team')
         .eq('event_id', eventId)
         .eq('status', 'ACTIVE');
 
-    if (!participants || participants.length !== 4) {
+    const participants = (participantsData || []) as { user_id: string }[];
+    if (participants.length !== 4) {
         throw new BadRequestError('Event must have exactly 4 active participants');
     }
 
@@ -131,7 +133,7 @@ export async function submitMatchResult(
     };
 
     // Create match result
-    const { data: matchResult, error: insertError } = await supabase
+    const { data: matchResultData, error: insertError } = await (supabase as any)
         .from('match_results')
         .insert({
             event_id: eventId,
@@ -144,6 +146,7 @@ export async function submitMatchResult(
         .select()
         .single();
 
+    const matchResult = matchResultData as MatchResult | null;
     if (insertError || !matchResult) {
         logger.error('Failed to create match result', insertError);
         throw new BadRequestError('Failed to submit match result');
@@ -170,12 +173,13 @@ export async function confirmMatchResult(
     matchResultId: string
 ): Promise<MatchResult> {
     // Get match result
-    const { data: matchResult, error: matchError } = await supabase
+    const { data: matchResultData, error: matchError } = await supabase
         .from('match_results')
         .select('*, events!inner(*)')
         .eq('id', matchResultId)
         .single();
 
+    const matchResult = matchResultData as (MatchResult & { event_id?: string }) | null;
     if (matchError || !matchResult) {
         throw new NotFoundError('Match result not found');
     }
@@ -185,13 +189,11 @@ export async function confirmMatchResult(
         throw new BadRequestError(`Match result is not in SUBMITTED status (current: ${matchResult.status})`);
     }
 
-    const event = matchResult as any;
-
     // Verify user is participant in the event
     const { data: participant } = await supabase
         .from('event_participants')
         .select('*')
-        .eq('event_id', event.event_id || matchResult.event_id)
+        .eq('event_id', matchResult.event_id!)
         .eq('user_id', userId)
         .eq('status', 'ACTIVE')
         .single();

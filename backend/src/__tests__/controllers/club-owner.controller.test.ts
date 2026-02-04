@@ -1,5 +1,6 @@
 import request from 'supertest';
 import express, { Express } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import clubOwnerRoutes from '../../club-owner/club-owner.controller';
 import { authenticate, requireRole } from '../../middleware/auth.middleware';
 import { testUsers } from '../helpers/fixtures';
@@ -26,12 +27,12 @@ jest.mock('../../club-owner/club-owner.service', () => ({
 
 // Mock auth middleware
 jest.mock('../../middleware/auth.middleware', () => ({
-  authenticate: jest.fn((req, res, next) => {
-    req.user = testUsers.clubOwner;
-    req.userId = testUsers.clubOwner.id;
+  authenticate: jest.fn((req: Request, _res: Response, next: NextFunction) => {
+    (req as { user?: unknown; userId?: string }).user = testUsers.clubOwner;
+    (req as { user?: unknown; userId?: string }).userId = testUsers.clubOwner.id;
     next();
   }),
-  requireRole: jest.fn(() => (req, res, next) => next()),
+  requireRole: jest.fn(() => (_req: Request, _res: Response, next: NextFunction) => next()),
 }));
 
 describe('Club Owner Controller', () => {

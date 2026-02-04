@@ -9,7 +9,15 @@ import {
   RefreshControl,
   ActivityIndicator,
   Dimensions,
+  Image,
 } from 'react-native';
+
+// Padel court images for display
+const PADEL_COURT_IMAGES = [
+  'https://dynamic-media-cdn.tripadvisor.com/media/photo-o/28/0e/dc/10/padel-courts.jpg?w=900&h=500&s=1',
+  'https://cdn.prod.website-files.com/639778ab6f2e51ed2139df9a/67a332d3e877fbf6f80399c1_6602c529afcd4a8bc0f24bd4_club-de-padel-comprar-pistas-mejorset.webp',
+  'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQSwB1MedNsh4NjgZ8s13EONynmzShnTw75lQ&s',
+];
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -258,16 +266,18 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
           <Text style={styles.resultsCount}>{filteredClubs.length} courts found</Text>
 
           {filteredClubs.length > 0 ? (
-            filteredClubs.map((club) => (
+            filteredClubs.map((club, index) => (
               <Card
                 key={club.id}
                 style={styles.courtCard}
                 onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
               >
-                {/* Court Image Placeholder */}
-                <View style={styles.courtImage}>
-                  <Ionicons name="tennisball" size={40} color={colors.textTertiary} />
-                </View>
+                {/* Court Image */}
+                <Image
+                  source={{ uri: PADEL_COURT_IMAGES[index % PADEL_COURT_IMAGES.length] }}
+                  style={styles.courtImage}
+                  resizeMode="cover"
+                />
 
                 <View style={styles.courtContent}>
                   <View style={styles.courtHeader}>
@@ -571,8 +581,7 @@ const styles = StyleSheet.create({
   courtImage: {
     height: 120,
     backgroundColor: colors.backgroundTertiary,
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: '100%',
   },
   courtContent: {
     padding: spacing.md,

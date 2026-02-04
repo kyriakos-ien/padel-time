@@ -1,7 +1,7 @@
 import request from 'supertest';
 import express, { Express } from 'express';
 import discoveryRoutes from '../../discovery/discovery.controller';
-import { testSupabase, setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
+import { setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
 
 // Mock services
 jest.mock('../../discovery/discovery.service', () => ({

@@ -21,6 +21,7 @@ import webhookRoutes from './payments/webhooks.controller';
 import matchResultRoutes from './match-results/match-results.controller';
 import userRoutes from './users/users.controller';
 import clubOwnerRoutes from './club-owner/club-owner.controller';
+import adminRoutes from './admin/admin.controller';
 
 
 const app: Express = express();
@@ -56,6 +57,7 @@ app.get('/health', (req: Request, res: Response) => {
 app.use('/auth', authRoutes);
 app.use('/users', userRoutes);
 app.use('/club-owner', clubOwnerRoutes);
+app.use('/admin', adminRoutes);
 app.use('/bookings', bookingRoutes);
 app.use('/events', eventRoutes); // Includes /events/:id/match-results and /events/:id/match-result
 app.use('/discovery', discoveryRoutes);

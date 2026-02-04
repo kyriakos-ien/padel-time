@@ -100,11 +100,18 @@ CREATE TABLE clubs (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     owner_user_id UUID NOT NULL REFERENCES users(id),
     name TEXT NOT NULL,
+    description TEXT,
     address TEXT NOT NULL,
     city TEXT NOT NULL,
     country TEXT NOT NULL,
+    postal_code TEXT,
     timezone TEXT NOT NULL,
     location GEOGRAPHY(POINT, 4326) NOT NULL,
+    phone TEXT,
+    email TEXT,
+    website TEXT,
+    facebook_url TEXT,
+    instagram_url TEXT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -113,8 +120,16 @@ CREATE TABLE clubs (
 CREATE INDEX idx_clubs_location ON clubs USING GIST(location);
 CREATE INDEX idx_clubs_owner ON clubs(owner_user_id);
 CREATE INDEX idx_clubs_city ON clubs(city) WHERE is_active = TRUE;
+CREATE INDEX idx_clubs_email ON clubs(email) WHERE email IS NOT NULL;
 
 COMMENT ON TABLE clubs IS 'Padel clubs/venues with geographic location';
+COMMENT ON COLUMN clubs.description IS 'Club description/about text';
+COMMENT ON COLUMN clubs.phone IS 'Contact phone number';
+COMMENT ON COLUMN clubs.email IS 'Contact email address';
+COMMENT ON COLUMN clubs.postal_code IS 'Postal/ZIP code';
+COMMENT ON COLUMN clubs.website IS 'Club website URL';
+COMMENT ON COLUMN clubs.facebook_url IS 'Facebook page URL';
+COMMENT ON COLUMN clubs.instagram_url IS 'Instagram profile URL';
 
 -- ----------------------------------------------------------------------------
 -- Courts

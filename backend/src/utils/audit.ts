@@ -1,5 +1,4 @@
 import supabase from '../db/client';
-import { AuditLog } from '../types/database';
 
 interface CreateAuditLogParams {
     actor_user_id?: string;
@@ -13,7 +12,7 @@ interface CreateAuditLogParams {
  * Create an audit log entry
  */
 export async function createAuditLog(params: CreateAuditLogParams): Promise<void> {
-    await supabase.from('audit_logs').insert({
+    await (supabase as any).from('audit_logs').insert({
         actor_user_id: params.actor_user_id || null,
         action: params.action,
         entity_type: params.entity_type,

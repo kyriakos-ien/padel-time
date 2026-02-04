@@ -1,7 +1,7 @@
 import request from 'supertest';
 import express, { Express } from 'express';
 import webhookRoutes from '../../payments/webhooks.controller';
-import { testSupabase, setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
+import { setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
 
 // Mock Stripe service
 jest.mock('../../payments/stripe.service', () => ({

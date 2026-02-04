@@ -8,7 +8,7 @@ import {
 } from '../../users/users.service';
 import { testSupabase, setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
 import { testUsers } from '../helpers/fixtures';
-import { NotFoundError, ConflictError, BadRequestError } from '../../utils/errors';
+import { NotFoundError, ConflictError } from '../../utils/errors';
 
 describe('Users Service', () => {
   let userId: string;
@@ -63,7 +63,7 @@ describe('Users Service', () => {
 
     it('should throw error when email already in use', async () => {
       // Create another user with email
-      const { data: otherUser } = await testSupabase
+      const { data: _otherUser } = await testSupabase
         .from('users')
         .insert({
           ...testUsers.user2,

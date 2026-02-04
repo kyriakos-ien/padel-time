@@ -4,17 +4,31 @@ This directory contains comprehensive tests for the PadelTime backend API.
 
 ## Setup
 
-1. **Create test database**: Set up a separate Supabase project for testing (recommended) or use a local PostgreSQL database.
+### Local PostgreSQL (e.g. `padel_test`, no credentials)
 
-2. **Configure test environment**: Copy `.env.test.example` to `.env.test` and fill in your test database credentials:
+The test suite uses a **local PostgreSQL** database (e.g. `padel_test`). The DB is **dropped and recreated** before each test file so every file runs against a fresh schema; migrations run automatically after recreate.
+
+1. **Create the database once** (so it exists for the first drop):
+   ```bash
+   createdb padel_test
+   # or: psql -c "CREATE DATABASE padel_test;"
+   ```
+
+2. **Configure test env**: Copy `.env.test.example` to `.env.test` and set:
+   - `DATABASE_URL=postgresql://localhost:5432/padel_test` (no user/password if your local Postgres has no credentials)
+
    ```bash
    cp .env.test.example .env.test
    ```
 
-3. **Install dependencies**: Make sure all dependencies are installed:
+3. **Install dependencies**:
    ```bash
    npm install
    ```
+
+4. **Run tests**: The first time `setupTestDatabase()` runs, it will connect to the `postgres` DB, drop `padel_test`, recreate it, and run migrations from `sql/` and `migrations/`. Subsequent tests in the same file use `TRUNCATE` for speed unless you set `TEST_DB_RECREATE_BEFORE_EACH_TEST=true`.
+
+**Optional – Supabase**: If you use Supabase (local or hosted), set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in `.env.test` as well. Otherwise tests use direct Postgres only.
 
 ## Running Tests
 
@@ -53,11 +67,12 @@ __tests__/
 
 ## Test Database
 
-The test suite uses a **real test database** that gets reset between tests. This ensures:
-
-- Real database behavior (PostGIS, constraints, transactions)
-- Complete isolation between tests
-- Fast execution (TRUNCATE is faster than schema recreation)
+- **Local PostgreSQL** (`DATABASE_URL`, e.g. `postgresql://localhost:5432/padel_test`):
+  - The DB is **dropped and recreated** when `setupTestDatabase()` runs (once per test file by default).
+  - Migrations from `sql/` and `migrations/` run automatically after recreate.
+  - Between tests in the same file, `resetDatabase()` uses `TRUNCATE ... CASCADE` for speed.
+- **Recreate before every single test**: Set `TEST_DB_RECREATE_BEFORE_EACH_TEST=true` in `.env.test` (slower).
+- **Supabase** is optional; if set, the app and tests can use the Supabase client as well.
 
 ### Database Reset
 

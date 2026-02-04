@@ -2,12 +2,10 @@ import {
   createEvent,
   joinEvent,
   cancelParticipation,
-  creatorCancel,
   switchTeam,
   confirmJoinPayment,
   getAvailableEvents,
   getEventById,
-  getEventRequiringScore,
   getMyEvents,
 } from '../../events/events.service';
 import { testSupabase, setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
@@ -17,8 +15,6 @@ import {
   testCourts,
   testPricingRules,
   createTestSlot,
-  createTestBooking,
-  createTestEvent,
   getFutureDate,
   getPastDate,
 } from '../helpers/fixtures';
@@ -263,7 +259,6 @@ describe('Events Service', () => {
 
   describe('joinEvent', () => {
     let eventId: string;
-    let slotId: string;
 
     beforeEach(async () => {
       const startAt = getFutureDate(25);
@@ -274,7 +269,7 @@ describe('Events Service', () => {
         .insert(slot)
         .select()
         .single();
-      slotId = createdSlot.id;
+      expect(createdSlot).toBeTruthy();
 
       const result = await createEvent(
         creatorId,

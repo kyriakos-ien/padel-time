@@ -1,0 +1,114 @@
+import { useState, useEffect } from 'react';
+import { NavLink } from 'react-router-dom';
+import { LayoutDashboard, Calendar, MapPin, Settings, LogOut, ChevronLeft, ChevronRight } from 'lucide-react';
+import { cn } from '../../utils/cn';
+import { useAuthStore } from '../../store/auth';
+
+const navItems = [
+  { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
+  { to: '/calendar', icon: Calendar, label: 'Calendar' },
+  { to: '/courts', icon: MapPin, label: 'Courts' },
+  { to: '/settings', icon: Settings, label: 'Settings' },
+];
+
+const SIDEBAR_COLLAPSED_KEY = 'sidebar_collapsed';
+
+export default function Sidebar() {
+  const { club, logout } = useAuthStore();
+  const [collapsed, setCollapsed] = useState(() => {
+    const saved = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
+    return saved === 'true';
+  });
+
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
+  }, [collapsed]);
+
+  const toggleCollapsed = () => setCollapsed(!collapsed);
+
+  return (
+    <aside
+      className={cn(
+        'bg-white border-r border-border h-screen flex flex-col transition-all duration-300',
+        collapsed ? 'w-16' : 'w-64'
+      )}
+    >
+      {/* Header */}
+      <div className={cn(
+        'border-b border-border flex items-center',
+        collapsed ? 'p-4 justify-center' : 'p-6'
+      )}>
+        {collapsed ? (
+          <span className="text-xl font-bold text-primary">P</span>
+        ) : (
+          <div className="flex-1 min-w-0">
+            <h1 className="text-xl font-bold text-primary">PadelTime</h1>
+            {club && (
+              <p className="text-sm text-text-secondary mt-1 truncate">{club.name}</p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Navigation */}
+      <nav className="flex-1 p-2">
+        <ul className="space-y-1">
+          {navItems.map((item) => (
+            <li key={item.to}>
+              <NavLink
+                to={item.to}
+                title={collapsed ? item.label : undefined}
+                className={({ isActive }) =>
+                  cn(
+                    'flex items-center rounded-lg transition-colors',
+                    collapsed ? 'justify-center p-3' : 'gap-3 px-4 py-3',
+                    isActive
+                      ? 'bg-primary text-white'
+                      : 'text-text-secondary hover:bg-background-secondary hover:text-text'
+                  )
+                }
+              >
+                <item.icon className="w-5 h-5 flex-shrink-0" />
+                {!collapsed && <span className="font-medium">{item.label}</span>}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      {/* Footer */}
+      <div className="p-2 border-t border-border">
+        <button
+          onClick={logout}
+          title={collapsed ? 'Log out' : undefined}
+          className={cn(
+            'flex items-center w-full rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors',
+            collapsed ? 'justify-center p-3' : 'gap-3 px-4 py-3'
+          )}
+        >
+          <LogOut className="w-5 h-5 flex-shrink-0" />
+          {!collapsed && <span className="font-medium">Log out</span>}
+        </button>
+
+        {/* Collapse Toggle */}
+        <button
+          onClick={toggleCollapsed}
+          className={cn(
+            'flex items-center w-full rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors mt-1',
+            collapsed ? 'justify-center p-3' : 'gap-3 px-4 py-3'
+          )}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {collapsed ? (
+            <ChevronRight className="w-5 h-5" />
+          ) : (
+            <>
+              <ChevronLeft className="w-5 h-5 flex-shrink-0" />
+              <span className="font-medium">Collapse</span>
+            </>
+          )}
+        </button>
+      </div>
+    </aside>
+  );
+}

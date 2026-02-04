@@ -3,8 +3,9 @@
 export type UserRole = 'USER' | 'CLUB_OWNER' | 'ADMIN';
 export type Gender = 'MALE' | 'FEMALE';
 export type CourtType = 'INDOOR' | 'OUTDOOR';
+export type SportType = 'PADEL' | 'TENNIS';
 export type SlotStatus = 'AVAILABLE' | 'HELD' | 'RESERVED_PUBLIC' | 'BOOKED' | 'BLOCKED';
-export type BookingType = 'PRIVATE' | 'PUBLIC_EVENT';
+export type BookingType = 'PRIVATE' | 'PUBLIC_EVENT' | 'MANUAL';
 export type BookingStatus = 'PENDING_PAYMENT' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED' | 'REFUNDED';
 export type EventStatus = 'OPEN' | 'FULL' | 'CONFIRMED' | 'EXPIRED' | 'CANCELLED';
 export type GenderRule = 'MIXED' | 'SAME_GENDER';
@@ -46,16 +47,33 @@ export interface UserAuthIdentity {
     created_at: string;
 }
 
+export type SlotDuration = 60 | 90 | 120;
+
 export interface Club {
     id: string;
     owner_user_id: string;
     name: string;
+    description: string | null;
     address: string;
     city: string;
     country: string;
+    postal_code: string | null;
     timezone: string;
     location: string; // GeoJSON
+    phone: string | null;
+    email: string | null;
+    website: string | null;
+    facebook_url: string | null;
+    instagram_url: string | null;
+    slot_durations: SlotDuration[];
     is_active: boolean;
+    // Onboarding invite fields
+    setup_completed: boolean;
+    invite_token: string | null;
+    invite_token_expires_at: string | null;
+    invited_email: string | null;
+    invited_at: string | null;
+    invite_accepted_at: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -65,6 +83,7 @@ export interface Court {
     club_id: string;
     name: string;
     type: CourtType;
+    sport: SportType;
     is_active: boolean;
     created_at: string;
     updated_at: string;
@@ -104,10 +123,22 @@ export interface PricingRule {
     created_at: string;
 }
 
+export interface ClubGuest {
+    id: string;
+    club_id: string;
+    name: string;
+    phone: string;
+    email: string | null;
+    notes: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
 export interface Booking {
     id: string;
     type: BookingType;
-    user_id: string;
+    user_id: string | null;  // Nullable for manual bookings
+    guest_id: string | null; // For manual/walk-in bookings
     club_id: string;
     court_id: string;
     slot_id: string;
@@ -200,6 +231,22 @@ export interface AuditLog {
     created_at: string;
 }
 
+export interface ClubStaff {
+    id: string;
+    club_id: string;
+    user_id: string;
+    invited_by_user_id: string | null;
+    created_at: string;
+}
+
+// Club access check result from check_club_access RPC
+export interface ClubAccessResult {
+    has_access: boolean;
+    is_owner: boolean;
+    is_staff: boolean;
+    is_admin: boolean;
+}
+
 // Locked slot type returned by lock_slot_for_booking RPC
 export interface LockedSlot {
     id: string;
@@ -220,6 +267,7 @@ export interface Database {
             club_open_hours: { Row: ClubOpenHours; Insert: Omit<ClubOpenHours, 'id' | 'created_at'>; Update: Partial<ClubOpenHours> };
             court_slots: { Row: CourtSlot; Insert: Omit<CourtSlot, 'id' | 'created_at' | 'updated_at'>; Update: Partial<CourtSlot> };
             pricing_rules: { Row: PricingRule; Insert: Omit<PricingRule, 'id' | 'created_at'>; Update: Partial<PricingRule> };
+            club_guests: { Row: ClubGuest; Insert: Omit<ClubGuest, 'id' | 'created_at' | 'updated_at'>; Update: Partial<ClubGuest> };
             bookings: { Row: Booking; Insert: Omit<Booking, 'id' | 'created_at' | 'updated_at'>; Update: Partial<Booking> };
             events: { Row: Event; Insert: Omit<Event, 'id' | 'created_at' | 'updated_at'>; Update: Partial<Event> };
             event_participants: { Row: EventParticipant; Insert: Omit<EventParticipant, 'id' | 'joined_at'>; Update: Partial<EventParticipant> };
@@ -227,6 +275,7 @@ export interface Database {
             payouts: { Row: Payout; Insert: Omit<Payout, 'id' | 'created_at'>; Update: Partial<Payout> };
             match_results: { Row: MatchResult; Insert: Omit<MatchResult, 'id' | 'created_at' | 'updated_at'>; Update: Partial<MatchResult> };
             audit_logs: { Row: AuditLog; Insert: Omit<AuditLog, 'id' | 'created_at'>; Update: Partial<AuditLog> };
+            club_staff: { Row: ClubStaff; Insert: Omit<ClubStaff, 'id' | 'created_at'>; Update: Partial<ClubStaff> };
         };
         Functions: {
             lock_slot_for_booking: {
@@ -244,6 +293,10 @@ export interface Database {
             can_user_join_event: {
                 Args: { user_uuid: string; event_uuid: string };
                 Returns: boolean;
+            };
+            check_club_access: {
+                Args: { check_user_id: string; check_club_id: string };
+                Returns: ClubAccessResult[];
             };
         };
     };

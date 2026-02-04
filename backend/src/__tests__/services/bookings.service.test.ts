@@ -10,9 +10,7 @@ import {
   testCourts,
   testPricingRules,
   createTestSlot,
-  createTestBooking,
   getFutureDate,
-  getPastDate,
 } from '../helpers/fixtures';
 import { NotFoundError, ConflictError, BadRequestError } from '../../utils/errors';
 

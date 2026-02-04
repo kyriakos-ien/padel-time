@@ -194,4 +194,44 @@ router.post('/phone/link', authenticate, asyncHandler(async (req: AuthRequest, r
     });
 }));
 
+// ============================================
+// Club Owner Invite Endpoints
+// ============================================
+
+/**
+ * GET /auth/invite/:token
+ * Validate an invite token (public endpoint)
+ */
+router.get('/invite/:token', asyncHandler(async (req, res) => {
+    const result = await authService.validateInviteToken(req.params.token);
+
+    res.json(result);
+}));
+
+const acceptInviteSchema = z.object({
+    token: z.string().uuid(),
+    password: z.string().min(8).max(128),
+    first_name: z.string().min(1).max(100),
+    last_name: z.string().min(1).max(100),
+    gender: z.enum(['MALE', 'FEMALE']),
+    phone_number: z.string().min(10).max(15).optional()
+});
+
+/**
+ * POST /auth/invite/accept
+ * Accept an invite and set up club owner account (public endpoint)
+ */
+router.post('/invite/accept', asyncHandler(async (req, res) => {
+    const data = acceptInviteSchema.parse(req.body);
+
+    const result = await authService.acceptInvite(data);
+
+    res.json({
+        success: true,
+        user: result.user,
+        token: result.token,
+        message: 'Account created successfully. Please complete your club setup.'
+    });
+}));
+
 export default router;

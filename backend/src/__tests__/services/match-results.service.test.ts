@@ -10,11 +10,10 @@ import {
   testClubs,
   testCourts,
   createTestSlot,
-  createTestEvent,
   getFutureDate,
   getPastDate,
 } from '../helpers/fixtures';
-import { NotFoundError, ConflictError, BadRequestError, ForbiddenError } from '../../utils/errors';
+import { ConflictError, BadRequestError, ForbiddenError } from '../../utils/errors';
 
 // Mock points service
 jest.mock('../../match-results/points.service', () => ({

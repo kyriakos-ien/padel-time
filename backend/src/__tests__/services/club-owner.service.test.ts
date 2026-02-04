@@ -17,7 +17,7 @@ import {
   getClubPayouts,
 } from '../../club-owner/club-owner.service';
 import { testSupabase, setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
-import { testUsers, testClubs, testCourts, testPricingRules, createTestBooking, getFutureDate } from '../helpers/fixtures';
+import { testUsers, getFutureDate } from '../helpers/fixtures';
 import { NotFoundError, ForbiddenError, BadRequestError } from '../../utils/errors';
 
 describe('Club Owner Service', () => {
@@ -339,7 +339,9 @@ describe('Club Owner Service', () => {
     });
 
     it('should set open hours for club', async () => {
-      const hours = await setClubOpenHours(clubId, ownerId, {
+      const hours = await setClubOpenHours({
+        clubId,
+        ownerId,
         hours: [
           { weekday: 1, open_time: '09:00:00', close_time: '22:00:00' },
           { weekday: 2, open_time: '09:00:00', close_time: '22:00:00' },
@@ -364,7 +366,9 @@ describe('Club Owner Service', () => {
       });
       clubId = club.id;
 
-      await setClubOpenHours(clubId, ownerId, {
+      await setClubOpenHours({
+        clubId,
+        ownerId,
         hours: [
           { weekday: 1, open_time: '09:00:00', close_time: '22:00:00' },
         ],

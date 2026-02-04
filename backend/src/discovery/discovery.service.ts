@@ -176,13 +176,15 @@ export async function getClubDetails(clubId: string): Promise<Club> {
 
 /**
  * Get courts for a club
+ * Note: For mobile app users, only PADEL courts are returned
  */
 export async function getClubCourts(clubId: string): Promise<Court[]> {
     const { data: courts, error } = await supabase
         .from('courts')
         .select('*')
         .eq('club_id', clubId)
-        .eq('is_active', true);
+        .eq('is_active', true)
+        .eq('sport', 'PADEL'); // Mobile app only shows PADEL courts
 
     if (error) {
         logger.error('Failed to fetch courts', error);

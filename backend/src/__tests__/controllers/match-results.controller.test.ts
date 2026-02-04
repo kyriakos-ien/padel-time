@@ -14,7 +14,7 @@ jest.mock('../../match-results/match-results.service', () => ({
 
 // Mock auth middleware
 jest.mock('../../middleware/auth.middleware', () => ({
-  authenticate: jest.fn((req, res, next) => {
+  authenticate: jest.fn((req, _res, next) => {
     req.user = testUsers.user1;
     req.userId = testUsers.user1.id;
     next();

@@ -26,17 +26,16 @@ describe('Event Deadline Job', () => {
       .insert(testClubs.club1)
       .select()
       .single();
-    clubId = club.id;
+    expect(club).toBeTruthy();
+    clubId = club!.id;
 
     const { data: court } = await testSupabase
       .from('courts')
-      .insert({
-        ...testCourts.court1,
-        club_id: clubId,
-      })
+      .insert({ ...testCourts.court1, club_id: clubId })
       .select()
       .single();
-    courtId = court.id;
+    expect(court).toBeTruthy();
+    courtId = court!.id;
   });
 
   afterAll(async () => {
@@ -53,21 +52,23 @@ describe('Event Deadline Job', () => {
       .insert(slot)
       .select()
       .single();
+    expect(createdSlot).toBeTruthy();
 
     const { data: user } = await testSupabase
       .from('users')
       .insert(testUsers.user1)
       .select()
       .single();
+    expect(user).toBeTruthy();
 
     const { data: booking } = await testSupabase
       .from('bookings')
       .insert({
         type: 'PUBLIC_EVENT',
-        user_id: user.id,
+        user_id: user!.id,
         club_id: clubId,
         court_id: courtId,
-        slot_id: createdSlot.id,
+        slot_id: createdSlot!.id,
         start_at: slot.start_at,
         end_at: slot.end_at,
         status: 'PENDING_PAYMENT',
@@ -76,15 +77,16 @@ describe('Event Deadline Job', () => {
       })
       .select()
       .single();
+    expect(booking).toBeTruthy();
 
     const { data: event } = await testSupabase
       .from('events')
       .insert({
-        booking_id: booking.id,
+        booking_id: booking!.id,
         club_id: clubId,
         court_id: courtId,
-        slot_id: createdSlot.id,
-        creator_user_id: user.id,
+        slot_id: createdSlot!.id,
+        creator_user_id: user!.id,
         gender_rule: 'MIXED',
         match_type: 'COMPETITIVE',
         required_level: 5,
@@ -97,11 +99,12 @@ describe('Event Deadline Job', () => {
       })
       .select()
       .single();
+    expect(event).toBeTruthy();
 
     // Create payment for creator
     await testSupabase.from('payments').insert({
-      user_id: user.id,
-      event_id: event.id,
+      user_id: user!.id,
+      event_id: event!.id,
       amount: 1000,
       currency: 'EUR',
       status: 'SUCCEEDED',
@@ -114,7 +117,7 @@ describe('Event Deadline Job', () => {
     const { data: updatedEvent } = await testSupabase
       .from('events')
       .select('status')
-      .eq('id', event.id)
+      .eq('id', event!.id)
       .single();
 
     expect(updatedEvent?.status).toBe('EXPIRED');
@@ -123,7 +126,7 @@ describe('Event Deadline Job', () => {
     const { data: updatedBooking } = await testSupabase
       .from('bookings')
       .select('status')
-      .eq('id', booking.id)
+      .eq('id', booking!.id)
       .single();
 
     expect(updatedBooking?.status).toBe('EXPIRED');
@@ -132,7 +135,7 @@ describe('Event Deadline Job', () => {
     const { data: updatedSlot } = await testSupabase
       .from('court_slots')
       .select('status')
-      .eq('id', createdSlot.id)
+      .eq('id', createdSlot!.id)
       .single();
 
     expect(updatedSlot?.status).toBe('AVAILABLE');
@@ -148,21 +151,23 @@ describe('Event Deadline Job', () => {
       .insert(slot)
       .select()
       .single();
+    expect(createdSlot).toBeTruthy();
 
     const { data: user } = await testSupabase
       .from('users')
       .insert(testUsers.user1)
       .select()
       .single();
+    expect(user).toBeTruthy();
 
     const { data: booking } = await testSupabase
       .from('bookings')
       .insert({
         type: 'PUBLIC_EVENT',
-        user_id: user.id,
+        user_id: user!.id,
         club_id: clubId,
         court_id: courtId,
-        slot_id: createdSlot.id,
+        slot_id: createdSlot!.id,
         start_at: slot.start_at,
         end_at: slot.end_at,
         status: 'PENDING_PAYMENT',
@@ -171,25 +176,29 @@ describe('Event Deadline Job', () => {
       })
       .select()
       .single();
+    expect(booking).toBeTruthy();
 
     const { data: event } = await testSupabase
       .from('events')
       .insert({
-        booking_id: booking.id,
+        booking_id: booking!.id,
         club_id: clubId,
         court_id: courtId,
-        slot_id: createdSlot.id,
-        creator_user_id: user.id,
+        slot_id: createdSlot!.id,
+        creator_user_id: user!.id,
         gender_rule: 'MIXED',
         match_type: 'COMPETITIVE',
         required_level: 5,
         join_deadline_at: joinDeadline.toISOString(),
         slots_total: 4,
         slots_filled: 1,
+        male_count: 1,
+        female_count: 0,
         status: 'OPEN',
       })
       .select()
       .single();
+    expect(event).toBeTruthy();
 
     await expireUnfilledEvents();
 
@@ -197,7 +206,7 @@ describe('Event Deadline Job', () => {
     const { data: updatedEvent } = await testSupabase
       .from('events')
       .select('status')
-      .eq('id', event.id)
+      .eq('id', event!.id)
       .single();
 
     expect(updatedEvent?.status).toBe('OPEN');

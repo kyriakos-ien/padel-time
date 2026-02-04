@@ -1,0 +1,190 @@
+export type UserRole = 'USER' | 'CLUB_OWNER' | 'ADMIN';
+
+export type BookingStatus = 'PENDING_PAYMENT' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED' | 'REFUNDED';
+
+export type BookingType = 'PRIVATE' | 'PUBLIC_EVENT';
+
+export type PaymentStatus = 'PAID' | 'UNPAID' | 'PARTIAL';
+
+export type CourtType = 'INDOOR' | 'OUTDOOR';
+
+export type SportType = 'PADEL' | 'TENNIS';
+
+export type SlotStatus = 'AVAILABLE' | 'HELD' | 'RESERVED_PUBLIC' | 'BOOKED' | 'BLOCKED';
+
+export interface User {
+  id: string;
+  email: string;
+  full_name: string;
+  role: UserRole;
+  created_at: string;
+}
+
+export interface Club {
+  id: string;
+  owner_user_id: string;
+  name: string;
+  description: string | null;
+  address: string;
+  city: string;
+  country: string;
+  postal_code: string | null;
+  timezone: string;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  facebook_url: string | null;
+  instagram_url: string | null;
+  slot_durations: SlotDuration[];
+  is_active: boolean;
+  // Onboarding invite fields
+  setup_completed?: boolean;
+  invite_token?: string | null;
+  invite_token_expires_at?: string | null;
+  invited_email?: string | null;
+  invited_at?: string | null;
+  invite_accepted_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PendingClub extends Club {
+  owner_email: string;
+  days_since_invite: number;
+}
+
+export interface ClubOpenHours {
+  id: string;
+  club_id: string;
+  weekday: number;
+  open_time: string;
+  close_time: string;
+  created_at: string;
+}
+
+export interface Court {
+  id: string;
+  club_id: string;
+  name: string;
+  type: CourtType;
+  sport: SportType;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Booking {
+  id: string;
+  type: BookingType;
+  user_id: string;
+  club_id: string;
+  court_id: string;
+  slot_id: string;
+  start_at: string;
+  end_at: string;
+  status: BookingStatus;
+  price_total: number;
+  currency: string;
+  created_at: string;
+  updated_at: string;
+  // Extended fields for calendar display
+  customer_name?: string;
+  customer_phone?: string;
+  payment_status?: PaymentStatus;
+  booking_source?: 'MANUAL' | 'ONLINE' | 'PENDING';
+  notes?: string;
+}
+
+export interface CalendarBooking extends Booking {
+  customer_name: string;
+  booking_source: 'MANUAL' | 'ONLINE' | 'PENDING';
+  payment_status?: PaymentStatus;
+}
+
+export interface PricingRule {
+  id: string;
+  club_id: string;
+  court_id: string | null;
+  weekday: number | null;
+  start_time: string;
+  end_time: string;
+  price_total: number;
+  currency: string;
+  created_at: string;
+}
+
+export interface OperatingHours {
+  weekday: number;
+  open_time: string;
+  close_time: string;
+  is_closed: boolean;
+}
+
+export interface ClubSettings {
+  club: Club;
+  operating_hours: OperatingHours[];
+  min_advance_hours: number;
+  cancellation_hours: number;
+}
+
+export interface DashboardStats {
+  bookings_today: number;
+  bookings_week: number;
+  bookings_month: number;
+  utilization_today: number;
+  most_popular_court: { name: string; count: number } | null;
+  peak_time: string | null;
+}
+
+export interface AuthState {
+  user: User | null;
+  token: string | null;
+  club: Club | null;
+  isAuthenticated: boolean;
+}
+
+// Onboarding types
+export interface CreateClubData {
+  name: string;
+  description: string;
+  address: string;
+  city: string;
+  country: string;
+  postal_code: string;
+  timezone: string;
+  latitude: number;
+  longitude: number;
+  phone: string;
+  email: string;
+  website?: string;
+  facebook_url?: string;
+  instagram_url?: string;
+  slot_durations?: SlotDuration[];
+}
+
+export interface OnboardingHours {
+  weekday: number;
+  open_time: string;
+  close_time: string;
+  is_closed: boolean;
+}
+
+export interface OnboardingCourt {
+  name: string;
+  type: CourtType;
+  sport: SportType;
+}
+
+export type SlotDuration = 60 | 90 | 120;
+
+export interface OnboardingPricing {
+  slot_durations: SlotDuration[];
+  type: 'fixed' | 'dynamic';
+  fixed_price?: number;
+  dynamic_rules?: Array<{
+    weekday: number;
+    start_time: string;
+    end_time: string;
+    price: number;
+  }>;
+}

@@ -4,6 +4,7 @@
 export type UserRole = 'USER' | 'CLUB_OWNER' | 'ADMIN';
 export type Gender = 'MALE' | 'FEMALE';
 export type CourtType = 'INDOOR' | 'OUTDOOR';
+export type SportType = 'PADEL' | 'TENNIS';
 export type SlotStatus = 'AVAILABLE' | 'HELD' | 'RESERVED_PUBLIC' | 'BOOKED' | 'BLOCKED';
 export type BookingType = 'PRIVATE' | 'PUBLIC_EVENT';
 export type BookingStatus = 'PENDING_PAYMENT' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED' | 'REFUNDED';
@@ -60,6 +61,7 @@ export interface Court {
     club_id: string;
     name: string;
     type: CourtType;
+    sport: SportType;
     is_active: boolean;
     created_at: string;
     updated_at: string;

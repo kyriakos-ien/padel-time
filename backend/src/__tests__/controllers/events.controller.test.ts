@@ -2,7 +2,7 @@ import request from 'supertest';
 import express, { Express } from 'express';
 import eventRoutes from '../../events/events.controller';
 import { authenticate } from '../../middleware/auth.middleware';
-import { testSupabase, setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
+import { setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
 import { testUsers } from '../helpers/fixtures';
 
 // Mock services
@@ -21,7 +21,7 @@ jest.mock('../../events/events.service', () => ({
 
 // Mock auth middleware
 jest.mock('../../middleware/auth.middleware', () => ({
-  authenticate: jest.fn((req, res, next) => {
+  authenticate: jest.fn((req, _res, next) => {
     req.user = testUsers.user1;
     req.userId = testUsers.user1.id;
     next();

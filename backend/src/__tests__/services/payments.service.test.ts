@@ -108,7 +108,7 @@ describe('Payments Service', () => {
 
       mockStripe.refunds.create.mockResolvedValue(mockRefund);
 
-      const result = await createRefund('pi_test_123', 2000);
+      await createRefund('pi_test_123', 2000);
 
       expect(mockStripe.refunds.create).toHaveBeenCalledWith({
         payment_intent: 'pi_test_123',

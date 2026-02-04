@@ -1,4 +1,4 @@
-import { processHoldExpiry } from '../../jobs/hold-expiry.job';
+import { releaseExpiredHolds } from '../../jobs/hold-expiry.job';
 import { testSupabase, setupTestDatabase, resetDatabase, cleanupTestDatabase } from '../helpers/db';
 import { testUsers, testClubs, testCourts, createTestSlot, getFutureDate, getPastDate } from '../helpers/fixtures';
 
@@ -18,17 +18,16 @@ describe('Hold Expiry Job', () => {
       .insert(testClubs.club1)
       .select()
       .single();
-    clubId = club.id;
+    expect(club).toBeTruthy();
+    clubId = club!.id;
 
     const { data: court } = await testSupabase
       .from('courts')
-      .insert({
-        ...testCourts.court1,
-        club_id: clubId,
-      })
+      .insert({ ...testCourts.court1, club_id: clubId })
       .select()
       .single();
-    courtId = court.id;
+    expect(court).toBeTruthy();
+    courtId = court!.id;
   });
 
   afterAll(async () => {
@@ -45,6 +44,7 @@ describe('Hold Expiry Job', () => {
       .insert(expiredSlot)
       .select()
       .single();
+    expect(slot).toBeTruthy();
 
     // Create booking with PENDING_PAYMENT status
     const { data: user } = await testSupabase
@@ -52,23 +52,25 @@ describe('Hold Expiry Job', () => {
       .insert(testUsers.user1)
       .select()
       .single();
+    expect(user).toBeTruthy();
 
     const { data: booking } = await testSupabase
       .from('bookings')
       .insert({
         type: 'PRIVATE',
-        user_id: user.id,
+        user_id: user!.id,
         club_id: clubId,
         court_id: courtId,
-        slot_id: slot.id,
-        start_at: slot.start_at,
-        end_at: slot.end_at,
+        slot_id: slot!.id,
+        start_at: slot!.start_at,
+        end_at: slot!.end_at,
         status: 'PENDING_PAYMENT',
         price_total: 4000,
         currency: 'EUR',
       })
       .select()
       .single();
+    expect(booking).toBeTruthy();
 
     await releaseExpiredHolds();
 
@@ -76,7 +78,7 @@ describe('Hold Expiry Job', () => {
     const { data: updatedSlot } = await testSupabase
       .from('court_slots')
       .select('status')
-      .eq('id', slot.id)
+      .eq('id', slot!.id)
       .single();
 
     expect(updatedSlot?.status).toBe('AVAILABLE');
@@ -85,7 +87,7 @@ describe('Hold Expiry Job', () => {
     const { data: updatedBooking } = await testSupabase
       .from('bookings')
       .select('status')
-      .eq('id', booking.id)
+      .eq('id', booking!.id)
       .single();
 
     expect(updatedBooking?.status).toBe('EXPIRED');
@@ -101,6 +103,7 @@ describe('Hold Expiry Job', () => {
       .insert(activeSlot)
       .select()
       .single();
+    expect(slot).toBeTruthy();
 
     await releaseExpiredHolds();
 
@@ -108,7 +111,7 @@ describe('Hold Expiry Job', () => {
     const { data: updatedSlot } = await testSupabase
       .from('court_slots')
       .select('status')
-      .eq('id', slot.id)
+      .eq('id', slot!.id)
       .single();
 
     expect(updatedSlot?.status).toBe('HELD');
