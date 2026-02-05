@@ -4,6 +4,8 @@ import Button from '../ui/Button';
 import Input from '../ui/Input';
 import Select from '../ui/Select';
 import PhoneInput from '../ui/PhoneInput';
+import { generateTimeOptions, isTimeSlotBooked } from '../../utils/booking';
+import { formatDate } from '../../utils/date';
 import type { Court, SlotDuration, CalendarBooking } from '../../types';
 
 interface BookingSidebarProps {
@@ -26,54 +28,6 @@ interface BookingSidebarProps {
     customer_phone: string;
     notes?: string;
   }) => Promise<void>;
-}
-
-// Generate time slots for the dropdown
-function generateTimeOptions(startHour: number, endHour: number): { value: string; label: string }[] {
-  const options: { value: string; label: string }[] = [];
-  for (let hour = startHour; hour < endHour; hour++) {
-    for (let min = 0; min < 60; min += 30) {
-      const timeValue = `${hour.toString().padStart(2, '0')}:${min.toString().padStart(2, '0')}`;
-      options.push({ value: timeValue, label: timeValue });
-    }
-  }
-  return options;
-}
-
-// Check if a time slot conflicts with existing bookings
-function isTimeSlotBooked(
-  time: string,
-  duration: number,
-  courtId: string,
-  bookings: CalendarBooking[],
-  selectedDate: Date
-): boolean {
-  if (!courtId) return false;
-
-  const dateStr = selectedDate.toISOString().split('T')[0];
-  const [hours, minutes] = time.split(':').map(Number);
-  const slotStartMinutes = hours * 60 + minutes;
-  const slotEndMinutes = slotStartMinutes + duration;
-
-  // Filter bookings for the selected court that are confirmed or pending
-  const courtBookings = bookings.filter(
-    (b) => b.court_id === courtId && (b.status === 'CONFIRMED' || b.status === 'PENDING_PAYMENT')
-  );
-
-  return courtBookings.some((booking) => {
-    const bookingStart = new Date(booking.start_at);
-    const bookingEnd = new Date(booking.end_at);
-
-    // Check if booking is on the same date
-    const bookingDateStr = bookingStart.toISOString().split('T')[0];
-    if (bookingDateStr !== dateStr) return false;
-
-    const bookingStartMinutes = bookingStart.getHours() * 60 + bookingStart.getMinutes();
-    const bookingEndMinutes = bookingEnd.getHours() * 60 + bookingEnd.getMinutes();
-
-    // Check for overlap: new slot would conflict if it starts before existing ends AND ends after existing starts
-    return slotStartMinutes < bookingEndMinutes && slotEndMinutes > bookingStartMinutes;
-  });
 }
 
 export default function BookingSidebar({
@@ -109,24 +63,18 @@ export default function BookingSidebar({
     );
   }, [allTimeOptions, duration, courtId, bookings, selectedDate]);
 
-  // Update court when prop changes
-  if (selectedCourtId && courtId !== selectedCourtId) {
-    setCourtId(selectedCourtId);
-  }
-
-  // Update time when prop changes
+  // Reset form state when sidebar opens
   useEffect(() => {
-    if (selectedTime && selectedTime !== time) {
-      setTime(selectedTime);
+    if (isOpen) {
+      setCourtId(selectedCourtId || '');
+      setTime(selectedTime || defaultTime);
+      setDuration(selectedDuration || slotDurations[0] || 90);
+      setCustomerName('');
+      setCustomerPhone('');
+      setNotes('');
+      setError('');
     }
-  }, [selectedTime]);
-
-  // Update duration when prop changes
-  useEffect(() => {
-    if (selectedDuration && selectedDuration !== duration) {
-      setDuration(selectedDuration);
-    }
-  }, [selectedDuration]);
+  }, [isOpen]);
 
   // Auto-select first available time if current selection is no longer available
   useEffect(() => {
@@ -150,7 +98,7 @@ export default function BookingSidebar({
     setLoading(true);
 
     try {
-      const dateStr = selectedDate.toISOString().split('T')[0];
+      const dateStr = formatDate(selectedDate);
       const startAt = `${dateStr}T${time}:00`;
 
       await onSubmit({

@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useAuthStore } from './store/auth';
+import { useAuthStore, setQueryClientRef } from './store/auth';
 import { getClubs } from './api/clubs';
 import Layout from './components/layout/Layout';
 import ToastContainer from './components/ui/ToastContainer';
@@ -32,6 +32,9 @@ const queryClient = new QueryClient({
   },
 });
 
+// Wire up queryClient for auth store to clear cache on logout/switch
+setQueryClientRef(queryClient);
+
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuthStore();
 
@@ -54,26 +57,31 @@ function RequireClub({ children }: { children: React.ReactNode }) {
 }
 
 function ClubsLoader({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, setClubs, setClub, club, clubs } = useAuthStore();
+  const { isAuthenticated, setClubs, setClub, club } = useAuthStore();
   const [clubsLoaded, setClubsLoaded] = useState(false);
+  const fetchedRef = useRef(false);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      getClubs().then((fetchedClubs) => {
-        setClubs(fetchedClubs);
-        // If we have clubs but no current club selected, select the first one
-        if (fetchedClubs.length > 0 && !club) {
-          setClub(fetchedClubs[0]);
-        }
-      }).catch(() => {
-        // Auth interceptor handles 401, other errors are non-critical here
-      }).finally(() => {
-        setClubsLoaded(true);
-      });
-    } else {
+    if (!isAuthenticated) {
       setClubsLoaded(true);
+      fetchedRef.current = false;
+      return;
     }
-  }, [isAuthenticated, setClubs, setClub, club, clubs.length]);
+
+    if (fetchedRef.current) return;
+    fetchedRef.current = true;
+
+    getClubs().then((fetchedClubs) => {
+      setClubs(fetchedClubs);
+      if (fetchedClubs.length > 0 && !club) {
+        setClub(fetchedClubs[0]);
+      }
+    }).catch(() => {
+      // Auth interceptor handles 401, other errors are non-critical here
+    }).finally(() => {
+      setClubsLoaded(true);
+    });
+  }, [isAuthenticated, setClubs, setClub, club]);
 
   if (isAuthenticated && !clubsLoaded) {
     return (

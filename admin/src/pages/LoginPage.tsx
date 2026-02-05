@@ -29,9 +29,9 @@ export default function LoginPage() {
         return;
       }
 
-      // Store token in localStorage so API calls are authenticated,
+      // Set token in store so API client can authenticate the getClubs() call,
       // but don't set auth state yet (that triggers redirect before clubs load)
-      localStorage.setItem('token', token);
+      useAuthStore.setState({ token });
 
       // Fetch clubs before triggering auth state to avoid onboarding flash
       const clubs = await getClubs();
@@ -45,6 +45,8 @@ export default function LoginPage() {
 
       navigate('/');
     } catch (err: unknown) {
+      // Clean up token to prevent limbo state (token set but no auth)
+      useAuthStore.setState({ token: null });
       const error = err as { response?: { data?: { message?: string } } };
       setError(error.response?.data?.message || 'Invalid email or password');
     } finally {

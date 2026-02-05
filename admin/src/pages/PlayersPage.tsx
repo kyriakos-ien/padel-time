@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { UserPlus, Trash2, Pencil, Upload, Download, Search } from 'lucide-react';
 import Header from '../components/layout/Header';
 import Card from '../components/ui/Card';
@@ -7,9 +7,11 @@ import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
 import Modal from '../components/ui/Modal';
 import Badge from '../components/ui/Badge';
+import Tooltip from '../components/ui/Tooltip';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
-import { getPlayers, createPlayer, updatePlayer, deletePlayer, importPlayers } from '../api/players';
+import { usePlayers } from '../hooks/queries';
+import { useCreatePlayer, useUpdatePlayer, useDeletePlayer, useImportPlayers } from '../hooks/mutations';
 import type { ClubPlayer } from '../types';
 
 const LEVEL_OPTIONS = [
@@ -36,17 +38,44 @@ const LEVEL_FORM_OPTIONS = [
 
 export default function PlayersPage() {
   const { club } = useAuthStore();
-  const [players, setPlayers] = useState<ClubPlayer[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [totalPlayers, setTotalPlayers] = useState(0);
+  const createPlayerMutation = useCreatePlayer(club?.id);
+  const updatePlayerMutation = useUpdatePlayer(club?.id);
+  const deletePlayerMutation = useDeletePlayer(club?.id);
+  const importPlayersMutation = useImportPlayers(club?.id);
+
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
 
   // Filters
   const [search, setSearch] = useState('');
   const [levelFilter, setLevelFilter] = useState('');
   const [genderFilter, setGenderFilter] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+
+  // Debounce search
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  // Reset page when filters change
+  useEffect(() => {
+    setPage(1);
+  }, [levelFilter, genderFilter]);
+
+  const { data: playersData, isLoading: loading } = usePlayers(club?.id, {
+    search: debouncedSearch || undefined,
+    level: levelFilter ? Number(levelFilter) : undefined,
+    gender: genderFilter || undefined,
+    page,
+    limit: 20,
+  });
+
+  const players = playersData?.players ?? [];
+  const totalPlayers = playersData?.total ?? 0;
+  const totalPages = playersData?.total_pages ?? 1;
 
   // Add/Edit modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -58,58 +87,15 @@ export default function PlayersPage() {
   const [formEmail, setFormEmail] = useState('');
   const [formNotes, setFormNotes] = useState('');
   const [formError, setFormError] = useState('');
-  const [saving, setSaving] = useState(false);
 
   // Delete modal state
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [playerToDelete, setPlayerToDelete] = useState<ClubPlayer | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   // Import modal state
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importData, setImportData] = useState<Array<{ name: string; phone: string; level?: number; gender?: string }>>([]);
-  const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState('');
-
-  // Debounce search
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  const loadPlayers = useCallback(async () => {
-    if (!club) return;
-    setLoading(true);
-
-    try {
-      const result = await getPlayers(club.id, {
-        search: debouncedSearch || undefined,
-        level: levelFilter ? Number(levelFilter) : undefined,
-        gender: genderFilter || undefined,
-        page,
-        limit: 20,
-      });
-      setPlayers(result.players);
-      setTotalPlayers(result.total);
-      setTotalPages(result.total_pages);
-    } catch {
-      toast.error('Failed to load players');
-    } finally {
-      setLoading(false);
-    }
-  }, [club, debouncedSearch, levelFilter, genderFilter, page]);
-
-  useEffect(() => {
-    loadPlayers();
-  }, [loadPlayers]);
-
-  // Reset page when filters change
-  useEffect(() => {
-    setPage(1);
-  }, [levelFilter, genderFilter]);
 
   const openAddModal = () => {
     setEditingPlayer(null);
@@ -143,22 +129,24 @@ export default function PlayersPage() {
       return;
     }
 
-    setSaving(true);
     setFormError('');
 
     try {
       if (editingPlayer) {
-        await updatePlayer(club.id, editingPlayer.id, {
-          name: formName.trim(),
-          phone: formPhone.trim(),
-          level: formLevel ? Number(formLevel) : null,
-          gender: formGender || null,
-          email: formEmail.trim() || null,
-          notes: formNotes.trim() || null,
+        await updatePlayerMutation.mutateAsync({
+          playerId: editingPlayer.id,
+          data: {
+            name: formName.trim(),
+            phone: formPhone.trim(),
+            level: formLevel ? Number(formLevel) : null,
+            gender: formGender || null,
+            email: formEmail.trim() || null,
+            notes: formNotes.trim() || null,
+          },
         });
         toast.success('Player updated');
       } else {
-        await createPlayer(club.id, {
+        await createPlayerMutation.mutateAsync({
           name: formName.trim(),
           phone: formPhone.trim(),
           level: formLevel ? Number(formLevel) : undefined,
@@ -169,29 +157,22 @@ export default function PlayersPage() {
         toast.success('Player added');
       }
       setModalOpen(false);
-      loadPlayers();
     } catch (err: any) {
       const message = err.response?.data?.error?.message || 'Failed to save player';
       setFormError(message);
-    } finally {
-      setSaving(false);
     }
   };
 
   const handleDelete = async () => {
     if (!club || !playerToDelete) return;
 
-    setDeleting(true);
     try {
-      await deletePlayer(club.id, playerToDelete.id);
+      await deletePlayerMutation.mutateAsync(playerToDelete.id);
       toast.success('Player deleted');
       setDeleteModalOpen(false);
       setPlayerToDelete(null);
-      loadPlayers();
     } catch {
       toast.error('Failed to delete player');
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -211,7 +192,6 @@ export default function PlayersPage() {
         return;
       }
 
-      // Skip header
       const rows = lines.slice(1).map(line => {
         const cols = line.split(',').map(c => c.trim().replace(/^"|"$/g, ''));
         return {
@@ -240,11 +220,10 @@ export default function PlayersPage() {
   const handleImport = async () => {
     if (!club || importData.length === 0) return;
 
-    setImporting(true);
     setImportError('');
 
     try {
-      const result = await importPlayers(club.id, importData);
+      const result = await importPlayersMutation.mutateAsync(importData);
       const messages = [];
       if (result.imported > 0) messages.push(`${result.imported} imported`);
       if (result.skipped > 0) messages.push(`${result.skipped} updated`);
@@ -252,11 +231,8 @@ export default function PlayersPage() {
       toast.success(`Import complete: ${messages.join(', ')}`);
       setImportModalOpen(false);
       setImportData([]);
-      loadPlayers();
     } catch {
       toast.error('Import failed');
-    } finally {
-      setImporting(false);
     }
   };
 
@@ -384,24 +360,28 @@ export default function PlayersPage() {
                       <td className="px-4 py-3 text-text-secondary">{player.email || '-'}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openEditModal(player)}
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setPlayerToDelete(player);
-                              setDeleteModalOpen(true);
-                            }}
-                            className="text-error hover:bg-error/10"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
+                          <Tooltip content="Edit">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openEditModal(player)}
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content="Delete">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setPlayerToDelete(player);
+                                setDeleteModalOpen(true);
+                              }}
+                              className="text-error hover:bg-error/10"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </Tooltip>
                         </div>
                       </td>
                     </tr>
@@ -446,7 +426,7 @@ export default function PlayersPage() {
         onClose={() => setModalOpen(false)}
         title={editingPlayer ? 'Edit Player' : 'Add Player'}
       >
-        <div className="space-y-4">
+        <form onSubmit={(e) => { e.preventDefault(); handleSave(); }} className="space-y-4">
           <Input
             label="Name *"
             value={formName}
@@ -492,18 +472,18 @@ export default function PlayersPage() {
           )}
 
           <div className="flex justify-end gap-3 pt-2">
-            <Button variant="ghost" onClick={() => setModalOpen(false)}>
+            <Button type="button" variant="ghost" onClick={() => setModalOpen(false)}>
               Cancel
             </Button>
             <Button
-              onClick={handleSave}
-              loading={saving}
+              type="submit"
+              loading={createPlayerMutation.isPending || updatePlayerMutation.isPending}
               disabled={!formName.trim() || !formPhone.trim()}
             >
               {editingPlayer ? 'Save Changes' : 'Add Player'}
             </Button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       {/* Delete Confirmation Modal */}
@@ -531,7 +511,7 @@ export default function PlayersPage() {
             >
               Cancel
             </Button>
-            <Button variant="danger" onClick={handleDelete} loading={deleting}>
+            <Button variant="danger" onClick={handleDelete} loading={deletePlayerMutation.isPending}>
               <Trash2 className="w-4 h-4 mr-2" />
               Delete
             </Button>
@@ -624,7 +604,7 @@ export default function PlayersPage() {
             </Button>
             <Button
               onClick={handleImport}
-              loading={importing}
+              loading={importPlayersMutation.isPending}
               disabled={importData.length === 0}
             >
               <Upload className="w-4 h-4 mr-2" />

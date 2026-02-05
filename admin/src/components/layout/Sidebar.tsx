@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom';
 import { LayoutDashboard, Calendar, MapPin, Users, ContactRound, DollarSign, Settings, LogOut, ChevronLeft, ChevronRight, Building2, BarChart3 } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import { useAuthStore } from '../../store/auth';
+import Tooltip from '../ui/Tooltip';
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -122,36 +123,48 @@ export default function Sidebar() {
 
       {/* Footer */}
       <div className="p-2 border-t border-border">
-        <button
-          onClick={logout}
-          title={collapsed ? 'Log out' : undefined}
-          className={cn(
-            'flex items-center w-full rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors',
-            collapsed ? 'justify-center p-3' : 'gap-3 px-4 py-3'
-          )}
-        >
-          <LogOut className="w-5 h-5 flex-shrink-0" />
-          {!collapsed && <span className="font-medium">Log out</span>}
-        </button>
+        {collapsed ? (
+          <Tooltip content="Log out" position="bottom">
+            <button
+              onClick={logout}
+              aria-label="Log out"
+              className="flex items-center justify-center w-full p-3 rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors"
+            >
+              <LogOut className="w-5 h-5 flex-shrink-0" />
+            </button>
+          </Tooltip>
+        ) : (
+          <button
+            onClick={logout}
+            aria-label="Log out"
+            className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors"
+          >
+            <LogOut className="w-5 h-5 flex-shrink-0" />
+            <span className="font-medium">Log out</span>
+          </button>
+        )}
 
         {/* Collapse Toggle */}
-        <button
-          onClick={toggleCollapsed}
-          className={cn(
-            'flex items-center w-full rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors mt-1',
-            collapsed ? 'justify-center p-3' : 'gap-3 px-4 py-3'
-          )}
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          {collapsed ? (
-            <ChevronRight className="w-5 h-5" />
-          ) : (
-            <>
-              <ChevronLeft className="w-5 h-5 flex-shrink-0" />
-              <span className="font-medium">Collapse</span>
-            </>
-          )}
-        </button>
+        {collapsed ? (
+          <Tooltip content="Expand sidebar" position="bottom">
+            <button
+              onClick={toggleCollapsed}
+              aria-label="Expand sidebar"
+              className="flex items-center justify-center w-full p-3 rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors mt-1"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </Tooltip>
+        ) : (
+          <button
+            onClick={toggleCollapsed}
+            aria-label="Collapse sidebar"
+            className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors mt-1"
+          >
+            <ChevronLeft className="w-5 h-5 flex-shrink-0" />
+            <span className="font-medium">Collapse</span>
+          </button>
+        )}
       </div>
     </aside>
   );

@@ -41,12 +41,12 @@ export function exportRevenueCSV(
   rows.push(`Period: ${dateRange.from} to ${dateRange.to}`);
   rows.push('');
 
-  // Summary
+  // Summary (amounts are in cents, convert to currency units)
   rows.push('SUMMARY');
-  rows.push(`Total Revenue,${stats.total_revenue.toFixed(2)} ${stats.currency}`);
+  rows.push(`Total Revenue,${(stats.total_revenue / 100).toFixed(2)} ${stats.currency}`);
   rows.push(`Total Bookings,${stats.confirmed_bookings}`);
-  rows.push(`Online Revenue,${stats.revenue_by_type.online.toFixed(2)} ${stats.currency}`);
-  rows.push(`Manual Revenue,${stats.revenue_by_type.manual.toFixed(2)} ${stats.currency}`);
+  rows.push(`Online Revenue,${(stats.revenue_by_type.online / 100).toFixed(2)} ${stats.currency}`);
+  rows.push(`Manual Revenue,${(stats.revenue_by_type.manual / 100).toFixed(2)} ${stats.currency}`);
   rows.push(`Online Bookings,${stats.bookings_by_type.online}`);
   rows.push(`Manual Bookings,${stats.bookings_by_type.manual}`);
   rows.push('');
@@ -56,7 +56,7 @@ export function exportRevenueCSV(
     rows.push('DAILY BREAKDOWN');
     rows.push('Date,Revenue,Bookings');
     for (const day of stats.daily_breakdown) {
-      rows.push(`${day.date},${day.revenue.toFixed(2)},${day.bookings}`);
+      rows.push(`${day.date},${(day.revenue / 100).toFixed(2)},${day.bookings}`);
     }
     rows.push('');
   }
@@ -66,7 +66,7 @@ export function exportRevenueCSV(
   rows.push('WEEKDAY BREAKDOWN');
   rows.push('Day,Revenue,Bookings');
   for (const wd of stats.weekday_breakdown) {
-    rows.push(`${weekdayNames[wd.weekday]},${wd.revenue.toFixed(2)},${wd.bookings}`);
+    rows.push(`${weekdayNames[wd.weekday]},${(wd.revenue / 100).toFixed(2)},${wd.bookings}`);
   }
   rows.push('');
 
@@ -75,7 +75,7 @@ export function exportRevenueCSV(
   rows.push('Hour,Revenue,Bookings');
   for (const hr of stats.hourly_breakdown) {
     const hourStr = `${hr.hour.toString().padStart(2, '0')}:00`;
-    rows.push(`${hourStr},${hr.revenue.toFixed(2)},${hr.bookings}`);
+    rows.push(`${hourStr},${(hr.revenue / 100).toFixed(2)},${hr.bookings}`);
   }
   rows.push('');
 
@@ -85,7 +85,7 @@ export function exportRevenueCSV(
     rows.push('Week Start,Week End,Gross,Platform Fee,Net,Status');
     for (const payout of payouts) {
       rows.push(
-        `${payout.week_start},${payout.week_end},${payout.amount_gross.toFixed(2)},${payout.amount_platform_fee.toFixed(2)},${payout.amount_net.toFixed(2)},${payout.status}`
+        `${payout.week_start},${payout.week_end},${(payout.amount_gross / 100).toFixed(2)},${(payout.amount_platform_fee / 100).toFixed(2)},${(payout.amount_net / 100).toFixed(2)},${payout.status}`
       );
     }
   }

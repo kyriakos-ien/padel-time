@@ -59,3 +59,6 @@ CREATE TRIGGER update_club_guests_updated_at
 -- ============================================================================
 COMMENT ON TABLE club_guests IS 'Walk-in customers for manual bookings, stored per club';
 COMMENT ON COLUMN bookings.guest_id IS 'Reference to club_guests for manual/walk-in bookings';
+
+-- Grant service_role access (table created after initial GRANT ALL)
+GRANT ALL ON TABLE club_guests TO service_role;

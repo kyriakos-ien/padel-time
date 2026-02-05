@@ -32,7 +32,20 @@ export default function ToastContainer() {
           )}
         >
           <span className="flex-shrink-0 mt-0.5">{icons[toast.type]}</span>
-          <p className="flex-1 text-sm font-medium">{toast.message}</p>
+          <div className="flex-1">
+            <p className="text-sm font-medium">{toast.message}</p>
+            {toast.action && (
+              <button
+                onClick={() => {
+                  toast.action!.onClick();
+                  removeToast(toast.id);
+                }}
+                className="mt-1 text-xs font-semibold underline underline-offset-2 hover:opacity-80 transition-opacity"
+              >
+                {toast.action.label}
+              </button>
+            )}
+          </div>
           <button
             onClick={() => removeToast(toast.id)}
             className="flex-shrink-0 p-1 hover:bg-black/5 rounded transition-colors"

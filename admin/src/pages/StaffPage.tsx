@@ -1,67 +1,44 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { UserPlus, Trash2, RefreshCw, Copy, Check, Mail, Clock, Users } from 'lucide-react';
 import Header from '../components/layout/Header';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
+import Tooltip from '../components/ui/Tooltip';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
-import {
-  getStaff,
-  removeStaff,
-  getStaffInvites,
-  createStaffInvite,
-  cancelStaffInvite,
-  resendStaffInvite,
-} from '../api/staff';
+import { useStaff, useStaffInvites } from '../hooks/queries';
+import { useRemoveStaff, useCreateStaffInvite, useCancelStaffInvite, useResendStaffInvite } from '../hooks/mutations';
 import { isValidEmail } from '../utils/validation';
-import type { ClubStaff, StaffInvite } from '../types';
+import { formatMediumDate } from '../utils/date';
+import type { ClubStaff } from '../types';
 
 export default function StaffPage() {
   const { club } = useAuthStore();
-  const [staff, setStaff] = useState<ClubStaff[]>([]);
-  const [invites, setInvites] = useState<StaffInvite[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: staff = [], isLoading: loading } = useStaff(club?.id);
+  const { data: invites = [] } = useStaffInvites(club?.id);
+  const removeStaffMutation = useRemoveStaff(club?.id);
+  const createInviteMutation = useCreateStaffInvite(club?.id);
+  const cancelInviteMutation = useCancelStaffInvite(club?.id);
+  const resendInviteMutation = useResendStaffInvite(club?.id);
 
   // Invite modal state
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState('');
 
   // Remove confirmation state
   const [removeModalOpen, setRemoveModalOpen] = useState(false);
   const [staffToRemove, setStaffToRemove] = useState<ClubStaff | null>(null);
-  const [removing, setRemoving] = useState(false);
 
-  // Resend/cancel state
+  // Cancel invite confirmation state
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [inviteToCancel, setInviteToCancel] = useState<string | null>(null);
+
+  // Resend state
   const [actionInProgress, setActionInProgress] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (club) {
-      loadData();
-    }
-  }, [club]);
-
-  const loadData = async () => {
-    if (!club) return;
-    setLoading(true);
-
-    try {
-      const [staffData, invitesData] = await Promise.all([
-        getStaff(club.id),
-        getStaffInvites(club.id),
-      ]);
-      setStaff(staffData);
-      setInvites(invitesData);
-    } catch {
-      toast.error('Failed to load staff data');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleInvite = async () => {
     if (!club || !inviteEmail.trim()) return;
@@ -71,52 +48,52 @@ export default function StaffPage() {
       return;
     }
 
-    setInviting(true);
     setInviteError('');
 
     try {
-      const result = await createStaffInvite(club.id, inviteEmail.trim());
-      await navigator.clipboard.writeText(result.invite_url);
-      toast.success('Invite created! Link copied to clipboard.');
+      const result = await createInviteMutation.mutateAsync(inviteEmail.trim());
+      try {
+        await navigator.clipboard.writeText(result.invite_url);
+        toast.success('Invite created! Link copied to clipboard.');
+      } catch {
+        toast.success('Invite created! Copy the link from the invites list.');
+      }
       setInviteModalOpen(false);
       setInviteEmail('');
-      loadData();
     } catch (err: any) {
       const message = err.response?.data?.error?.message || 'Failed to create invite';
       setInviteError(message);
-    } finally {
-      setInviting(false);
     }
   };
 
   const handleRemoveStaff = async () => {
     if (!club || !staffToRemove) return;
 
-    setRemoving(true);
-
     try {
-      await removeStaff(club.id, staffToRemove.id);
+      await removeStaffMutation.mutateAsync(staffToRemove.id);
       toast.success('Staff member removed');
       setRemoveModalOpen(false);
       setStaffToRemove(null);
-      loadData();
     } catch {
       toast.error('Failed to remove staff member');
-    } finally {
-      setRemoving(false);
     }
   };
 
-  const handleCancelInvite = async (inviteId: string) => {
-    if (!club) return;
-    if (!window.confirm('Cancel this invite? The link will no longer work.')) return;
+  const openCancelInvite = (inviteId: string) => {
+    setInviteToCancel(inviteId);
+    setCancelModalOpen(true);
+  };
 
-    setActionInProgress(inviteId);
+  const handleCancelInvite = async () => {
+    if (!club || !inviteToCancel) return;
+
+    setActionInProgress(inviteToCancel);
 
     try {
-      await cancelStaffInvite(club.id, inviteId);
+      await cancelInviteMutation.mutateAsync(inviteToCancel);
       toast.success('Invite cancelled');
-      loadData();
+      setCancelModalOpen(false);
+      setInviteToCancel(null);
     } catch {
       toast.error('Failed to cancel invite');
     } finally {
@@ -130,25 +107,20 @@ export default function StaffPage() {
     setActionInProgress(inviteId);
 
     try {
-      const result = await resendStaffInvite(club.id, inviteId);
-      await navigator.clipboard.writeText(result.invite_url);
-      setCopiedUrl(result.invite_url);
-      toast.success('New invite link copied to clipboard!');
+      const result = await resendInviteMutation.mutateAsync(inviteId);
+      try {
+        await navigator.clipboard.writeText(result.invite_url);
+        setCopiedUrl(result.invite_url);
+        toast.success('New invite link copied to clipboard!');
+      } catch {
+        toast.success('Invite resent successfully.');
+      }
       setTimeout(() => setCopiedUrl(null), 3000);
-      loadData();
     } catch {
       toast.error('Failed to resend invite');
     } finally {
       setActionInProgress(null);
     }
-  };
-
-  const formatDate = (dateStr: string) => {
-    return new Date(dateStr).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
   };
 
   const isExpired = (expiresAt: string) => {
@@ -211,19 +183,21 @@ export default function StaffPage() {
                       </div>
                       <div className="flex items-center gap-4">
                         <span className="text-xs text-text-tertiary">
-                          Joined {formatDate(member.created_at)}
+                          Joined {formatMediumDate(member.created_at)}
                         </span>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setStaffToRemove(member);
-                            setRemoveModalOpen(true);
-                          }}
-                          className="text-error hover:bg-error/10"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
+                        <Tooltip content="Remove">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setStaffToRemove(member);
+                              setRemoveModalOpen(true);
+                            }}
+                            className="text-error hover:bg-error/10"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </Tooltip>
                       </div>
                     </div>
                   ))}
@@ -253,13 +227,13 @@ export default function StaffPage() {
                           <div className="flex items-center gap-3 text-sm text-text-secondary mt-1">
                             <span className="flex items-center gap-1">
                               <Clock className="w-3 h-3" />
-                              Invited {formatDate(invite.invited_at)}
+                              Invited {formatMediumDate(invite.invited_at)}
                             </span>
                             {expired ? (
                               <span className="text-error">Expired</span>
                             ) : (
                               <span>
-                                Expires {formatDate(invite.invite_token_expires_at)}
+                                Expires {formatMediumDate(invite.invite_token_expires_at)}
                               </span>
                             )}
                           </div>
@@ -278,15 +252,17 @@ export default function StaffPage() {
                             )}
                             Resend
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleCancelInvite(invite.id)}
-                            loading={actionInProgress === invite.id}
-                            className="text-error hover:bg-error/10"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
+                          <Tooltip content="Cancel invite">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openCancelInvite(invite.id)}
+                              loading={actionInProgress === invite.id}
+                              className="text-error hover:bg-error/10"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </Tooltip>
                         </div>
                       </div>
                     );
@@ -308,7 +284,7 @@ export default function StaffPage() {
         }}
         title="Invite Staff Member"
       >
-        <div className="space-y-4">
+        <form onSubmit={(e) => { e.preventDefault(); handleInvite(); }} className="space-y-4">
           <p className="text-text-secondary text-sm">
             Enter the email address of the person you want to invite. They'll receive a link to
             join as staff.
@@ -328,6 +304,7 @@ export default function StaffPage() {
 
           <div className="flex justify-end gap-3 pt-2">
             <Button
+              type="button"
               variant="ghost"
               onClick={() => {
                 setInviteModalOpen(false);
@@ -338,15 +315,15 @@ export default function StaffPage() {
               Cancel
             </Button>
             <Button
-              onClick={handleInvite}
-              loading={inviting}
+              type="submit"
+              loading={createInviteMutation.isPending}
               disabled={!inviteEmail.trim()}
             >
               <Copy className="w-4 h-4 mr-2" />
               Create & Copy Link
             </Button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       {/* Remove Confirmation Modal */}
@@ -375,15 +352,51 @@ export default function StaffPage() {
                 setStaffToRemove(null);
               }}
             >
-              Cancel
+              Keep
             </Button>
             <Button
               variant="danger"
               onClick={handleRemoveStaff}
-              loading={removing}
+              loading={removeStaffMutation.isPending}
             >
               <Trash2 className="w-4 h-4 mr-2" />
               Remove
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Cancel Invite Confirmation Modal */}
+      <Modal
+        isOpen={cancelModalOpen}
+        onClose={() => {
+          setCancelModalOpen(false);
+          setInviteToCancel(null);
+        }}
+        title="Cancel Invite"
+      >
+        <div className="space-y-4">
+          <p className="text-text-secondary">
+            Cancel this invite? The link will no longer work.
+          </p>
+
+          <div className="flex justify-end gap-3 pt-2">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setCancelModalOpen(false);
+                setInviteToCancel(null);
+              }}
+            >
+              Keep Invite
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleCancelInvite}
+              loading={actionInProgress === inviteToCancel}
+            >
+              <Trash2 className="w-4 h-4 mr-2" />
+              Cancel Invite
             </Button>
           </div>
         </div>

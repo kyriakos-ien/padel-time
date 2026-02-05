@@ -19,7 +19,7 @@ interface BookingPopupProps {
 export default function BookingPopup({ booking, onClose, onCancel, courtName, clubId, onBookingUpdated }: BookingPopupProps) {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const confirmTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Event details state
   const [eventDetails, setEventDetails] = useState<EventDetails | null>(null);
@@ -125,6 +125,7 @@ export default function BookingPopup({ booking, onClose, onCancel, courtName, cl
           </div>
           <button
             onClick={onClose}
+            aria-label="Close"
             className="p-1 text-text-secondary hover:text-text rounded-md hover:bg-background-secondary transition-colors"
           >
             <X className="w-5 h-5" />

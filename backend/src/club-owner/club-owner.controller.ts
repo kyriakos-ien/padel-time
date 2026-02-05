@@ -380,6 +380,19 @@ router.post(
 );
 
 /**
+ * GET /club-owner/clubs/:clubId/stats
+ * Get dashboard stats for a club (owner or staff)
+ */
+router.get(
+    '/clubs/:clubId/stats',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        const stats = await clubOwnerService.getClubDashboardStats(req.clubId!);
+        res.json({ stats });
+    })
+);
+
+/**
  * GET /club-owner/clubs/:clubId/revenue
  * Get revenue stats for a club (owner only)
  * Query params:

@@ -301,6 +301,8 @@ export interface RevenueStats {
   total_revenue: number;
   confirmed_bookings: number;
   cancelled_bookings: number;
+  scheduled_revenue: number;
+  scheduled_bookings: number;
   currency: string;
 }
 

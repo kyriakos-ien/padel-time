@@ -133,6 +133,7 @@ export interface ClubGuest {
     level: number | null;
     gender: Gender | null;
     linked_user_id: string | null;
+    is_player: boolean;
     created_at: string;
     updated_at: string;
 }

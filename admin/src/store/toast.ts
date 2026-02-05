@@ -7,6 +7,7 @@ export interface Toast {
   type: ToastType;
   message: string;
   duration?: number;
+  action?: { label: string; onClick: () => void };
 }
 
 interface ToastStore {
@@ -57,4 +58,11 @@ export const toast = {
     useToastStore.getState().addToast({ type: 'warning', message, duration }),
   info: (message: string, duration?: number) =>
     useToastStore.getState().addToast({ type: 'info', message, duration }),
+  undo: (message: string, onUndo: () => void) =>
+    useToastStore.getState().addToast({
+      type: 'info',
+      message,
+      duration: 6000,
+      action: { label: 'Undo', onClick: onUndo },
+    }),
 };

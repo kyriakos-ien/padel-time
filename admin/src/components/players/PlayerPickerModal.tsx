@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { Search, UserPlus, X } from 'lucide-react';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
@@ -29,39 +29,43 @@ export default function PlayerPickerModal({
   const [loading, setLoading] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
 
-  // Debounce search
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  const loadPlayers = useCallback(async () => {
-    if (!isOpen) return;
-    setLoading(true);
-    try {
-      const result = await getPlayers(clubId, {
-        search: debouncedSearch || undefined,
-        limit: 50,
-      });
-      setPlayers(result.players);
-    } catch {
-      toast.error('Failed to load players');
-    } finally {
-      setLoading(false);
-    }
-  }, [clubId, debouncedSearch, isOpen]);
-
-  useEffect(() => {
-    loadPlayers();
-  }, [loadPlayers]);
-
-  // Reset on open
+  // Reset search when modal opens
   useEffect(() => {
     if (isOpen) {
       setSearch('');
       setDebouncedSearch('');
     }
   }, [isOpen]);
+
+  // Debounce search
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  // Load players when open and search changes (with cancellation to prevent stale results)
+  useEffect(() => {
+    if (!isOpen) return;
+
+    let cancelled = false;
+    setLoading(true);
+
+    getPlayers(clubId, {
+      search: debouncedSearch || undefined,
+      limit: 50,
+    })
+      .then((result) => {
+        if (!cancelled) setPlayers(result.players);
+      })
+      .catch(() => {
+        if (!cancelled) toast.error('Failed to load players');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [isOpen, clubId, debouncedSearch]);
 
   const isCompatible = (player: ClubPlayer): { ok: boolean; reason?: string } => {
     if (!player.level || !player.gender) {

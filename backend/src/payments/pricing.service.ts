@@ -17,30 +17,36 @@ export async function calculateSlotPrice(
     startTime: Date
 ): Promise<PriceResult> {
     const weekday = startTime.getDay();
-    const timeOfDay = startTime.toTimeString().substring(0, 5); // HH:MM format
+    const timeOfDay = startTime.toTimeString().substring(0, 8); // HH:MM:SS format
 
-    // Query pricing rules with priority:
-    // 1. Specific court + specific weekday
-    // 2. Specific court + all weekdays
-    // 3. All courts + specific weekday
-    // 4. All courts + all weekdays
-
-    const { data: rules, error } = await supabase
+    // Fetch all pricing rules for this club and filter in JS
+    // (avoids complex PostgREST nested or/and filter issues)
+    const { data: allRules, error } = await supabase
         .from('pricing_rules')
         .select('*')
-        .eq('club_id', clubId)
-        .or(`court_id.eq.${courtId},court_id.is.null`)
-        .or(`weekday.eq.${weekday},weekday.is.null`)
-        .lte('start_time', timeOfDay)
-        .gte('end_time', timeOfDay);
+        .eq('club_id', clubId);
 
-    if (error || !rules || rules.length === 0) {
-        logger.error('No pricing rule found', { clubId, courtId, weekday, timeOfDay });
+    if (error) {
+        logger.error('Pricing rules query error', { clubId, courtId, weekday, timeOfDay, error: error.message });
         throw new BadRequestError('No pricing available for this slot');
     }
 
-    type RuleRow = { court_id: string | null; weekday: number | null; price_total: number; currency: string };
-    const typedRules = (rules || []) as RuleRow[];
+    type RuleRow = { court_id: string | null; weekday: number | null; start_time: string; end_time: string; price_total: number; currency: string };
+    const allTypedRules = (allRules || []) as RuleRow[];
+
+    // Filter: court must match or be null, weekday must match or be null, time must be in range
+    const typedRules = allTypedRules.filter(r => {
+        if (r.court_id !== null && r.court_id !== courtId) return false;
+        if (r.weekday !== null && r.weekday !== weekday) return false;
+        if (r.start_time > timeOfDay) return false;
+        if (r.end_time < timeOfDay) return false;
+        return true;
+    });
+
+    if (typedRules.length === 0) {
+        logger.error('No pricing rule found', { clubId, courtId, weekday, timeOfDay, totalRulesForClub: allTypedRules.length });
+        throw new BadRequestError('No pricing available for this slot');
+    }
 
     // Sort by specificity (most specific first)
     const sortedRules = typedRules.sort((a, b) => {

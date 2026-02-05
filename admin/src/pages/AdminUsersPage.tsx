@@ -1,18 +1,23 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Search, Edit2, Trash2, LogIn, ChevronLeft, ChevronRight, Users } from 'lucide-react';
+import { useDebounce } from '../hooks/useDebounce';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
 import Modal from '../components/ui/Modal';
+import Tooltip from '../components/ui/Tooltip';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
-import { listUsers, updateUser, deleteUser, impersonateUser } from '../api/superadmin';
+import { useAdminUsers } from '../hooks/queries';
+import { useAdminUpdateUser, useAdminDeleteUser } from '../hooks/mutations';
+import { impersonateUser } from '../api/superadmin';
 import { isValidEmail } from '../utils/validation';
+import { formatMediumDate } from '../utils/date';
 import type { AdminUser, UserRole } from '../types';
 
 // ---- DUMMY DATA (remove when backend is connected) ----
-const USE_DUMMY_DATA = true;
+const USE_DUMMY_DATA = import.meta.env.DEV && !import.meta.env.VITE_API_URL;
 
 function generateDummyUsers(): AdminUser[] {
   const firstNames = ['Maria', 'Carlos', 'Sofia', 'Juan', 'Elena', 'Pedro', 'Ana', 'Luis', 'Laura', 'Diego', 'Marta', 'Pablo', 'Lucia', 'Andres', 'Claudia', 'Fernando', 'Isabel', 'Ricardo', 'Carmen', 'Miguel'];
@@ -83,65 +88,58 @@ function RoleBadge({ role }: { role: UserRole }) {
 
 export default function AdminUsersPage() {
   const { setAuth } = useAuthStore();
-  const [users, setUsers] = useState<AdminUser[]>([]);
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300);
   const [roleFilter, setRoleFilter] = useState('');
+
+  const updateUserMutation = useAdminUpdateUser();
+  const deleteUserMutation = useAdminDeleteUser();
+
+  // Use React Query for real data, dummy data for dev
+  const { data: queryResult, isLoading: queryLoading } = useAdminUsers(
+    { page, limit: PAGE_SIZE, search: debouncedSearch, role: roleFilter as UserRole | '' }
+  );
+
+  // Compute displayed data based on dummy vs real
+  const { users, total, loading } = (() => {
+    if (USE_DUMMY_DATA) {
+      let filtered = ALL_DUMMY_USERS;
+      if (debouncedSearch) {
+        const q = debouncedSearch.toLowerCase();
+        filtered = filtered.filter(
+          (u) =>
+            u.first_name.toLowerCase().includes(q) ||
+            u.last_name.toLowerCase().includes(q) ||
+            u.email?.toLowerCase().includes(q)
+        );
+      }
+      if (roleFilter) {
+        filtered = filtered.filter((u) => u.role === roleFilter);
+      }
+      const start = (page - 1) * PAGE_SIZE;
+      return { users: filtered.slice(start, start + PAGE_SIZE), total: filtered.length, loading: false };
+    }
+    return {
+      users: queryResult?.data ?? [],
+      total: queryResult?.total ?? 0,
+      loading: queryLoading,
+    };
+  })();
+
+  const totalPages = Math.ceil(total / PAGE_SIZE);
 
   // Edit modal
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editUser, setEditUser] = useState<AdminUser | null>(null);
   const [editForm, setEditForm] = useState({ first_name: '', last_name: '', email: '', role: '' as UserRole, level: '', trust_score: '' });
-  const [saving, setSaving] = useState(false);
 
   // Delete modal
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [userToDelete, setUserToDelete] = useState<AdminUser | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   // Impersonate
   const [impersonating, setImpersonating] = useState<string | null>(null);
-
-  useEffect(() => {
-    loadUsers();
-  }, [page, search, roleFilter]);
-
-  const loadUsers = async () => {
-    setLoading(true);
-    try {
-      if (USE_DUMMY_DATA) {
-        await new Promise((r) => setTimeout(r, 300));
-        let filtered = ALL_DUMMY_USERS;
-        if (search) {
-          const q = search.toLowerCase();
-          filtered = filtered.filter(
-            (u) =>
-              u.first_name.toLowerCase().includes(q) ||
-              u.last_name.toLowerCase().includes(q) ||
-              u.email?.toLowerCase().includes(q)
-          );
-        }
-        if (roleFilter) {
-          filtered = filtered.filter((u) => u.role === roleFilter);
-        }
-        const start = (page - 1) * PAGE_SIZE;
-        setUsers(filtered.slice(start, start + PAGE_SIZE));
-        setTotal(filtered.length);
-      } else {
-        const result = await listUsers({ page, limit: PAGE_SIZE, search, role: roleFilter as UserRole | '' });
-        setUsers(result.data);
-        setTotal(result.total);
-      }
-    } catch {
-      toast.error('Failed to load users');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const totalPages = Math.ceil(total / PAGE_SIZE);
 
   const openEdit = (user: AdminUser) => {
     setEditUser(user);
@@ -164,49 +162,55 @@ export default function AdminUsersPage() {
       return;
     }
 
-    setSaving(true);
+    const score = parseFloat(editForm.trust_score);
+    if (isNaN(score) || score < 0 || score > 10) {
+      toast.error('Trust score must be between 0 and 10');
+      return;
+    }
+
+    const level = editForm.level ? parseInt(editForm.level) : null;
+    if (editForm.level && (level === null || isNaN(level) || level < 1 || level > 10)) {
+      toast.error('Level must be between 1 and 10');
+      return;
+    }
+
     try {
       if (USE_DUMMY_DATA) {
         await new Promise((r) => setTimeout(r, 300));
-        toast.success('User updated successfully');
       } else {
-        await updateUser(editUser.id, {
-          first_name: editForm.first_name,
-          last_name: editForm.last_name,
-          email: editForm.email || null,
-          role: editForm.role,
-          level: editForm.level ? parseInt(editForm.level) : null,
-          trust_score: parseFloat(editForm.trust_score),
+        await updateUserMutation.mutateAsync({
+          userId: editUser.id,
+          updates: {
+            first_name: editForm.first_name,
+            last_name: editForm.last_name,
+            email: editForm.email || null,
+            role: editForm.role,
+            level,
+            trust_score: score,
+          },
         });
-        toast.success('User updated successfully');
       }
+      toast.success('User updated successfully');
       setEditModalOpen(false);
-      loadUsers();
     } catch {
       toast.error('Failed to update user');
-    } finally {
-      setSaving(false);
     }
   };
 
   const handleDelete = async () => {
     if (!userToDelete) return;
-    setDeleting(true);
+
     try {
       if (USE_DUMMY_DATA) {
         await new Promise((r) => setTimeout(r, 300));
-        toast.success('User deleted');
       } else {
-        await deleteUser(userToDelete.id);
-        toast.success('User deleted');
+        await deleteUserMutation.mutateAsync(userToDelete.id);
       }
+      toast.success('User deleted');
       setDeleteModalOpen(false);
       setUserToDelete(null);
-      loadUsers();
     } catch {
       toast.error('Failed to delete user');
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -237,8 +241,7 @@ export default function AdminUsersPage() {
     }
   };
 
-  const formatDate = (dateStr: string) =>
-    new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const formatDate = (dateStr: string) => formatMediumDate(dateStr);
 
   return (
     <div className="h-full overflow-auto">
@@ -318,29 +321,33 @@ export default function AdminUsersPage() {
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center justify-end gap-1">
-                          <Button variant="ghost" size="sm" onClick={() => openEdit(user)} title="Edit">
-                            <Edit2 className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleImpersonate(user)}
-                            loading={impersonating === user.id}
-                            disabled={impersonating !== null && impersonating !== user.id}
-                            title="Impersonate"
-                            className="text-warning hover:bg-warning/10"
-                          >
-                            <LogIn className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => { setUserToDelete(user); setDeleteModalOpen(true); }}
-                            title="Delete"
-                            className="text-error hover:bg-error/10"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
+                          <Tooltip content="Edit">
+                            <Button variant="ghost" size="sm" onClick={() => openEdit(user)}>
+                              <Edit2 className="w-4 h-4" />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content="Impersonate">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleImpersonate(user)}
+                              loading={impersonating === user.id}
+                              disabled={impersonating !== null && impersonating !== user.id}
+                              className="text-warning hover:bg-warning/10"
+                            >
+                              <LogIn className="w-4 h-4" />
+                            </Button>
+                          </Tooltip>
+                          <Tooltip content="Delete">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => { setUserToDelete(user); setDeleteModalOpen(true); }}
+                              className="text-error hover:bg-error/10"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </Tooltip>
                         </div>
                       </td>
                     </tr>
@@ -358,20 +365,10 @@ export default function AdminUsersPage() {
               Page {page} of {totalPages}
             </span>
             <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(page - 1)}
-                disabled={page === 1}
-              >
+              <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={page === 1}>
                 <ChevronLeft className="w-4 h-4" />
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(page + 1)}
-                disabled={page === totalPages}
-              >
+              <Button variant="outline" size="sm" onClick={() => setPage(page + 1)} disabled={page === totalPages}>
                 <ChevronRight className="w-4 h-4" />
               </Button>
             </div>
@@ -381,52 +378,22 @@ export default function AdminUsersPage() {
 
       {/* Edit Modal */}
       <Modal isOpen={editModalOpen} onClose={() => setEditModalOpen(false)} title="Edit User">
-        <div className="space-y-4">
+        <form onSubmit={(e) => { e.preventDefault(); handleSave(); }} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="First Name"
-              value={editForm.first_name}
-              onChange={(e) => setEditForm({ ...editForm, first_name: e.target.value })}
-            />
-            <Input
-              label="Last Name"
-              value={editForm.last_name}
-              onChange={(e) => setEditForm({ ...editForm, last_name: e.target.value })}
-            />
+            <Input label="First Name" value={editForm.first_name} onChange={(e) => setEditForm({ ...editForm, first_name: e.target.value })} />
+            <Input label="Last Name" value={editForm.last_name} onChange={(e) => setEditForm({ ...editForm, last_name: e.target.value })} />
           </div>
-          <Input
-            label="Email"
-            type="email"
-            value={editForm.email}
-            onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
-          />
-          <Select
-            label="Role"
-            options={ROLE_EDIT_OPTIONS}
-            value={editForm.role}
-            onChange={(e) => setEditForm({ ...editForm, role: e.target.value as UserRole })}
-          />
+          <Input label="Email" type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} />
+          <Select label="Role" options={ROLE_EDIT_OPTIONS} value={editForm.role} onChange={(e) => setEditForm({ ...editForm, role: e.target.value as UserRole })} />
           <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="Level"
-              type="number"
-              value={editForm.level}
-              onChange={(e) => setEditForm({ ...editForm, level: e.target.value })}
-              placeholder="1-10"
-            />
-            <Input
-              label="Trust Score"
-              type="number"
-              value={editForm.trust_score}
-              onChange={(e) => setEditForm({ ...editForm, trust_score: e.target.value })}
-              placeholder="0-10"
-            />
+            <Input label="Level" type="number" value={editForm.level} onChange={(e) => setEditForm({ ...editForm, level: e.target.value })} placeholder="1-10" />
+            <Input label="Trust Score" type="number" value={editForm.trust_score} onChange={(e) => setEditForm({ ...editForm, trust_score: e.target.value })} placeholder="0-10" />
           </div>
           <div className="flex justify-end gap-3 pt-2">
-            <Button variant="ghost" onClick={() => setEditModalOpen(false)}>Cancel</Button>
-            <Button onClick={handleSave} loading={saving}>Save Changes</Button>
+            <Button type="button" variant="ghost" onClick={() => setEditModalOpen(false)}>Cancel</Button>
+            <Button type="submit" loading={updateUserMutation.isPending}>Save Changes</Button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       {/* Delete Modal */}
@@ -434,16 +401,11 @@ export default function AdminUsersPage() {
         <div className="space-y-4">
           <p className="text-text-secondary">
             Are you sure you want to delete{' '}
-            <span className="font-semibold text-text">
-              {userToDelete?.first_name} {userToDelete?.last_name}
-            </span>
-            ? This action cannot be undone.
+            <span className="font-semibold text-text">{userToDelete?.first_name} {userToDelete?.last_name}</span>? This action cannot be undone.
           </p>
           <div className="flex justify-end gap-3 pt-2">
-            <Button variant="ghost" onClick={() => { setDeleteModalOpen(false); setUserToDelete(null); }}>
-              Cancel
-            </Button>
-            <Button variant="danger" onClick={handleDelete} loading={deleting}>
+            <Button variant="ghost" onClick={() => { setDeleteModalOpen(false); setUserToDelete(null); }}>Cancel</Button>
+            <Button variant="danger" onClick={handleDelete} loading={deleteUserMutation.isPending}>
               <Trash2 className="w-4 h-4 mr-2" />
               Delete
             </Button>

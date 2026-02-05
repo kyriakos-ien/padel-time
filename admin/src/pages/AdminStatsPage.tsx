@@ -1,12 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useMemo } from 'react';
 import { Users, Building2, Calendar, DollarSign, UserCheck, Shield, TrendingUp } from 'lucide-react';
 import Card from '../components/ui/Card';
-import { toast } from '../store/toast';
-import { getPlatformStats } from '../api/superadmin';
+import { useAdminStats } from '../hooks/queries';
 import type { PlatformStats } from '../types';
 
 // ---- DUMMY DATA (remove when backend is connected) ----
-const USE_DUMMY_DATA = true;
+const USE_DUMMY_DATA = import.meta.env.DEV && !import.meta.env.VITE_API_URL;
 
 const DUMMY_STATS: PlatformStats = {
   users: {
@@ -43,29 +42,14 @@ function formatNumber(n: number): string {
 }
 
 export default function AdminStatsPage() {
-  const [stats, setStats] = useState<PlatformStats | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { data: queryStats, isLoading } = useAdminStats();
 
-  useEffect(() => {
-    loadStats();
-  }, []);
+  const stats = useMemo<PlatformStats | null>(() => {
+    if (USE_DUMMY_DATA) return DUMMY_STATS;
+    return queryStats ?? null;
+  }, [queryStats]);
 
-  const loadStats = async () => {
-    setLoading(true);
-    try {
-      if (USE_DUMMY_DATA) {
-        await new Promise((r) => setTimeout(r, 400));
-        setStats(DUMMY_STATS);
-      } else {
-        const data = await getPlatformStats();
-        setStats(data);
-      }
-    } catch {
-      toast.error('Failed to load platform stats');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const loading = USE_DUMMY_DATA ? false : isLoading;
 
   if (loading) {
     return (

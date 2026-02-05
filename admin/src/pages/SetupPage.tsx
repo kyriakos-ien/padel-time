@@ -10,7 +10,7 @@ import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import Card from '../components/ui/Card';
 import { Loader2, CheckCircle, Building2 } from 'lucide-react';
-import type { Club, Court, OnboardingHours, OnboardingPricing, CourtType, SportType } from '../types';
+import type { Club, Court, OnboardingHours, OnboardingPricing, CourtType } from '../types';
 
 const STEP_LABELS = ['Hours', 'Courts', 'Pricing', 'Done'];
 

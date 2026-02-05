@@ -6,6 +6,7 @@ import Input from '../components/ui/Input';
 import Card from '../components/ui/Card';
 import CountrySelect from '../components/ui/CountrySelect';
 import { Copy, Check, ArrowLeft, MapPin } from 'lucide-react';
+import { toast } from '../store/toast';
 
 const TIMEZONES = [
   { value: 'Europe/Athens', label: 'Athens (GMT+2/+3)' },
@@ -54,7 +55,7 @@ export default function InviteClubPage() {
             longitude: position.coords.longitude,
           }));
         },
-        (err) => {
+        () => {
           setError('Could not get location. Please enter coordinates manually.');
         }
       );
@@ -91,9 +92,13 @@ export default function InviteClubPage() {
 
   const handleCopyLink = async () => {
     if (success?.invite_url) {
-      await navigator.clipboard.writeText(success.invite_url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      try {
+        await navigator.clipboard.writeText(success.invite_url);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      } catch {
+        toast.error('Failed to copy link. Please select and copy it manually.');
+      }
     }
   };
 
@@ -213,7 +218,7 @@ export default function InviteClubPage() {
                 />
                 <CountrySelect
                   value={formData.country}
-                  onChange={(value) => handleChange('country', value)}
+                  onChange={(country) => handleChange('country', country.code)}
                   label="Country"
                   required
                 />

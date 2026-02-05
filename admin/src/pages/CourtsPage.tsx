@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import Header from '../components/layout/Header';
 import CourtCard from '../components/courts/CourtCard';
@@ -8,8 +8,8 @@ import Modal from '../components/ui/Modal';
 import { PadelRacketIcon, TennisRacketIcon } from '../components/icons/SportIcons';
 import { cn } from '../utils/cn';
 import { useAuthStore } from '../store/auth';
-import { useClubDataStore } from '../store/clubData';
-import { getCourts, createCourt, updateCourt, deleteCourt } from '../api/courts';
+import { useClubCourts } from '../hooks/queries';
+import { useCreateCourt, useUpdateCourt, useDeleteCourt } from '../hooks/mutations';
 import { toast } from '../store/toast';
 import type { Court, SportType } from '../types';
 
@@ -17,9 +17,11 @@ type SportFilter = 'ALL' | 'PADEL' | 'TENNIS';
 
 export default function CourtsPage() {
   const { club } = useAuthStore();
-  const { updateCourtsCache } = useClubDataStore();
-  const [courts, setCourts] = useState<Court[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: courts = [], isLoading: loading } = useClubCourts(club?.id);
+  const createCourtMutation = useCreateCourt(club?.id);
+  const updateCourtMutation = useUpdateCourt();
+  const deleteCourtMutation = useDeleteCourt();
+
   const [formOpen, setFormOpen] = useState(false);
   const [editingCourt, setEditingCourt] = useState<Court | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -27,56 +29,24 @@ export default function CourtsPage() {
   const [showInactive, setShowInactive] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [courtToDelete, setCourtToDelete] = useState<Court | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
-  // Filter courts based on sport and active status
   const filteredCourts = useMemo(() => {
     return courts.filter(court => {
-      // Filter by sport
-      if (sportFilter !== 'ALL' && court.sport !== sportFilter) {
-        return false;
-      }
-      // Filter by active status
-      if (!showInactive && !court.is_active) {
-        return false;
-      }
+      if (sportFilter !== 'ALL' && court.sport !== sportFilter) return false;
+      if (!showInactive && !court.is_active) return false;
       return true;
     });
   }, [courts, sportFilter, showInactive]);
 
-  // Count inactive courts for the toggle label
   const inactiveCount = useMemo(() => {
     return courts.filter(c => !c.is_active).length;
   }, [courts]);
-
-  useEffect(() => {
-    if (club) {
-      loadCourts();
-    }
-  }, [club]);
-
-  const loadCourts = async () => {
-    if (!club) return;
-    setLoading(true);
-
-    try {
-      const data = await getCourts(club.id);
-      setCourts(data);
-    } catch {
-      toast.error('Failed to load courts');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleCreate = async (data: { name: string; type: 'INDOOR' | 'OUTDOOR'; sport?: SportType }) => {
     if (!club || !data.sport) return;
 
     try {
-      await createCourt(club.id, { name: data.name, type: data.type, sport: data.sport });
-      const updatedCourts = await getCourts(club.id);
-      setCourts(updatedCourts);
-      updateCourtsCache(updatedCourts);
+      await createCourtMutation.mutateAsync({ name: data.name, type: data.type, sport: data.sport });
       toast.success(`Court "${data.name}" created`);
     } catch {
       toast.error('Failed to create court');
@@ -87,11 +57,7 @@ export default function CourtsPage() {
     if (!editingCourt || !club) return;
 
     try {
-      // Don't send sport when updating - it can't be changed
-      await updateCourt(editingCourt.id, { name: data.name, type: data.type });
-      const updatedCourts = await getCourts(club.id);
-      setCourts(updatedCourts);
-      updateCourtsCache(updatedCourts);
+      await updateCourtMutation.mutateAsync({ courtId: editingCourt.id, updates: { name: data.name, type: data.type } });
       toast.success('Court updated');
     } catch {
       toast.error('Failed to update court');
@@ -108,19 +74,13 @@ export default function CourtsPage() {
   const handleDeleteConfirm = async () => {
     if (!courtToDelete || !club) return;
 
-    setDeleting(true);
     try {
-      await deleteCourt(courtToDelete.id);
-      const updatedCourts = await getCourts(club.id);
-      setCourts(updatedCourts);
-      updateCourtsCache(updatedCourts);
+      await deleteCourtMutation.mutateAsync(courtToDelete.id);
       toast.success('Court deleted');
       setDeleteModalOpen(false);
       setCourtToDelete(null);
     } catch {
       toast.error('Failed to delete court');
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -262,7 +222,7 @@ export default function CourtsPage() {
             <Button variant="ghost" onClick={() => { setDeleteModalOpen(false); setCourtToDelete(null); }}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={handleDeleteConfirm} loading={deleting}>
+            <Button variant="danger" onClick={handleDeleteConfirm} loading={deleteCourtMutation.isPending}>
               <Trash2 className="w-4 h-4 mr-2" />
               Delete
             </Button>

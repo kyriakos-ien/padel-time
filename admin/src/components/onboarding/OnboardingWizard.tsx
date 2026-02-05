@@ -40,7 +40,7 @@ export default function OnboardingWizard({ onComplete }: OnboardingWizardProps) 
   const [courts, setCourts] = useState<OnboardingCourt[]>([]);
   const [pricing, setPricing] = useState<OnboardingPricing>({ slot_durations: [90], type: 'fixed', fixed_price: 3000 });
 
-  const handleComplete = async (skipPricing = false) => {
+  const handleComplete = async () => {
     setLoading(true);
     setError('');
 
@@ -68,25 +68,21 @@ export default function OnboardingWizard({ onComplete }: OnboardingWizardProps) 
         await createCourt(club.id, court);
       }
 
-      // 4. Create pricing rules (if not skipped)
-      if (!skipPricing) {
-        if (pricing.type === 'fixed' && pricing.fixed_price) {
-          // Create a single pricing rule for all times
+      // 4. Create pricing rules
+      if (pricing.type === 'fixed' && pricing.fixed_price) {
+        await createPricingRule(club.id, {
+          start_time: '00:00:00',
+          end_time: '23:59:00',
+          price_total: pricing.fixed_price,
+        });
+      } else if (pricing.type === 'dynamic' && pricing.dynamic_rules) {
+        for (const rule of pricing.dynamic_rules) {
           await createPricingRule(club.id, {
-            start_time: '00:00:00',
-            end_time: '23:59:00',
-            price_total: pricing.fixed_price,
+            weekday: rule.weekday,
+            start_time: rule.start_time,
+            end_time: rule.end_time,
+            price_total: rule.price,
           });
-        } else if (pricing.type === 'dynamic' && pricing.dynamic_rules) {
-          // Create rules for each time range
-          for (const rule of pricing.dynamic_rules) {
-            await createPricingRule(club.id, {
-              weekday: rule.weekday,
-              start_time: rule.start_time,
-              end_time: rule.end_time,
-              price_total: rule.price,
-            });
-          }
         }
       }
 
@@ -136,9 +132,8 @@ export default function OnboardingWizard({ onComplete }: OnboardingWizardProps) 
             data={pricing}
             operatingHours={operatingHours}
             onUpdate={setPricing}
-            onNext={() => handleComplete(false)}
+            onNext={() => handleComplete()}
             onBack={() => setCurrentStep(3)}
-            onSkip={() => handleComplete(true)}
           />
         );
       case 5:

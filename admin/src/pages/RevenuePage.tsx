@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import {
   DollarSign,
   Calendar as CalendarIcon,
@@ -26,155 +26,9 @@ import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
-import { getRevenue, getPayouts, exportRevenueCSV } from '../api/revenue';
-import type { DetailedRevenueStats, Payout } from '../types';
-
-// ---- DUMMY DATA (remove when backend is connected) ----
-const USE_DUMMY_DATA = true;
-
-function generateDummyStats(): DetailedRevenueStats {
-  const today = new Date();
-  const daily: DetailedRevenueStats['daily_breakdown'] = [];
-  for (let i = 29; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    const isWeekend = d.getDay() === 0 || d.getDay() === 6;
-    const base = isWeekend ? 320 : 180;
-    const variance = Math.floor(Math.random() * 120) - 40;
-    const revenue = Math.max(40, base + variance);
-    const bookings = Math.round(revenue / 35);
-    daily.push({
-      date: d.toISOString().split('T')[0],
-      revenue,
-      bookings,
-    });
-  }
-
-  const totalRevenue = daily.reduce((s, d) => s + d.revenue, 0);
-  const totalBookings = daily.reduce((s, d) => s + d.bookings, 0);
-  const onlineRevenue = Math.round(totalRevenue * 0.65);
-  const manualRevenue = totalRevenue - onlineRevenue;
-  const onlineBookings = Math.round(totalBookings * 0.6);
-  const manualBookings = totalBookings - onlineBookings;
-
-  return {
-    total_bookings: totalBookings + 8,
-    total_revenue: totalRevenue,
-    confirmed_bookings: totalBookings,
-    cancelled_bookings: 8,
-    currency: 'EUR',
-    revenue_by_type: { online: onlineRevenue, manual: manualRevenue },
-    bookings_by_type: { online: onlineBookings, manual: manualBookings },
-    previous_period: {
-      total_revenue: Math.round(totalRevenue * 0.82),
-      total_bookings: Math.round(totalBookings * 0.88),
-    },
-    daily_breakdown: daily,
-    hourly_breakdown: [
-      { hour: 7, revenue: 120, bookings: 4 },
-      { hour: 8, revenue: 280, bookings: 8 },
-      { hour: 9, revenue: 520, bookings: 15 },
-      { hour: 10, revenue: 680, bookings: 19 },
-      { hour: 11, revenue: 450, bookings: 13 },
-      { hour: 12, revenue: 310, bookings: 9 },
-      { hour: 13, revenue: 220, bookings: 6 },
-      { hour: 14, revenue: 350, bookings: 10 },
-      { hour: 15, revenue: 420, bookings: 12 },
-      { hour: 16, revenue: 580, bookings: 17 },
-      { hour: 17, revenue: 750, bookings: 22 },
-      { hour: 18, revenue: 890, bookings: 26 },
-      { hour: 19, revenue: 820, bookings: 24 },
-      { hour: 20, revenue: 640, bookings: 18 },
-      { hour: 21, revenue: 380, bookings: 11 },
-      { hour: 22, revenue: 150, bookings: 4 },
-    ],
-    weekday_breakdown: [
-      { weekday: 0, revenue: 980, bookings: 28 },
-      { weekday: 1, revenue: 620, bookings: 18 },
-      { weekday: 2, revenue: 710, bookings: 20 },
-      { weekday: 3, revenue: 680, bookings: 19 },
-      { weekday: 4, revenue: 750, bookings: 22 },
-      { weekday: 5, revenue: 890, bookings: 26 },
-      { weekday: 6, revenue: 1120, bookings: 32 },
-    ],
-  };
-}
-
-const DUMMY_PAYOUTS: Payout[] = [
-  {
-    id: 'p1',
-    club_id: 'c1',
-    week_start: '2026-01-26',
-    week_end: '2026-02-01',
-    amount_gross: 1840,
-    amount_platform_fee: 184,
-    amount_net: 1656,
-    status: 'PENDING',
-    stripe_transfer_id: null,
-    created_at: '2026-02-02T00:00:00Z',
-  },
-  {
-    id: 'p2',
-    club_id: 'c1',
-    week_start: '2026-01-19',
-    week_end: '2026-01-25',
-    amount_gross: 1560,
-    amount_platform_fee: 156,
-    amount_net: 1404,
-    status: 'PAID',
-    stripe_transfer_id: 'tr_abc123',
-    created_at: '2026-01-26T00:00:00Z',
-  },
-  {
-    id: 'p3',
-    club_id: 'c1',
-    week_start: '2026-01-12',
-    week_end: '2026-01-18',
-    amount_gross: 1720,
-    amount_platform_fee: 172,
-    amount_net: 1548,
-    status: 'PAID',
-    stripe_transfer_id: 'tr_def456',
-    created_at: '2026-01-19T00:00:00Z',
-  },
-  {
-    id: 'p4',
-    club_id: 'c1',
-    week_start: '2026-01-05',
-    week_end: '2026-01-11',
-    amount_gross: 1380,
-    amount_platform_fee: 138,
-    amount_net: 1242,
-    status: 'PAID',
-    stripe_transfer_id: 'tr_ghi789',
-    created_at: '2026-01-12T00:00:00Z',
-  },
-  {
-    id: 'p5',
-    club_id: 'c1',
-    week_start: '2025-12-29',
-    week_end: '2026-01-04',
-    amount_gross: 920,
-    amount_platform_fee: 92,
-    amount_net: 828,
-    status: 'PAID',
-    stripe_transfer_id: 'tr_jkl012',
-    created_at: '2026-01-05T00:00:00Z',
-  },
-  {
-    id: 'p6',
-    club_id: 'c1',
-    week_start: '2025-12-22',
-    week_end: '2025-12-28',
-    amount_gross: 1100,
-    amount_platform_fee: 110,
-    amount_net: 990,
-    status: 'PAID',
-    stripe_transfer_id: 'tr_mno345',
-    created_at: '2025-12-29T00:00:00Z',
-  },
-];
-// ---- END DUMMY DATA ----
+import { useRevenueData, usePayouts } from '../hooks/queries';
+import { exportRevenueCSV } from '../api/revenue';
+import { formatShortDate } from '../utils/date';
 
 type DatePreset = 'today' | 'week' | 'month' | 'year';
 
@@ -213,10 +67,7 @@ function getDateRange(preset: DatePreset): { from: string; to: string } {
 }
 
 function formatCurrency(amount: number, currency: string): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: currency,
-  }).format(amount);
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
 }
 
 function formatPercentChange(current: number, previous: number): string {
@@ -228,47 +79,18 @@ function formatPercentChange(current: number, previous: number): string {
 
 export default function RevenuePage() {
   const { club, user } = useAuthStore();
-  const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState<DetailedRevenueStats | null>(null);
-  const [payouts, setPayouts] = useState<Payout[]>([]);
   const [preset, setPreset] = useState<DatePreset>('month');
   const [showPresetDropdown, setShowPresetDropdown] = useState(false);
 
-  // Check if user is owner (revenue is owner-only)
   const isOwner = user?.role === 'ADMIN' || club?.owner_user_id === user?.id;
-
   const dateRange = useMemo(() => getDateRange(preset), [preset]);
 
-  useEffect(() => {
-    if ((club || USE_DUMMY_DATA) && isOwner) {
-      loadData();
-    }
-  }, [club, dateRange, isOwner]);
+  const { data: revenueData, isLoading: revenueLoading } = useRevenueData(club?.id, dateRange, isOwner);
+  const { data: payoutsData, isLoading: payoutsLoading } = usePayouts(club?.id, isOwner);
 
-  const loadData = async () => {
-    if (!club) return;
-    setLoading(true);
-
-    try {
-      if (USE_DUMMY_DATA) {
-        // Simulate network delay
-        await new Promise((r) => setTimeout(r, 500));
-        setStats(generateDummyStats());
-        setPayouts(DUMMY_PAYOUTS);
-      } else {
-        const [revenueData, payoutsData] = await Promise.all([
-          getRevenue(club.id, { ...dateRange, detailed: true }),
-          getPayouts(club.id),
-        ]);
-        setStats(revenueData);
-        setPayouts(payoutsData);
-      }
-    } catch {
-      toast.error('Failed to load revenue data');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const stats = revenueData ?? null;
+  const payouts = payoutsData ?? [];
+  const loading = revenueLoading || payoutsLoading;
 
   const handleExport = () => {
     if (!stats) return;
@@ -280,21 +102,17 @@ export default function RevenuePage() {
     if (!stats?.previous_period) return null;
     return {
       revenue: formatPercentChange(stats.total_revenue, stats.previous_period.total_revenue),
-      bookings: formatPercentChange(
-        stats.confirmed_bookings,
-        stats.previous_period.total_bookings
-      ),
+      bookings: formatPercentChange(stats.confirmed_bookings, stats.previous_period.total_bookings),
       isRevenueUp: stats.total_revenue >= (stats.previous_period.total_revenue || 0),
       isBookingsUp: stats.confirmed_bookings >= (stats.previous_period.total_bookings || 0),
     };
   }, [stats]);
 
-  // Prepare chart data
   const dailyChartData = useMemo(() => {
     if (!stats) return [];
     return stats.daily_breakdown.map((d) => ({
-      date: new Date(d.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-      revenue: d.revenue,
+      date: formatShortDate(d.date),
+      revenue: d.revenue / 100,
       bookings: d.bookings,
     }));
   }, [stats]);
@@ -303,7 +121,7 @@ export default function RevenuePage() {
     if (!stats) return [];
     return stats.weekday_breakdown.map((d) => ({
       day: WEEKDAY_NAMES[d.weekday],
-      revenue: d.revenue,
+      revenue: d.revenue / 100,
       bookings: d.bookings,
     }));
   }, [stats]);
@@ -315,16 +133,14 @@ export default function RevenuePage() {
       .map((h) => ({
         hour: `${h.hour.toString().padStart(2, '0')}:00`,
         bookings: h.bookings,
-        revenue: h.revenue,
+        revenue: h.revenue / 100,
       }));
   }, [stats]);
 
-  // Calculate pending payouts
   const pendingPayout = useMemo(() => {
-    return payouts.filter((p) => p.status === 'PENDING').reduce((acc, p) => acc + p.amount_net, 0);
+    return payouts.filter((p) => p.status === 'PENDING').reduce((acc, p) => acc + p.amount_net, 0) / 100;
   }, [payouts]);
 
-  // Access denied for non-owners
   if (!isOwner) {
     return (
       <div className="h-full overflow-auto">
@@ -401,25 +217,16 @@ export default function RevenuePage() {
           <>
             {/* Stat Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-              {/* Total Revenue */}
               <Card>
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="text-sm text-text-secondary mb-1">Total Revenue</p>
                     <p className="text-2xl font-bold text-text">
-                      {formatCurrency(stats.total_revenue, stats.currency)}
+                      {formatCurrency(stats.total_revenue / 100, stats.currency)}
                     </p>
                     {revenueChange && (
-                      <p
-                        className={`text-sm mt-1 flex items-center gap-1 ${
-                          revenueChange.isRevenueUp ? 'text-secondary' : 'text-error'
-                        }`}
-                      >
-                        {revenueChange.isRevenueUp ? (
-                          <TrendingUp className="w-4 h-4" />
-                        ) : (
-                          <TrendingDown className="w-4 h-4" />
-                        )}
+                      <p className={`text-sm mt-1 flex items-center gap-1 ${revenueChange.isRevenueUp ? 'text-secondary' : 'text-error'}`}>
+                        {revenueChange.isRevenueUp ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
                         {revenueChange.revenue} vs prev. period
                       </p>
                     )}
@@ -430,23 +237,14 @@ export default function RevenuePage() {
                 </div>
               </Card>
 
-              {/* Total Bookings */}
               <Card>
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="text-sm text-text-secondary mb-1">Total Bookings</p>
                     <p className="text-2xl font-bold text-text">{stats.confirmed_bookings}</p>
                     {revenueChange && (
-                      <p
-                        className={`text-sm mt-1 flex items-center gap-1 ${
-                          revenueChange.isBookingsUp ? 'text-secondary' : 'text-error'
-                        }`}
-                      >
-                        {revenueChange.isBookingsUp ? (
-                          <TrendingUp className="w-4 h-4" />
-                        ) : (
-                          <TrendingDown className="w-4 h-4" />
-                        )}
+                      <p className={`text-sm mt-1 flex items-center gap-1 ${revenueChange.isBookingsUp ? 'text-secondary' : 'text-error'}`}>
+                        {revenueChange.isBookingsUp ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
                         {revenueChange.bookings} vs prev. period
                       </p>
                     )}
@@ -457,17 +255,14 @@ export default function RevenuePage() {
                 </div>
               </Card>
 
-              {/* Online Revenue */}
               <Card>
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-sm text-text-secondary mb-1">Online Bookings</p>
+                    <p className="text-sm text-text-secondary mb-1">Online Revenue</p>
                     <p className="text-2xl font-bold text-text">
-                      {formatCurrency(stats.revenue_by_type.online, stats.currency)}
+                      {formatCurrency(stats.revenue_by_type.online / 100, stats.currency)}
                     </p>
-                    <p className="text-sm text-text-tertiary mt-1">
-                      {stats.bookings_by_type.online} bookings
-                    </p>
+                    <p className="text-sm text-text-tertiary mt-1">{stats.bookings_by_type.online} bookings</p>
                   </div>
                   <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
                     <CreditCard className="w-5 h-5 text-blue-600" />
@@ -475,17 +270,14 @@ export default function RevenuePage() {
                 </div>
               </Card>
 
-              {/* Manual Revenue */}
               <Card>
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-sm text-text-secondary mb-1">Walk-in Bookings</p>
+                    <p className="text-sm text-text-secondary mb-1">Upcoming Revenue</p>
                     <p className="text-2xl font-bold text-text">
-                      {formatCurrency(stats.revenue_by_type.manual, stats.currency)}
+                      {formatCurrency(stats.scheduled_revenue / 100, stats.currency)}
                     </p>
-                    <p className="text-sm text-text-tertiary mt-1">
-                      {stats.bookings_by_type.manual} bookings
-                    </p>
+                    <p className="text-sm text-text-tertiary mt-1">{stats.scheduled_bookings} upcoming bookings</p>
                   </div>
                   <div className="w-10 h-10 bg-amber-100 rounded-lg flex items-center justify-center">
                     <Clock className="w-5 h-5 text-amber-600" />
@@ -496,7 +288,6 @@ export default function RevenuePage() {
 
             {/* Charts */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-              {/* Revenue Over Time */}
               <Card>
                 <h3 className="text-lg font-semibold text-text mb-4">Revenue Over Time</h3>
                 {dailyChartData.length > 0 ? (
@@ -504,41 +295,18 @@ export default function RevenuePage() {
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={dailyChartData}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                        <XAxis
-                          dataKey="date"
-                          tick={{ fontSize: 12 }}
-                          stroke="#6b7280"
-                        />
-                        <YAxis
-                          tick={{ fontSize: 12 }}
-                          stroke="#6b7280"
-                          tickFormatter={(v) => `${stats.currency === 'EUR' ? '€' : '$'}${v}`}
-                        />
-                        <Tooltip
-                          formatter={(value) =>
-                            typeof value === 'number'
-                              ? formatCurrency(value, stats.currency)
-                              : value
-                          }
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey="revenue"
-                          stroke="#3b82f6"
-                          strokeWidth={2}
-                          dot={{ fill: '#3b82f6', strokeWidth: 2 }}
-                        />
+                        <XAxis dataKey="date" tick={{ fontSize: 12 }} stroke="#6b7280" />
+                        <YAxis tick={{ fontSize: 12 }} stroke="#6b7280" tickFormatter={(v) => `${stats.currency === 'EUR' ? '\u20AC' : '$'}${v}`} />
+                        <Tooltip formatter={(value) => typeof value === 'number' ? formatCurrency(value, stats.currency) : value} />
+                        <Line type="monotone" dataKey="revenue" stroke="#3b82f6" strokeWidth={2} dot={{ fill: '#3b82f6', strokeWidth: 2 }} />
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
                 ) : (
-                  <div className="h-64 flex items-center justify-center text-text-tertiary">
-                    No data for this period
-                  </div>
+                  <div className="h-64 flex items-center justify-center text-text-tertiary">No data for this period</div>
                 )}
               </Card>
 
-              {/* Revenue by Day of Week */}
               <Card>
                 <h3 className="text-lg font-semibold text-text mb-4">Revenue by Day of Week</h3>
                 <div className="h-64">
@@ -546,18 +314,8 @@ export default function RevenuePage() {
                     <BarChart data={weekdayChartData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
                       <XAxis dataKey="day" tick={{ fontSize: 12 }} stroke="#6b7280" />
-                      <YAxis
-                        tick={{ fontSize: 12 }}
-                        stroke="#6b7280"
-                        tickFormatter={(v) => `${stats.currency === 'EUR' ? '€' : '$'}${v}`}
-                      />
-                      <Tooltip
-                        formatter={(value) =>
-                          typeof value === 'number'
-                            ? formatCurrency(value, stats.currency)
-                            : value
-                        }
-                      />
+                      <YAxis tick={{ fontSize: 12 }} stroke="#6b7280" tickFormatter={(v) => `${stats.currency === 'EUR' ? '\u20AC' : '$'}${v}`} />
+                      <Tooltip formatter={(value) => typeof value === 'number' ? formatCurrency(value, stats.currency) : value} />
                       <Bar dataKey="revenue" fill="#3b82f6" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
@@ -576,19 +334,12 @@ export default function RevenuePage() {
                       <XAxis dataKey="hour" tick={{ fontSize: 12 }} stroke="#6b7280" />
                       <YAxis tick={{ fontSize: 12 }} stroke="#6b7280" />
                       <Tooltip />
-                      <Bar
-                        dataKey="bookings"
-                        fill="#10b981"
-                        radius={[4, 4, 0, 0]}
-                        name="Bookings"
-                      />
+                      <Bar dataKey="bookings" fill="#10b981" radius={[4, 4, 0, 0]} name="Bookings" />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               ) : (
-                <div className="h-64 flex items-center justify-center text-text-tertiary">
-                  No bookings data for this period
-                </div>
+                <div className="h-64 flex items-center justify-center text-text-tertiary">No bookings data for this period</div>
               )}
             </Card>
 
@@ -612,21 +363,11 @@ export default function RevenuePage() {
                   <table className="w-full">
                     <thead>
                       <tr className="border-b border-border">
-                        <th className="text-left py-3 px-4 text-sm font-medium text-text-secondary">
-                          Period
-                        </th>
-                        <th className="text-right py-3 px-4 text-sm font-medium text-text-secondary">
-                          Gross
-                        </th>
-                        <th className="text-right py-3 px-4 text-sm font-medium text-text-secondary">
-                          Platform Fee
-                        </th>
-                        <th className="text-right py-3 px-4 text-sm font-medium text-text-secondary">
-                          Net
-                        </th>
-                        <th className="text-right py-3 px-4 text-sm font-medium text-text-secondary">
-                          Status
-                        </th>
+                        <th className="text-left py-3 px-4 text-sm font-medium text-text-secondary">Period</th>
+                        <th className="text-right py-3 px-4 text-sm font-medium text-text-secondary">Gross</th>
+                        <th className="text-right py-3 px-4 text-sm font-medium text-text-secondary">Platform Fee</th>
+                        <th className="text-right py-3 px-4 text-sm font-medium text-text-secondary">Net</th>
+                        <th className="text-right py-3 px-4 text-sm font-medium text-text-secondary">Status</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -634,36 +375,26 @@ export default function RevenuePage() {
                         <tr key={payout.id} className="border-b border-border last:border-0">
                           <td className="py-3 px-4">
                             <span className="text-sm text-text">
-                              {new Date(payout.week_start).toLocaleDateString('en-US', {
-                                month: 'short',
-                                day: 'numeric',
-                              })}{' '}
-                              -{' '}
-                              {new Date(payout.week_end).toLocaleDateString('en-US', {
-                                month: 'short',
-                                day: 'numeric',
-                              })}
+                              {formatShortDate(payout.week_start)} - {formatShortDate(payout.week_end)}
                             </span>
                           </td>
                           <td className="py-3 px-4 text-right text-sm text-text">
-                            {formatCurrency(payout.amount_gross, 'EUR')}
+                            {formatCurrency(payout.amount_gross / 100, 'EUR')}
                           </td>
                           <td className="py-3 px-4 text-right text-sm text-text-secondary">
-                            -{formatCurrency(payout.amount_platform_fee, 'EUR')}
+                            -{formatCurrency(payout.amount_platform_fee / 100, 'EUR')}
                           </td>
                           <td className="py-3 px-4 text-right text-sm font-medium text-text">
-                            {formatCurrency(payout.amount_net, 'EUR')}
+                            {formatCurrency(payout.amount_net / 100, 'EUR')}
                           </td>
                           <td className="py-3 px-4 text-right">
-                            <span
-                              className={`inline-flex px-2 py-1 rounded text-xs font-medium ${
-                                payout.status === 'PAID'
-                                  ? 'bg-secondary/10 text-secondary'
-                                  : payout.status === 'PENDING'
-                                    ? 'bg-warning/10 text-warning'
-                                    : 'bg-error/10 text-error'
-                              }`}
-                            >
+                            <span className={`inline-flex px-2 py-1 rounded text-xs font-medium ${
+                              payout.status === 'PAID'
+                                ? 'bg-secondary/10 text-secondary'
+                                : payout.status === 'PENDING'
+                                  ? 'bg-warning/10 text-warning'
+                                  : 'bg-error/10 text-error'
+                            }`}>
                               {payout.status}
                             </span>
                           </td>

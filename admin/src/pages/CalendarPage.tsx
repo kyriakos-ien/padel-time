@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import Header from '../components/layout/Header';
 import DatePicker from '../components/calendar/DatePicker';
 import CalendarGrid from '../components/calendar/CalendarGrid';
@@ -8,44 +9,46 @@ import BookingSidebar from '../components/bookings/BookingSidebar';
 import BookingPopup from '../components/bookings/BookingPopup';
 import Button from '../components/ui/Button';
 import { useAuthStore } from '../store/auth';
-import { useClubDataStore } from '../store/clubData';
-import { toast } from '../store/toast';
-import { getCalendarBookings, createManualBooking, cancelBooking, updateBooking } from '../api/bookings';
-import { parseTimeToHour } from '../utils/date';
-import type { Court, CalendarBooking, ClubOpenHours, SlotDuration } from '../types';
+import { useClubCourts, useOperatingHours, useCalendarBookings } from '../hooks/queries';
+import { useBookingActions } from '../hooks/useBookingActions';
+import { useCalendarKeyboard } from '../hooks/useCalendarKeyboard';
+import { formatDate, parseTimeToHour } from '../utils/date';
+import type { CalendarBooking, SlotDuration } from '../types';
 
-// Parse date from URL param (YYYY-MM-DD format)
 function parseDateParam(dateStr: string | null): Date {
   if (!dateStr) return new Date();
   const parsed = new Date(dateStr + 'T00:00:00');
   return isNaN(parsed.getTime()) ? new Date() : parsed;
 }
 
-// Format date for URL param (YYYY-MM-DD format)
 function formatDateParam(date: Date): string {
-  return date.toISOString().split('T')[0];
+  return formatDate(date);
 }
 
 export default function CalendarPage() {
   const { club } = useAuthStore();
-  const { getCourtsAndHours } = useClubDataStore();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [date, setDate] = useState(() => parseDateParam(searchParams.get('date')));
+  const dateStr = formatDateParam(date);
+
+  // React Query data
+  const { data: courts = [], isLoading: courtsLoading } = useClubCourts(club?.id);
+  const { data: operatingHours = [] } = useOperatingHours(club?.id);
+  const { data: bookings = [], isLoading: bookingsLoading } = useCalendarBookings(club?.id, dateStr);
+
+  const activeCourts = useMemo(() => courts.filter((c) => c.is_active), [courts]);
+  const loading = courtsLoading || bookingsLoading;
 
   // Sync date to URL
   const handleDateChange = useCallback((newDate: Date) => {
     setDate(newDate);
     setSearchParams({ date: formatDateParam(newDate) }, { replace: true });
   }, [setSearchParams]);
-  const [courts, setCourts] = useState<Court[]>([]);
-  const [bookings, setBookings] = useState<CalendarBooking[]>([]);
-  const [operatingHours, setOperatingHours] = useState<ClubOpenHours[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [initialLoadDone, setInitialLoadDone] = useState(false);
 
   // Get the operating hours for the selected day
   const selectedDayHours = useMemo(() => {
-    const weekday = date.getDay(); // 0 = Sunday, 1 = Monday, etc.
+    const weekday = date.getDay();
     return operatingHours.find(h => h.weekday === weekday);
   }, [date, operatingHours]);
 
@@ -61,7 +64,6 @@ export default function CalendarPage() {
     return parseTimeToHour(selectedDayHours.close_time);
   }, [selectedDayHours]);
 
-  // Get slot durations from club settings
   const slotDurations: SlotDuration[] = useMemo(() => {
     return club?.slot_durations || [90];
   }, [club]);
@@ -75,51 +77,29 @@ export default function CalendarPage() {
   // Popup state
   const [selectedBooking, setSelectedBooking] = useState<CalendarBooking | null>(null);
 
-  // Load courts and operating hours once (cached)
-  useEffect(() => {
-    if (club) {
-      loadClubData();
-    }
-  }, [club]);
+  const refreshBookings = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['bookings', club?.id, dateStr] });
+  }, [queryClient, club?.id, dateStr]);
 
-  // Load bookings when date changes
-  useEffect(() => {
-    if (club && initialLoadDone) {
-      loadBookings();
-    }
-  }, [date, initialLoadDone]);
+  // Booking CRUD
+  const { handleCreateBooking, handleCancelBooking, handleMoveBooking } = useBookingActions({
+    clubId: club?.id,
+    date,
+    bookings,
+    onSuccess: refreshBookings,
+  });
 
-  const loadClubData = async () => {
-    if (!club) return;
-    setLoading(true);
+  // Keyboard navigation
+  const openNewBooking = useCallback(() => {
+    setSelectedCourtId(null);
+    setSelectedTime(`${startHour.toString().padStart(2, '0')}:00`);
+    setSidebarOpen(true);
+  }, [startHour]);
 
-    try {
-      const { courts: courtsData, operatingHours: hoursData } = await getCourtsAndHours(club.id);
-      setCourts(courtsData.filter((c) => c.is_active));
-      setOperatingHours(hoursData);
-
-      // Now load bookings for the current date
-      await loadBookings();
-      setInitialLoadDone(true);
-    } catch {
-      toast.error('Failed to load club data');
-      setInitialLoadDone(true);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadBookings = async () => {
-    if (!club) return;
-
-    try {
-      const bookingsData = await getCalendarBookings(club.id, date.toISOString().split('T')[0]);
-      setBookings(bookingsData);
-    } catch {
-      toast.error('Failed to load bookings');
-      setBookings([]);
-    }
-  };
+  useCalendarKeyboard(date, handleDateChange, {
+    onNewBooking: openNewBooking,
+    disabled: sidebarOpen || !!selectedBooking,
+  });
 
   const handleSlotClick = (courtId: string, time: string, duration?: number) => {
     setSelectedCourtId(courtId);
@@ -132,78 +112,8 @@ export default function CalendarPage() {
     setSelectedBooking(booking);
   };
 
-  const handleCreateBooking = async (data: {
-    court_id: string;
-    start_at: string;
-    duration_minutes: number;
-    customer_name: string;
-    customer_phone: string;
-    notes?: string;
-  }) => {
-    if (!club) return;
-
-    try {
-      await createManualBooking(club.id, data);
-      await loadBookings(); // Refresh bookings
-      toast.success('Booking created');
-    } catch {
-      toast.error('Failed to create booking');
-    }
-  };
-
-  const handleCancelBooking = async (bookingId: string) => {
-    try {
-      await cancelBooking(bookingId);
-      await loadBookings();
-      toast.success('Booking cancelled');
-    } catch {
-      toast.error('Failed to cancel booking');
-    }
-  };
-
-  const handleMoveBooking = async (bookingId: string, newCourtId: string, newTime: string) => {
-    const booking = bookings.find((b) => b.id === bookingId);
-    if (!booking) return;
-
-    // Calculate booking duration
-    const bookingStart = new Date(booking.start_at);
-    const bookingEnd = new Date(booking.end_at);
-    const bookingDuration = (bookingEnd.getTime() - bookingStart.getTime()) / (1000 * 60);
-
-    // Check if the target slot is already booked
-    const targetBookings = bookings.filter((b) => b.court_id === newCourtId && b.id !== bookingId);
-    const newStartMinutes = parseInt(newTime.split(':')[0]) * 60 + parseInt(newTime.split(':')[1]);
-    const newEndMinutes = newStartMinutes + bookingDuration;
-
-    const hasConflict = targetBookings.some((b) => {
-      const bStart = new Date(b.start_at);
-      const bEnd = new Date(b.end_at);
-      const bStartMinutes = bStart.getHours() * 60 + bStart.getMinutes();
-      const bEndMinutes = bEnd.getHours() * 60 + bEnd.getMinutes();
-      return (newStartMinutes < bEndMinutes && newEndMinutes > bStartMinutes);
-    });
-
-    if (hasConflict) {
-      toast.error('Cannot move booking: time slot is already occupied');
-      return;
-    }
-
-    const dateStr = date.toISOString().split('T')[0];
-    const newStartAt = `${dateStr}T${newTime}:00`;
-
-    try {
-      await updateBooking(bookingId, {
-        court_id: newCourtId,
-        start_at: newStartAt,
-      });
-      await loadBookings();
-    } catch {
-      toast.error('Failed to move booking');
-    }
-  };
-
   const getCourtName = (courtId: string) => {
-    return courts.find((c) => c.id === courtId)?.name || 'Unknown Court';
+    return activeCourts.find((c) => c.id === courtId)?.name || 'Unknown Court';
   };
 
   return (
@@ -215,11 +125,7 @@ export default function CalendarPage() {
         <div className="flex items-center justify-between mb-4">
           <DatePicker date={date} onDateChange={handleDateChange} />
           <Button
-            onClick={() => {
-              setSelectedCourtId(null);
-              setSelectedTime(`${startHour.toString().padStart(2, '0')}:00`);
-              setSidebarOpen(true);
-            }}
+            onClick={openNewBooking}
             disabled={isDayClosed}
           >
             <Plus className="w-4 h-4 mr-2" />
@@ -260,7 +166,7 @@ export default function CalendarPage() {
           </div>
         ) : (
           <CalendarGrid
-            courts={courts}
+            courts={activeCourts}
             bookings={bookings}
             startHour={startHour}
             endHour={endHour}
@@ -276,7 +182,7 @@ export default function CalendarPage() {
       <BookingSidebar
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
-        courts={courts}
+        courts={activeCourts}
         bookings={bookings}
         selectedCourtId={selectedCourtId}
         selectedTime={selectedTime}
@@ -295,7 +201,7 @@ export default function CalendarPage() {
         onCancel={handleCancelBooking}
         courtName={selectedBooking ? getCourtName(selectedBooking.court_id) : ''}
         clubId={club?.id}
-        onBookingUpdated={loadBookings}
+        onBookingUpdated={refreshBookings}
       />
     </div>
   );

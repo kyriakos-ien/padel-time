@@ -1,6 +1,7 @@
 import { Edit2, Trash2 } from 'lucide-react';
 import Card from '../ui/Card';
 import Badge from '../ui/Badge';
+import Tooltip from '../ui/Tooltip';
 import { PadelRacketIcon, TennisRacketIcon } from '../icons/SportIcons';
 import type { Court } from '../../types';
 
@@ -46,20 +47,24 @@ export default function CourtCard({ court, onEdit, onDelete }: CourtCardProps) {
       </div>
 
       <div className="flex items-center gap-2">
-        <button
-          onClick={onEdit}
-          className="p-2 text-text-secondary hover:text-primary hover:bg-primary/10 rounded-lg transition-colors"
-          title="Edit court"
-        >
-          <Edit2 className="w-5 h-5" />
-        </button>
-        <button
-          onClick={onDelete}
-          className="p-2 text-text-secondary hover:text-error hover:bg-error/10 rounded-lg transition-colors"
-          title="Delete court"
-        >
-          <Trash2 className="w-5 h-5" />
-        </button>
+        <Tooltip content="Edit court">
+          <button
+            onClick={onEdit}
+            className="p-2 text-text-secondary hover:text-primary hover:bg-primary/10 rounded-lg transition-colors"
+            aria-label="Edit court"
+          >
+            <Edit2 className="w-5 h-5" />
+          </button>
+        </Tooltip>
+        <Tooltip content="Delete court">
+          <button
+            onClick={onDelete}
+            className="p-2 text-text-secondary hover:text-error hover:bg-error/10 rounded-lg transition-colors"
+            aria-label="Delete court"
+          >
+            <Trash2 className="w-5 h-5" />
+          </button>
+        </Tooltip>
       </div>
     </Card>
   );

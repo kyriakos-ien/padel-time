@@ -43,6 +43,7 @@ export default function Header({ title }: HeaderProps) {
       <div className="relative" ref={dropdownRef}>
         <button
           onClick={() => setIsOpen(!isOpen)}
+          aria-label="Switch club"
           className="flex items-center gap-3 px-4 py-2 rounded-lg hover:bg-background-secondary transition-colors"
         >
           <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">

@@ -591,6 +591,8 @@ interface RevenueStats {
     total_revenue: number;
     confirmed_bookings: number;
     cancelled_bookings: number;
+    scheduled_revenue: number;
+    scheduled_bookings: number;
     currency: string;
 }
 
@@ -660,6 +662,8 @@ export async function getClubRevenue(
         total_revenue: 0,
         confirmed_bookings: 0,
         cancelled_bookings: 0,
+        scheduled_revenue: 0,
+        scheduled_bookings: 0,
         currency: 'EUR'
     };
 
@@ -1182,6 +1186,95 @@ export async function getClubPricingRulesWithAccess(clubId: string): Promise<Pri
     return rules || [];
 }
 
+export async function getClubDashboardStats(clubId: string) {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).toISOString();
+
+    // Start of week (Monday)
+    const dayOfWeek = now.getDay();
+    const mondayOffset = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - mondayOffset).toISOString();
+
+    // Start of month
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+
+    // Fetch all bookings for this month (covers today, week, and month)
+    const { data: monthBookings, error } = await supabase
+        .from('bookings')
+        .select('id, status, start_at, court_id, courts!inner(id, name)')
+        .eq('club_id', clubId)
+        .gte('start_at', monthStart)
+        .lte('start_at', todayEnd.replace('T23:59:59.999Z', 'T23:59:59.999Z'))
+        .in('status', ['CONFIRMED', 'PENDING_PAYMENT']);
+
+    if (error) {
+        logger.error('Failed to fetch dashboard stats', { clubId, error: error.message });
+        return {
+            bookings_today: 0, bookings_week: 0, bookings_month: 0,
+            utilization_today: 0, most_popular_court: null, peak_time: null,
+        };
+    }
+
+    const bookings = monthBookings || [];
+
+    const bookingsToday = bookings.filter(b => b.start_at >= todayStart && b.start_at <= todayEnd);
+    const bookingsWeek = bookings.filter(b => b.start_at >= weekStart && b.start_at <= todayEnd);
+
+    // Court popularity
+    const courtCounts: Record<string, { name: string; count: number }> = {};
+    for (const b of bookings) {
+        const court = b.courts as any;
+        const courtId = court?.id || b.court_id;
+        const courtName = court?.name || 'Unknown';
+        if (!courtCounts[courtId]) courtCounts[courtId] = { name: courtName, count: 0 };
+        courtCounts[courtId].count++;
+    }
+    const mostPopular = Object.values(courtCounts).sort((a, b) => b.count - a.count)[0] || null;
+
+    // Peak time (most common hour today)
+    const hourCounts: Record<number, number> = {};
+    for (const b of bookingsToday) {
+        const hour = new Date(b.start_at).getHours();
+        hourCounts[hour] = (hourCounts[hour] || 0) + 1;
+    }
+    const peakHour = Object.entries(hourCounts).sort(([, a], [, b]) => b - a)[0];
+    const peakTime = peakHour ? `${peakHour[0].padStart(2, '0')}:00` : null;
+
+    // Utilization: bookings today / (active courts * operating hours slots)
+    const { count: activeCourts } = await supabase
+        .from('courts')
+        .select('*', { count: 'exact', head: true })
+        .eq('club_id', clubId)
+        .eq('is_active', true);
+
+    const { data: todayHours } = await supabase
+        .from('operating_hours')
+        .select('open_time, close_time')
+        .eq('club_id', clubId)
+        .eq('weekday', now.getDay())
+        .single();
+
+    let utilization = 0;
+    if (activeCourts && activeCourts > 0 && todayHours) {
+        const openHour = parseInt(todayHours.open_time.substring(0, 2));
+        const closeHour = parseInt(todayHours.close_time.substring(0, 2));
+        const totalSlots = activeCourts * (closeHour - openHour);
+        if (totalSlots > 0) {
+            utilization = Math.round((bookingsToday.length / totalSlots) * 100);
+        }
+    }
+
+    return {
+        bookings_today: bookingsToday.length,
+        bookings_week: bookingsWeek.length,
+        bookings_month: bookings.length,
+        utilization_today: utilization,
+        most_popular_court: mostPopular,
+        peak_time: peakTime,
+    };
+}
+
 export async function getClubBookingsWithAccess(
     clubId: string,
     options: { from?: string; to?: string; status?: string } = {}
@@ -1202,7 +1295,10 @@ export async function getClubBookingsWithAccess(
         query = query.gte('start_at', options.from);
     }
     if (options.to) {
-        query = query.lte('start_at', options.to);
+        // If 'to' is a bare date (YYYY-MM-DD), append end-of-day so bookings
+        // later in the day are included (PostgreSQL casts bare dates to midnight)
+        const toValue = options.to.includes('T') ? options.to : `${options.to}T23:59:59.999Z`;
+        query = query.lte('start_at', toValue);
     }
     if (options.status) {
         query = query.eq('status', options.status);
@@ -1408,6 +1504,8 @@ export async function getClubRevenueWithAccess(
         total_revenue: 0,
         confirmed_bookings: 0,
         cancelled_bookings: 0,
+        scheduled_revenue: 0,
+        scheduled_bookings: 0,
         currency: 'EUR'
     };
 
@@ -1421,6 +1519,19 @@ export async function getClubRevenueWithAccess(
         } else if (booking.status === 'CANCELLED' || booking.status === 'REFUNDED') {
             stats.cancelled_bookings++;
         }
+    }
+
+    // Query future confirmed bookings for scheduled revenue
+    const { data: futureBookings } = await supabase
+        .from('bookings')
+        .select('price_total')
+        .eq('club_id', clubId)
+        .eq('status', 'CONFIRMED')
+        .gt('start_at', new Date().toISOString());
+
+    if (futureBookings) {
+        stats.scheduled_bookings = futureBookings.length;
+        stats.scheduled_revenue = futureBookings.reduce((sum, b) => sum + b.price_total, 0);
     }
 
     // Return basic stats if detailed not requested
@@ -2140,6 +2251,7 @@ export async function getClubPlayers(
         .from('club_guests')
         .select('*', { count: 'exact' })
         .eq('club_id', clubId)
+        .eq('is_player', true)
         .order('name');
 
     if (options.search) {
@@ -2206,6 +2318,7 @@ export async function createClubPlayer(params: CreateClubPlayerParams): Promise<
             gender: params.gender || null,
             email: params.email || null,
             notes: params.notes || null,
+            is_player: true,
         })
         .select()
         .single();
@@ -2339,7 +2452,7 @@ export async function importClubPlayers(
             .single();
 
         if (existing) {
-            // Update existing player with new data
+            // Update existing record and mark as player
             await supabase
                 .from('club_guests')
                 .update({
@@ -2347,6 +2460,7 @@ export async function importClubPlayers(
                     level: row.level || null,
                     gender: row.gender ? row.gender.toUpperCase() : null,
                     email: row.email || null,
+                    is_player: true,
                 })
                 .eq('id', existing.id);
             result.skipped++;
@@ -2362,6 +2476,7 @@ export async function importClubPlayers(
                 level: row.level || null,
                 gender: row.gender ? row.gender.toUpperCase() : null,
                 email: row.email || null,
+                is_player: true,
             });
 
         if (error) {

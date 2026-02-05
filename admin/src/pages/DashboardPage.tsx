@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calendar, Users, TrendingUp, Clock, MapPin, Plus, Mail, RefreshCw } from 'lucide-react';
 import Header from '../components/layout/Header';
@@ -6,56 +6,20 @@ import StatCard from '../components/dashboard/StatCard';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import { useAuthStore } from '../store/auth';
-import { getDashboardStats } from '../api/bookings';
-import { getPendingInvites, resendInvite } from '../api/admin';
+import { useDashboardStats, usePendingInvites } from '../hooks/queries';
+import { resendInvite } from '../api/admin';
 import { toast } from '../store/toast';
-import type { DashboardStats, PendingClub } from '../types';
 
 export default function DashboardPage() {
   const navigate = useNavigate();
   const { club, user } = useAuthStore();
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  // Admin-only state for pending invites
-  const [pendingClubs, setPendingClubs] = useState<PendingClub[]>([]);
-  const [pendingLoading, setPendingLoading] = useState(false);
-  const [resendingId, setResendingId] = useState<string | null>(null);
-
   const isAdmin = user?.role === 'ADMIN';
 
-  useEffect(() => {
-    if (club) {
-      loadStats();
-    }
-    if (isAdmin) {
-      loadPendingInvites();
-    }
-  }, [club, isAdmin]);
+  const { data: stats, isLoading: loading } = useDashboardStats(club?.id);
+  const { data: pendingData } = usePendingInvites(isAdmin);
+  const pendingClubs = pendingData?.clubs ?? [];
 
-  const loadStats = async () => {
-    if (!club) return;
-    try {
-      const data = await getDashboardStats(club.id);
-      setStats(data);
-    } catch {
-      toast.error('Failed to load dashboard stats');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadPendingInvites = async () => {
-    setPendingLoading(true);
-    try {
-      const data = await getPendingInvites();
-      setPendingClubs(data.clubs);
-    } catch {
-      // Failed to load pending invites - non-critical, section will be empty
-    } finally {
-      setPendingLoading(false);
-    }
-  };
+  const [resendingId, setResendingId] = useState<string | null>(null);
 
   const handleResendInvite = async (clubId: string) => {
     setResendingId(clubId);
@@ -67,8 +31,6 @@ export default function DashboardPage() {
       } catch {
         toast.success('Invite resent successfully');
       }
-      // Refresh the list
-      loadPendingInvites();
     } catch {
       toast.error('Failed to resend invite');
     } finally {

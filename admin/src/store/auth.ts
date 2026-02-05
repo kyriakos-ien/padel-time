@@ -2,6 +2,12 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { User, Club } from '../types';
 
+// Lazy reference to queryClient — set from App.tsx to avoid circular imports
+let _queryClient: { clear: () => void } | null = null;
+export function setQueryClientRef(qc: { clear: () => void }) {
+  _queryClient = qc;
+}
+
 interface AuthStore {
   user: User | null;
   token: string | null;
@@ -25,18 +31,20 @@ export const useAuthStore = create<AuthStore>()(
       clubs: [],
       isAuthenticated: false,
       setAuth: (user, token) => {
-        localStorage.setItem('token', token);
         set({ user, token, isAuthenticated: true });
       },
       setClub: (club) => set({ club }),
       setClubs: (clubs) => set({ clubs }),
-      switchClub: (club) => set({ club }),
+      switchClub: (club) => {
+        _queryClient?.clear();
+        set({ club });
+      },
       addClub: (club) => set((state) => ({
         clubs: [...state.clubs, club],
         club
       })),
       logout: () => {
-        localStorage.removeItem('token');
+        _queryClient?.clear();
         set({ user: null, token: null, club: null, clubs: [], isAuthenticated: false });
       },
     }),

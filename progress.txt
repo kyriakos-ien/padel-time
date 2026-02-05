@@ -1,7 +1,7 @@
 # PadelTime Progress Tracker
 
-Last Updated: 2026-02-04
-Session: Canonical documentation creation
+Last Updated: 2026-02-05
+Session: Admin dashboard — code review, refactoring, testing, features
 
 ---
 
@@ -9,7 +9,7 @@ Session: Canonical documentation creation
 
 MVP Phase: In Progress
 Primary Focus: Admin dashboard development
-Overall Completion: ~60%
+Overall Completion: ~70%
 
 ---
 
@@ -43,16 +43,34 @@ Overall Completion: ~60%
 [DONE] Stripe integration (PaymentIntent, webhooks, refunds)
 [DONE] Pricing service with specificity matching
 [DONE] Club access middleware (owner vs staff permissions)
+[DONE] Club players endpoints (CRUD, CSV import, 7 endpoints)
+[DONE] Scheduled revenue query in revenue endpoint
 
 ### Database
 [DONE] Core schema with all tables
 [DONE] All enums (user_role, booking_status, event_status, etc.)
 [DONE] PostGIS extension for geo queries
 [DONE] RPC functions (lock_slot, find_nearby_clubs, check_club_access)
-[DONE] Migrations for iterative changes (1-9)
+[DONE] Migrations for iterative changes (1-13)
 [DONE] Audit logging table
+[DONE] Club players table (migration 011)
 
-### Documentation (Just Created)
+### Admin Dashboard (Web App)
+[DONE] React 19 + Vite 7 + Tailwind CSS + Zustand + React Query
+[DONE] Auth with JWT, route guards (ProtectedRoute, RequireClub, ClubsLoader)
+[DONE] Dashboard, Calendar, Courts, Settings, Staff, Players, Revenue pages
+[DONE] Onboarding wizard (multi-step club setup)
+[DONE] Admin panel (users, clubs, stats, invite)
+[DONE] React Query migration (15+ queries, 15+ mutations, 3-tier caching)
+[DONE] Code review (4 rounds: critical, high, medium fixes)
+[DONE] Test suite (Vitest, 104 tests: pricing, booking, validation, date, auth, API)
+[DONE] Revenue page: real data only (dummy data removed), cents-to-euros, scheduled revenue card
+[DONE] Club Players page with CRUD, CSV import, calendar integration
+[DONE] Build errors fixed (5): BookingPopup, InviteClubPage, SetupPage — 0 TS errors
+[DONE] Timezone bug fixed: replaced toISOString().split('T')[0] with formatDate() across codebase
+[DONE] Bug fixes (5): timezone, sidebar state reset, ClubsLoader re-fetch, PlayerPickerModal race condition
+
+### Documentation
 [DONE] PRD.md - Product requirements
 [DONE] APP_FLOW.md - User navigation paths
 [DONE] TECH_STACK.md - All dependencies with versions
@@ -60,6 +78,7 @@ Overall Completion: ~60%
 [DONE] BACKEND_STRUCTURE.md - API and database reference
 [DONE] IMPLEMENTATION_PLAN.md - Build sequence with status
 [DONE] CLAUDE.md - Quick reference for AI sessions
+[DONE] CODE_REVIEW.md - Full admin dashboard code review
 
 ---
 
@@ -74,6 +93,11 @@ Overall Completion: ~60%
 - Event creation and joining
 - Club owner dashboard navigation
 - Admin API endpoints
+- Admin dashboard (all pages functional with real API data)
+- Revenue page with real data, scheduled revenue, CSV export
+- Club players management (CRUD, CSV import, calendar integration)
+- 104 unit tests passing (pricing, booking, validation, date, auth, API)
+- `npm run build` passes with 0 TypeScript errors
 
 ---
 
@@ -100,24 +124,17 @@ Overall Completion: ~60%
 3. Event filters not implemented in FindPlayersScreen
    - Level, gender, date filters exist in API but not UI
 
-4. Admin dashboard incomplete
-   - Backend API ready, web dashboard scaffolded but not functional
-
 ---
 
 ## IMMEDIATE NEXT STEPS
 
-1. Admin Dashboard Web App
-   - Set up authentication (admin login)
-   - Build users list page with search/filter
-   - Build clubs list page
-   - Build platform stats dashboard
-   - Build club onboarding invite flow
-
-2. Then: End-to-End Testing
+1. Remove remaining dummy data from other pages (if any)
+2. End-to-End Testing
    - Test booking flow with Stripe test keys
    - Verify webhooks working
    - Test event lifecycle
+3. Dark mode support
+4. Multi-language (i18n)
 
 ---
 
@@ -134,6 +151,23 @@ Overall Completion: ~60%
 
 ## SESSION NOTES
 
+2026-02-05 (continued): Bug fixes and build error resolution
+- Fixed all 5 build errors: BookingPopup useRef, InviteClubPage unused var + type mismatch, SetupPage unused import + missing onSkip prop
+- Fixed timezone bug: replaced toISOString().split('T')[0] with formatDate() in booking.ts, CalendarPage, useBookingActions, BookingSidebar
+- Fixed BookingSidebar form state not resetting on reopen (useEffect keyed on isOpen)
+- Fixed ClubsLoader re-fetch loop (added fetchedRef to prevent re-fetching)
+- Fixed PlayerPickerModal redundant API call (cancellation pattern)
+- Build: 0 TS errors, 104 tests passing
+
+2026-02-05: Admin dashboard — major feature & quality session
+- Full code review (4 rounds): security fixes, UX improvements, accessibility
+- React Query migration: replaced manual useState/useEffect with 15+ query/mutation hooks
+- Test suite: 104 tests across 6 files (pricing, booking, validation, date, auth, API)
+- Component splits: PricingStep (749->150 lines), SettingsPage (1075->155 lines), CalendarPage (extracted hooks)
+- Club Players feature: backend (7 endpoints), frontend (CRUD, CSV import, calendar integration)
+- Revenue page: removed all dummy data, fixed cents-to-euros conversion, added scheduled revenue card
+- CSV export: fixed to convert cents to euros
+
 2026-02-04: Created canonical documentation files
 - PRD.md: Product requirements with user stories
 - APP_FLOW.md: Complete navigation paths and screen inventory
@@ -143,8 +177,6 @@ Overall Completion: ~60%
 - IMPLEMENTATION_PLAN.md: Phase-by-phase build sequence
 - Updated CLAUDE.md as quick reference
 - Created this progress.txt file
-
-Next session should focus on admin dashboard development.
 
 ---
 

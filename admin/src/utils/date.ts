@@ -20,6 +20,11 @@ export function formatShortDate(date: Date | string): string {
   return format(d, 'MMM d');
 }
 
+export function formatMediumDate(date: Date | string): string {
+  const d = typeof date === 'string' ? parseISO(date) : date;
+  return format(d, 'MMM d, yyyy');
+}
+
 export function getNextDay(date: Date): Date {
   return addDays(date, 1);
 }

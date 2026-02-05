@@ -1,8 +1,54 @@
 import api from './client';
 import type { CalendarBooking, DashboardStats } from '../types';
 
-interface CalendarResponse {
-  bookings: CalendarBooking[];
+interface BackendBooking {
+  id: string;
+  type: string;
+  status: string;
+  start_at: string;
+  end_at: string;
+  price_total: number;
+  currency: string;
+  created_at: string;
+  court: { id: string; name: string };
+  user: { id: string; first_name: string; last_name: string } | null;
+  guest: { id: string; name: string; phone: string } | null;
+  event_id?: string;
+}
+
+function mapBookingSource(type: string, status: string): 'MANUAL' | 'ONLINE' | 'PENDING' {
+  if (type === 'MANUAL') return 'MANUAL';
+  if (type === 'PUBLIC_EVENT' && (status === 'PENDING_PAYMENT' || status === 'CONFIRMED')) return 'PENDING';
+  return 'ONLINE';
+}
+
+function mapBackendBooking(b: BackendBooking): CalendarBooking {
+  const customerName =
+    b.type === 'PUBLIC_EVENT'
+      ? `Open Game (${b.event_id ? '' : '?/4'})`
+      : b.user
+        ? `${b.user.first_name} ${b.user.last_name}`
+        : b.guest?.name || 'Unknown';
+
+  return {
+    id: b.id,
+    type: b.type as CalendarBooking['type'],
+    user_id: b.user?.id || '',
+    club_id: '',
+    court_id: b.court.id,
+    slot_id: '',
+    start_at: b.start_at,
+    end_at: b.end_at,
+    status: b.status as CalendarBooking['status'],
+    price_total: b.price_total,
+    currency: b.currency,
+    created_at: b.created_at,
+    updated_at: b.created_at,
+    customer_name: customerName,
+    customer_phone: b.guest?.phone || '',
+    booking_source: mapBookingSource(b.type, b.status),
+    event_id: b.event_id,
+  };
 }
 
 interface StatsResponse {
@@ -10,10 +56,12 @@ interface StatsResponse {
 }
 
 export async function getCalendarBookings(clubId: string, date: string): Promise<CalendarBooking[]> {
-  const { data } = await api.get<CalendarResponse>(`/club-owner/clubs/${clubId}/bookings`, {
+  const { data } = await api.get(`/club-owner/clubs/${clubId}/bookings`, {
     params: { from: date, to: date },
   });
-  return data.bookings || [];
+  // Backend returns a plain array of BookingWithDetails
+  const bookings: BackendBooking[] = Array.isArray(data) ? data : data.bookings || [];
+  return bookings.map(mapBackendBooking);
 }
 
 export async function getDashboardStats(clubId: string): Promise<DashboardStats> {
@@ -31,9 +79,8 @@ export async function createManualBooking(
     customer_phone?: string;
     notes?: string;
   }
-): Promise<CalendarBooking> {
-  const { data } = await api.post(`/club-owner/clubs/${clubId}/bookings`, booking);
-  return data.booking;
+): Promise<void> {
+  await api.post(`/club-owner/clubs/${clubId}/bookings`, booking);
 }
 
 export async function cancelBooking(bookingId: string): Promise<void> {
@@ -46,7 +93,6 @@ export async function updateBooking(
     court_id?: string;
     start_at?: string;
   }
-): Promise<CalendarBooking> {
-  const { data } = await api.patch(`/club-owner/bookings/${bookingId}`, updates);
-  return data.booking;
+): Promise<void> {
+  await api.patch(`/club-owner/bookings/${bookingId}`, updates);
 }
