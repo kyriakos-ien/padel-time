@@ -6,6 +6,7 @@ import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
 import { useAuthStore } from '../store/auth';
 import { useClubDataStore } from '../store/clubData';
+import { toast } from '../store/toast';
 import {
   getClubDetails,
   updateClub,
@@ -17,6 +18,7 @@ import {
 } from '../api/settings';
 import type { Club, OperatingHours, PricingRule, ClubOpenHours, SlotDuration } from '../types';
 import { cn } from '../utils/cn';
+import { isValidEmail, getPhoneError } from '../utils/validation';
 
 // Days ordered Monday to Sunday
 const DAYS_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -121,7 +123,6 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingPricing, setSavingPricing] = useState(false);
-  const [message, setMessage] = useState('');
   const [activeTab, setActiveTab] = useState<'venue' | 'hours' | 'pricing'>('venue');
 
   // Slot durations state
@@ -211,8 +212,8 @@ export default function SettingsPage() {
         // Initialize with default day ranges based on operating hours
         initializeDayRanges(convertedHours);
       }
-    } catch (error) {
-      console.error('Error loading settings:', error);
+    } catch {
+      // Fall back to club data from store
       setClubData({
         name: club.name,
         address: club.address,
@@ -250,8 +251,19 @@ export default function SettingsPage() {
 
   const handleSaveVenue = async () => {
     if (!club) return;
+
+    if (clubData.email && !isValidEmail(clubData.email)) {
+      toast.error('Please enter a valid email address');
+      return;
+    }
+
+    const phoneError = getPhoneError(clubData.phone || '');
+    if (clubData.phone && phoneError) {
+      toast.error(phoneError);
+      return;
+    }
+
     setSaving(true);
-    setMessage('');
 
     try {
       const updatedClub = await updateClub(club.id, {
@@ -267,20 +279,17 @@ export default function SettingsPage() {
         instagram_url: clubData.instagram_url || null,
       });
       setClub({ ...club, ...updatedClub });
-      setMessage('Venue settings saved!');
-    } catch (error) {
-      console.error('Error saving venue:', error);
-      setMessage('Error saving venue settings');
+      toast.success('Venue settings saved!');
+    } catch {
+      toast.error('Error saving venue settings');
     } finally {
       setSaving(false);
-      setTimeout(() => setMessage(''), 3000);
     }
   };
 
   const handleSaveHours = async () => {
     if (!club) return;
     setSaving(true);
-    setMessage('');
 
     try {
       // Convert to backend format - only include open days with seconds in time
@@ -305,13 +314,11 @@ export default function SettingsPage() {
       }));
       updateHoursCache(cacheHours);
 
-      setMessage('Operating hours saved!');
-    } catch (error) {
-      console.error('Error saving hours:', error);
-      setMessage('Error saving operating hours');
+      toast.success('Operating hours saved!');
+    } catch {
+      toast.error('Error saving operating hours');
     } finally {
       setSaving(false);
-      setTimeout(() => setMessage(''), 3000);
     }
   };
 
@@ -524,7 +531,6 @@ export default function SettingsPage() {
   const handleSavePricing = async () => {
     if (!club) return;
     setSavingPricing(true);
-    setMessage('');
 
     try {
       // First update slot durations
@@ -568,13 +574,11 @@ export default function SettingsPage() {
       }
 
       setPricingRules(newRules);
-      setMessage('Pricing settings saved!');
-    } catch (error) {
-      console.error('Error saving pricing:', error);
-      setMessage('Error saving pricing settings');
+      toast.success('Pricing settings saved!');
+    } catch {
+      toast.error('Error saving pricing settings');
     } finally {
       setSavingPricing(false);
-      setTimeout(() => setMessage(''), 3000);
     }
   };
 
@@ -617,16 +621,6 @@ export default function SettingsPage() {
             </button>
           ))}
         </div>
-
-        {/* Message */}
-        {message && (
-          <div className={cn(
-            'mb-4 p-3 rounded-lg text-sm',
-            message.includes('Error') ? 'bg-error/10 text-error' : 'bg-secondary/10 text-secondary'
-          )}>
-            {message}
-          </div>
-        )}
 
         {/* Venue Info Tab */}
         {activeTab === 'venue' && (

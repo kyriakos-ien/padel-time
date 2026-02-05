@@ -4,7 +4,7 @@ import { inviteClub, InviteClubData } from '../api/admin';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import Card from '../components/ui/Card';
-import { CountrySelect } from '../components/ui/CountrySelect';
+import CountrySelect from '../components/ui/CountrySelect';
 import { Copy, Check, ArrowLeft, MapPin } from 'lucide-react';
 
 const TIMEZONES = [

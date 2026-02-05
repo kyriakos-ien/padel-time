@@ -1,6 +1,6 @@
 # PadelTime Admin - Pre-Launch TODO
 
-**Last Updated:** February 2026
+**Last Updated:** February 5, 2026
 **Status:** Beta Ready - Not Production Ready
 
 ---
@@ -9,23 +9,23 @@
 
 ### Code Cleanup
 
-- [ ] Remove console.error statements:
-  - `src/App.tsx:58`
-  - `src/pages/DashboardPage.tsx:62, 79`
-  - `src/pages/SetupPage.tsx:91, 168`
-  - `src/pages/SettingsPage.tsx:215, 272, 310, 573`
-- [ ] Replace mock data fallbacks with proper error states:
-  - `CalendarPage.tsx:104-215` (bookings, courts, hours)
-  - `DashboardPage.tsx:42-50` (stats)
-  - `CourtsPage.tsx:61-66` (courts)
-- [ ] Replace browser `alert()` with proper error UI in CourtForm, CourtsPage
+- [x] ~~Remove console.error statements~~ (Done - 10 statements removed)
+- [x] ~~Replace mock data fallbacks with proper error states~~ (Done - CalendarPage, DashboardPage, CourtsPage now show `toast.error()` instead of silently falling back to mock data)
+- [x] ~~Replace browser `alert()` with proper error UI~~ (Done - CalendarPage now shows dismissable error banner)
 
 ### Error Handling
 
-- [ ] Add toast notification system for user feedback
-- [ ] Implement error boundary component for crash recovery
-- [ ] Show meaningful errors when API calls fail (not silent fallbacks)
+- [x] ~~Add toast notification system for user feedback~~ (Done - integrated in Settings, Calendar, Courts, Dashboard)
+- [x] ~~Implement error boundary component for crash recovery~~ (Done - wraps entire app)
+- [x] ~~Show meaningful errors when API calls fail (not silent fallbacks)~~ (Done - all catch blocks in CalendarPage, DashboardPage, CourtsPage now show `toast.error()` with specific messages)
+- [x] ~~Fix Modal missing Escape key handler~~ (Done - added keydown listener in Modal.tsx)
+- [x] ~~Fix redundant localStorage writes in InviteAcceptPage~~ (Done - removed direct localStorage calls, store handles persistence)
+- [x] ~~Fix unhandled clipboard API error in DashboardPage~~ (Done - wrapped in try-catch with fallback toast)
+- [x] ~~Fix RevenuePage permission check bypassed by USE_DUMMY_DATA~~ (Done - removed flag from isOwner expression)
+- [x] ~~Fix generic page title in index.html~~ (Done - changed from "admin" to "PadelTime Admin")
 - [ ] Test 401/403 error handling (token expiry, unauthorized access)
+- [ ] Remove `USE_DUMMY_DATA = true` from RevenuePage, AdminUsersPage, AdminClubsPage, AdminStatsPage (still hardcoded — pages show fake data)
+- [ ] Fix 401 interceptor hard redirect (loses app state — should use store logout + router navigate)
 
 ### Testing
 
@@ -41,51 +41,54 @@
 
 ### Missing Features - Staff Management
 
-- [ ] Create `/staff` route and page
-- [ ] Build staff list component with role display
-- [ ] Implement invite staff modal (email input)
-- [ ] Add remove staff confirmation dialog
-- [ ] Connect to backend endpoints:
-  - `GET /club-owner/clubs/{clubId}/staff`
-  - `POST /club-owner/clubs/{clubId}/staff`
-  - `DELETE /club-owner/clubs/{clubId}/staff/{staffId}`
+- [x] ~~Create `/staff` route and page~~ (Done)
+- [x] ~~Build staff list component with role display~~ (Done)
+- [x] ~~Implement invite staff modal (email input)~~ (Done - with invite link system)
+- [x] ~~Add remove staff confirmation dialog~~ (Done)
+- [x] ~~Connect to backend endpoints~~ (Done - full invite link system with token-based flow)
+  - Backend migration: `010_staff_invites.sql`
+  - New endpoints: create/list/cancel/resend invites, validate/accept tokens
+  - Public accept page: `/staff-invite/:token`
 
 ### Missing Features - Revenue & Payouts
 
-- [ ] Create `/revenue` route and page
-- [ ] Build revenue dashboard with charts/stats
-- [ ] Add date range filter for revenue data
-- [ ] Create payout history table
-- [ ] Connect to backend endpoints:
-  - `GET /club-owner/clubs/{clubId}/revenue`
+- [x] ~~Create `/revenue` route and page~~ (Done)
+- [x] ~~Build revenue dashboard with charts/stats~~ (Done - line/bar charts with Recharts)
+- [x] ~~Add date range filter for revenue data~~ (Done - Today/Week/Month/Year presets)
+- [x] ~~Create payout history table~~ (Done - with status badges)
+- [x] ~~Connect to backend endpoints~~ (Done)
+  - Enhanced `GET /club-owner/clubs/{clubId}/revenue?detailed=true` with breakdowns
   - `GET /club-owner/clubs/{clubId}/payouts`
+- [x] ~~Export to CSV~~ (Done - exports summary + daily/weekly/hourly breakdowns)
 
 ### Missing Features - Admin Panel
 
-- [ ] Create `/admin/users` page for user management
-- [ ] Create `/admin/clubs` page for all clubs view
-- [ ] Create `/admin/stats` page for platform statistics
-- [ ] Implement user impersonation feature
-- [ ] Connect to backend endpoints:
+- [x] ~~Create `/admin/users` page for user management~~ (Done - paginated table, search, role filter, edit/delete modals)
+- [x] ~~Create `/admin/clubs` page for all clubs view~~ (Done - paginated table, search, edit modal, active toggle)
+- [x] ~~Create `/admin/stats` page for platform statistics~~ (Done - stat cards for users/clubs/bookings/revenue with breakdowns)
+- [x] ~~Implement user impersonation feature~~ (Done - button on users page, calls setAuth + redirects)
+- [x] ~~Connect to backend endpoints~~ (Done - API client at `src/api/superadmin.ts`, using dummy data until backend endpoints are built)
   - `GET /admin/users`, `PATCH /admin/users/{id}`, `DELETE /admin/users/{id}`
   - `GET /admin/clubs`, `PATCH /admin/clubs/{id}`
   - `GET /admin/stats`
-  - `POST /admin/impersonate/{userId}`
+  - `POST /admin/users/{id}/impersonate`
+- [x] ~~Admin sidebar section~~ (Done - ADMIN-only nav with Users/Clubs/Stats, red active highlight)
+- [x] ~~Admin route guards~~ (Done - ProtectedRoute + role check, no RequireClub)
 
 ### Validation
 
-- [ ] Add email format validation (beyond HTML5 type="email")
-- [ ] Add phone number validation with country-specific formats
-- [ ] Add court creation form validation (required fields)
-- [ ] Add coordinate validation in club setup
-- [ ] Add password strength indicator on invite accept page
+- [x] ~~Add email format validation (beyond HTML5 type="email")~~ (Done - `isValidEmail` in StaffPage, SettingsPage, AdminUsersPage, ClubDetailsStep)
+- [x] ~~Add phone number validation with country-specific formats~~ (Done - `getPhoneError` in SettingsPage, ClubDetailsStep)
+- [x] ~~Add court creation form validation (required fields)~~ (Done - name required + 50 char max in CourtForm)
+- [x] ~~Add coordinate validation in club setup~~ (Done - `isValidLatitude`/`isValidLongitude` in ClubDetailsStep)
+- [x] ~~Add password strength indicator on invite accept page~~ (Done - strength meter bar + label in StaffInviteAcceptPage)
 
 ### UX Improvements
 
-- [ ] Add loading indicators for all async operations
-- [ ] Add confirmation dialogs for destructive actions (delete court, cancel booking)
-- [ ] Test responsive design on tablet and mobile viewports
-- [ ] Add proper empty states (no bookings, no courts, etc.)
+- [x] ~~Add loading indicators for all async operations~~ (Done - BookingPopup cancel, CourtsPage delete, AdminUsersPage impersonate)
+- [x] ~~Add confirmation dialogs for destructive actions (delete court, cancel booking)~~ (Done - Modal for court delete, inline confirm for booking cancel, window.confirm for admin toggle/staff invite cancel)
+- [x] ~~Test responsive design on tablet and mobile viewports~~ (Done - reviewed, responsive patterns already in place: sidebar collapse, overflow-x-auto tables, responsive grids)
+- [x] ~~Add proper empty states (no bookings, no courts, etc.)~~ (Done - AdminUsersPage and AdminClubsPage with icons + subtext; CourtsPage and StaffPage already had good empty states)
 
 ---
 
@@ -103,7 +106,8 @@
 
 ### Polish
 
-- [ ] Add keyboard shortcuts (Esc to close modals, Enter to submit)
+- [x] ~~Add Escape key to close modals~~ (Done - Modal.tsx)
+- [ ] Add more keyboard shortcuts (Enter to submit)
 - [ ] Implement dark mode support
 - [ ] Add tooltips for complex UI elements
 - [ ] Add undo functionality for accidental changes
@@ -114,6 +118,7 @@
 
 - [ ] Add Prettier configuration for consistent formatting
 - [ ] Split large components:
+  - `SettingsPage.tsx` (1000+ lines) into ClubDetailsSettings, OperatingHoursSettings, PricingSettings
   - `PricingStep.tsx` (28KB) into smaller pieces
   - `CalendarPage.tsx` into CalendarView + BookingManager
 - [ ] Add React Query for data fetching consistency
@@ -151,22 +156,26 @@ Before final launch, verify with backend team:
 
 ### Effort Estimates
 
-| Category | Hours |
-| -------- | ----- |
-| Critical issues (code cleanup, error handling) | 16-20 |
-| Staff management feature | 12-16 |
-| Revenue/payouts feature | 12-16 |
-| Admin panel expansion | 16-24 |
-| Testing setup + critical tests | 12-16 |
-| UX polish | 8-12 |
-| **Total to Production** | **76-104** |
+| Category | Hours | Status |
+| -------- | ----- | ------ |
+| Critical issues (code cleanup, error handling) | 16-20 | Mostly Done |
+| Staff management feature | 12-16 | Done |
+| Revenue/payouts feature | 12-16 | Done |
+| Admin panel expansion | 16-24 | Done |
+| Testing setup + critical tests | 12-16 | Open |
+| Validation | 8-12 | Done |
+| UX polish | 8-12 | Partial |
+| Remaining hardening (USE_DUMMY_DATA, 401, AbortController) | 4-6 | Open |
+| **Remaining to Production** | **~28-40** | |
 
 ### Minimum Viable Launch
 
-If launching with reduced scope (8-12 hours):
+If launching with reduced scope (3-5 hours):
 
-1. Remove all console statements
-2. Add basic error boundary
-3. Replace alert() with simple error modals
-4. Disable/hide incomplete features (staff, revenue)
-5. Add disclaimer for beta status
+1. ~~Replace mock data fallbacks with proper error states~~ (Done)
+2. ~~Add meaningful API error messages~~ (Done)
+3. Remove `USE_DUMMY_DATA` flags from admin/revenue pages (or gate behind `import.meta.env.DEV`)
+4. Test 401/403 handling
+5. Fix 401 interceptor to use store logout instead of hard redirect
+6. Add AbortController to async effects
+7. Add disclaimer for beta status

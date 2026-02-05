@@ -6,18 +6,14 @@ interface LoginResponse {
   token: string;
 }
 
-interface ClubsResponse {
-  clubs: Club[];
-}
-
 export async function login(email: string, password: string): Promise<LoginResponse> {
   const { data } = await api.post<LoginResponse>('/auth/email/login', { email, password });
   return data;
 }
 
 export async function getClubs(): Promise<Club[]> {
-  const { data } = await api.get<ClubsResponse>('/club-owner/clubs');
-  return data.clubs;
+  const { data } = await api.get<Club[]>('/club-owner/clubs');
+  return data || [];
 }
 
 export async function getCurrentUser(): Promise<User> {

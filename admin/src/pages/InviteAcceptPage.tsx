@@ -91,10 +91,6 @@ export default function InviteAcceptPage() {
         phone_number: formData.phone_number || undefined,
       });
 
-      // Store auth data
-      localStorage.setItem('token', result.token);
-      localStorage.setItem('user', JSON.stringify(result.user));
-
       setAuth(
         {
           id: result.user.id,

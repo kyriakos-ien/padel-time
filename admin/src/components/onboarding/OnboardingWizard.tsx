@@ -96,7 +96,6 @@ export default function OnboardingWizard({ onComplete }: OnboardingWizardProps) 
       // Move to success step
       setCurrentStep(5);
     } catch (err: any) {
-      console.error('Onboarding error:', err);
       setError(err.response?.data?.error || 'Failed to create club. Please try again.');
     } finally {
       setLoading(false);

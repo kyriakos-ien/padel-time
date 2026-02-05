@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Calendar, MapPin, Settings, LogOut, ChevronLeft, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, Calendar, MapPin, Users, ContactRound, DollarSign, Settings, LogOut, ChevronLeft, ChevronRight, Building2, BarChart3 } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import { useAuthStore } from '../../store/auth';
 
@@ -8,13 +8,23 @@ const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/calendar', icon: Calendar, label: 'Calendar' },
   { to: '/courts', icon: MapPin, label: 'Courts' },
+  { to: '/staff', icon: Users, label: 'Staff' },
+  { to: '/players', icon: ContactRound, label: 'Players' },
+  { to: '/revenue', icon: DollarSign, label: 'Revenue' },
   { to: '/settings', icon: Settings, label: 'Settings' },
+];
+
+const adminNavItems = [
+  { to: '/admin/users', icon: Users, label: 'Users' },
+  { to: '/admin/clubs', icon: Building2, label: 'Clubs' },
+  { to: '/admin/stats', icon: BarChart3, label: 'Platform Stats' },
 ];
 
 const SIDEBAR_COLLAPSED_KEY = 'sidebar_collapsed';
 
 export default function Sidebar() {
-  const { club, logout } = useAuthStore();
+  const { club, user, logout } = useAuthStore();
+  const isAdmin = user?.role === 'ADMIN';
   const [collapsed, setCollapsed] = useState(() => {
     const saved = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
     return saved === 'true';
@@ -74,6 +84,40 @@ export default function Sidebar() {
             </li>
           ))}
         </ul>
+
+        {/* Admin Section */}
+        {isAdmin && (
+          <>
+            <div className={cn('my-3 border-t border-border', collapsed ? 'mx-2' : 'mx-3')} />
+            {!collapsed && (
+              <p className="px-4 py-1 text-xs font-semibold text-text-tertiary uppercase tracking-wider">
+                Admin
+              </p>
+            )}
+            <ul className="space-y-1">
+              {adminNavItems.map((item) => (
+                <li key={item.to}>
+                  <NavLink
+                    to={item.to}
+                    title={collapsed ? item.label : undefined}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex items-center rounded-lg transition-colors',
+                        collapsed ? 'justify-center p-3' : 'gap-3 px-4 py-3',
+                        isActive
+                          ? 'bg-red-600 text-white'
+                          : 'text-text-secondary hover:bg-background-secondary hover:text-text'
+                      )
+                    }
+                  >
+                    <item.icon className="w-5 h-5 flex-shrink-0" />
+                    {!collapsed && <span className="font-medium">{item.label}</span>}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </nav>
 
       {/* Footer */}

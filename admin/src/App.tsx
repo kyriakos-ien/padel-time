@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuthStore } from './store/auth';
 import { getClubs } from './api/clubs';
 import Layout from './components/layout/Layout';
+import ToastContainer from './components/ui/ToastContainer';
+import ErrorBoundary from './components/ui/ErrorBoundary';
 import LoginPage from './pages/LoginPage';
 import OnboardingPage from './pages/OnboardingPage';
 import DashboardPage from './pages/DashboardPage';
@@ -13,6 +15,13 @@ import SettingsPage from './pages/SettingsPage';
 import InviteClubPage from './pages/InviteClubPage';
 import InviteAcceptPage from './pages/InviteAcceptPage';
 import SetupPage from './pages/SetupPage';
+import StaffPage from './pages/StaffPage';
+import PlayersPage from './pages/PlayersPage';
+import StaffInviteAcceptPage from './pages/StaffInviteAcceptPage';
+import RevenuePage from './pages/RevenuePage';
+import AdminUsersPage from './pages/AdminUsersPage';
+import AdminClubsPage from './pages/AdminClubsPage';
+import AdminStatsPage from './pages/AdminStatsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -46,6 +55,7 @@ function RequireClub({ children }: { children: React.ReactNode }) {
 
 function ClubsLoader({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, setClubs, setClub, club, clubs } = useAuthStore();
+  const [clubsLoaded, setClubsLoaded] = useState(false);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -55,9 +65,26 @@ function ClubsLoader({ children }: { children: React.ReactNode }) {
         if (fetchedClubs.length > 0 && !club) {
           setClub(fetchedClubs[0]);
         }
-      }).catch(console.error);
+      }).catch(() => {
+        // Auth interceptor handles 401, other errors are non-critical here
+      }).finally(() => {
+        setClubsLoaded(true);
+      });
+    } else {
+      setClubsLoaded(true);
     }
   }, [isAuthenticated, setClubs, setClub, club, clubs.length]);
+
+  if (isAuthenticated && !clubsLoaded) {
+    return (
+      <div className="h-screen flex items-center justify-center">
+        <div className="text-center">
+          <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-sm text-gray-500">Loading...</p>
+        </div>
+      </div>
+    );
+  }
 
   return <>{children}</>;
 }
@@ -77,6 +104,10 @@ function AppRoutes() {
       <Route
         path="/invite/:token"
         element={<InviteAcceptPage />}
+      />
+      <Route
+        path="/staff-invite/:token"
+        element={<StaffInviteAcceptPage />}
       />
 
       {/* Protected routes */}
@@ -105,6 +136,19 @@ function AppRoutes() {
         }
       />
 
+      {/* Admin routes (no RequireClub) */}
+      <Route
+        element={
+          <ProtectedRoute>
+            {user?.role === 'ADMIN' ? <Layout /> : <Navigate to="/" replace />}
+          </ProtectedRoute>
+        }
+      >
+        <Route path="/admin/users" element={<AdminUsersPage />} />
+        <Route path="/admin/clubs" element={<AdminClubsPage />} />
+        <Route path="/admin/stats" element={<AdminStatsPage />} />
+      </Route>
+
       {/* Main app routes (require club) */}
       <Route
         element={
@@ -118,6 +162,9 @@ function AppRoutes() {
         <Route path="/" element={<DashboardPage />} />
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/courts" element={<CourtsPage />} />
+        <Route path="/staff" element={<StaffPage />} />
+        <Route path="/players" element={<PlayersPage />} />
+        <Route path="/revenue" element={<RevenuePage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
@@ -127,12 +174,15 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <ClubsLoader>
-          <AppRoutes />
-        </ClubsLoader>
-      </BrowserRouter>
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <ClubsLoader>
+            <AppRoutes />
+          </ClubsLoader>
+        </BrowserRouter>
+        <ToastContainer />
+      </QueryClientProvider>
+    </ErrorBoundary>
   );
 }

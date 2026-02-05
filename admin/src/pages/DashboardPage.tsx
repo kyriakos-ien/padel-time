@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, Users, TrendingUp, Clock, MapPin, Plus, Mail, RefreshCw, Copy, Check } from 'lucide-react';
+import { Calendar, Users, TrendingUp, Clock, MapPin, Plus, Mail, RefreshCw } from 'lucide-react';
 import Header from '../components/layout/Header';
 import StatCard from '../components/dashboard/StatCard';
 import Card from '../components/ui/Card';
@@ -8,6 +8,7 @@ import Button from '../components/ui/Button';
 import { useAuthStore } from '../store/auth';
 import { getDashboardStats } from '../api/bookings';
 import { getPendingInvites, resendInvite } from '../api/admin';
+import { toast } from '../store/toast';
 import type { DashboardStats, PendingClub } from '../types';
 
 export default function DashboardPage() {
@@ -20,7 +21,6 @@ export default function DashboardPage() {
   const [pendingClubs, setPendingClubs] = useState<PendingClub[]>([]);
   const [pendingLoading, setPendingLoading] = useState(false);
   const [resendingId, setResendingId] = useState<string | null>(null);
-  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
   const isAdmin = user?.role === 'ADMIN';
 
@@ -38,16 +38,8 @@ export default function DashboardPage() {
     try {
       const data = await getDashboardStats(club.id);
       setStats(data);
-    } catch (error) {
-      // Use mock data for now if API doesn't exist
-      setStats({
-        bookings_today: 12,
-        bookings_week: 45,
-        bookings_month: 180,
-        utilization_today: 75,
-        most_popular_court: { name: 'Court 1', count: 8 },
-        peak_time: '18:00 - 20:00',
-      });
+    } catch {
+      toast.error('Failed to load dashboard stats');
     } finally {
       setLoading(false);
     }
@@ -58,8 +50,8 @@ export default function DashboardPage() {
     try {
       const data = await getPendingInvites();
       setPendingClubs(data.clubs);
-    } catch (error) {
-      console.error('Failed to load pending invites:', error);
+    } catch {
+      // Failed to load pending invites - non-critical, section will be empty
     } finally {
       setPendingLoading(false);
     }
@@ -69,14 +61,16 @@ export default function DashboardPage() {
     setResendingId(clubId);
     try {
       const result = await resendInvite(clubId);
-      // Copy new URL to clipboard
-      await navigator.clipboard.writeText(result.invite_url);
-      setCopiedUrl(result.invite_url);
-      setTimeout(() => setCopiedUrl(null), 3000);
+      try {
+        await navigator.clipboard.writeText(result.invite_url);
+        toast.success('Invite resent and link copied to clipboard!');
+      } catch {
+        toast.success('Invite resent successfully');
+      }
       // Refresh the list
       loadPendingInvites();
-    } catch (error) {
-      console.error('Failed to resend invite:', error);
+    } catch {
+      toast.error('Failed to resend invite');
     } finally {
       setResendingId(null);
     }
@@ -166,13 +160,6 @@ export default function DashboardPage() {
                   {pendingClubs.length} pending
                 </span>
               </div>
-
-              {copiedUrl && (
-                <div className="mb-4 p-3 bg-secondary/10 border border-secondary/20 rounded-lg flex items-center gap-2">
-                  <Check className="w-4 h-4 text-secondary" />
-                  <span className="text-sm text-secondary">New invite link copied to clipboard!</span>
-                </div>
-              )}
 
               <div className="space-y-3">
                 {pendingClubs.map((pendingClub) => (

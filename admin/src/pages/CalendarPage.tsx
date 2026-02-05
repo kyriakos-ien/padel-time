@@ -9,6 +9,7 @@ import BookingPopup from '../components/bookings/BookingPopup';
 import Button from '../components/ui/Button';
 import { useAuthStore } from '../store/auth';
 import { useClubDataStore } from '../store/clubData';
+import { toast } from '../store/toast';
 import { getCalendarBookings, createManualBooking, cancelBooking, updateBooking } from '../api/bookings';
 import { parseTimeToHour } from '../utils/date';
 import type { Court, CalendarBooking, ClubOpenHours, SlotDuration } from '../types';
@@ -100,27 +101,8 @@ export default function CalendarPage() {
       // Now load bookings for the current date
       await loadBookings();
       setInitialLoadDone(true);
-    } catch (error) {
-      // Use mock data for demo
-      setCourts([
-        { id: '1', club_id: club.id, name: 'Court 1', type: 'INDOOR', sport: 'PADEL', is_active: true, created_at: '', updated_at: '' },
-        { id: '2', club_id: club.id, name: 'Court 2', type: 'OUTDOOR', sport: 'PADEL', is_active: true, created_at: '', updated_at: '' },
-        { id: '3', club_id: club.id, name: 'Tennis Court', type: 'OUTDOOR', sport: 'TENNIS', is_active: true, created_at: '', updated_at: '' },
-      ]);
-
-      // Mock operating hours (Mon-Sat 9:00-22:00, Sun closed)
-      setOperatingHours([
-        { id: 'h1', club_id: club.id, weekday: 1, open_time: '09:00:00', close_time: '22:00:00', created_at: '' },
-        { id: 'h2', club_id: club.id, weekday: 2, open_time: '09:00:00', close_time: '22:00:00', created_at: '' },
-        { id: 'h3', club_id: club.id, weekday: 3, open_time: '09:00:00', close_time: '22:00:00', created_at: '' },
-        { id: 'h4', club_id: club.id, weekday: 4, open_time: '09:00:00', close_time: '22:00:00', created_at: '' },
-        { id: 'h5', club_id: club.id, weekday: 5, open_time: '09:00:00', close_time: '22:00:00', created_at: '' },
-        { id: 'h6', club_id: club.id, weekday: 6, open_time: '10:00:00', close_time: '20:00:00', created_at: '' },
-        // Sunday (0) is not included = closed
-      ]);
-
-      // Load mock bookings
-      await loadBookings();
+    } catch {
+      toast.error('Failed to load club data');
       setInitialLoadDone(true);
     } finally {
       setLoading(false);
@@ -133,86 +115,9 @@ export default function CalendarPage() {
     try {
       const bookingsData = await getCalendarBookings(club.id, date.toISOString().split('T')[0]);
       setBookings(bookingsData);
-    } catch (error) {
-      // Mock bookings for demo
-      const today = date.toISOString().split('T')[0];
-      setBookings([
-        {
-          id: 'b1',
-          type: 'PRIVATE',
-          user_id: 'u1',
-          club_id: club.id,
-          court_id: '1',
-          slot_id: 's1',
-          start_at: `${today}T10:00:00`,
-          end_at: `${today}T11:30:00`,
-          status: 'CONFIRMED',
-          price_total: 3000,
-          currency: 'EUR',
-          created_at: '',
-          updated_at: '',
-          customer_name: 'John Smith',
-          customer_phone: '+34612345678',
-          booking_source: 'ONLINE',
-          payment_status: 'PAID',
-        },
-        {
-          id: 'b2',
-          type: 'PRIVATE',
-          user_id: 'u2',
-          club_id: club.id,
-          court_id: '2',
-          slot_id: 's2',
-          start_at: `${today}T14:00:00`,
-          end_at: `${today}T15:30:00`,
-          status: 'CONFIRMED',
-          price_total: 3000,
-          currency: 'EUR',
-          created_at: '',
-          updated_at: '',
-          customer_name: 'Maria Garcia',
-          customer_phone: '+34698765432',
-          booking_source: 'MANUAL',
-        },
-        {
-          id: 'b3',
-          type: 'PUBLIC_EVENT',
-          user_id: 'u3',
-          club_id: club.id,
-          court_id: '3',
-          slot_id: 's3',
-          start_at: `${today}T18:00:00`,
-          end_at: `${today}T19:30:00`,
-          status: 'PENDING_PAYMENT',
-          price_total: 3000,
-          currency: 'EUR',
-          created_at: '',
-          updated_at: '',
-          customer_name: 'Open Game (2/4)',
-          customer_phone: '+34611111111',
-          booking_source: 'PENDING',
-        },
-        {
-          id: 'b4',
-          type: 'PRIVATE',
-          user_id: 'u4',
-          club_id: club.id,
-          court_id: '1',
-          slot_id: 's4',
-          start_at: `${today}T16:00:00`,
-          end_at: `${today}T17:30:00`,
-          status: 'CONFIRMED',
-          price_total: 3000,
-          currency: 'EUR',
-          created_at: '',
-          updated_at: '',
-          customer_name: 'Alex Johnson',
-          customer_phone: '+34622222222',
-          booking_source: 'ONLINE',
-          payment_status: 'PARTIAL',
-          notes: 'Needs racket rental',
-        },
-      ]);
+    } catch {
+      toast.error('Failed to load bookings');
+      setBookings([]);
     }
   };
 
@@ -240,32 +145,9 @@ export default function CalendarPage() {
     try {
       await createManualBooking(club.id, data);
       await loadBookings(); // Refresh bookings
-    } catch (error) {
-      // For demo, add to local state
-      const endTime = new Date(data.start_at);
-      endTime.setMinutes(endTime.getMinutes() + data.duration_minutes);
-
-      const newBooking: CalendarBooking = {
-        id: `b${Date.now()}`,
-        type: 'PRIVATE',
-        user_id: 'manual',
-        club_id: club.id,
-        court_id: data.court_id,
-        slot_id: `s${Date.now()}`,
-        start_at: data.start_at,
-        end_at: endTime.toISOString(),
-        status: 'CONFIRMED',
-        price_total: 0,
-        currency: 'EUR',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        customer_name: data.customer_name,
-        customer_phone: data.customer_phone,
-        booking_source: 'MANUAL',
-        notes: data.notes,
-      };
-
-      setBookings((prev) => [...prev, newBooking]);
+      toast.success('Booking created');
+    } catch {
+      toast.error('Failed to create booking');
     }
   };
 
@@ -273,9 +155,9 @@ export default function CalendarPage() {
     try {
       await cancelBooking(bookingId);
       await loadBookings();
-    } catch (error) {
-      // For demo, remove from local state
-      setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+      toast.success('Booking cancelled');
+    } catch {
+      toast.error('Failed to cancel booking');
     }
   };
 
@@ -302,7 +184,7 @@ export default function CalendarPage() {
     });
 
     if (hasConflict) {
-      alert('Cannot move booking: time slot is already occupied');
+      toast.error('Cannot move booking: time slot is already occupied');
       return;
     }
 
@@ -315,23 +197,8 @@ export default function CalendarPage() {
         start_at: newStartAt,
       });
       await loadBookings();
-    } catch (error) {
-      // For demo, update local state
-      const newEndTime = new Date(newStartAt);
-      newEndTime.setMinutes(newEndTime.getMinutes() + bookingDuration);
-
-      setBookings((prev) =>
-        prev.map((b) =>
-          b.id === bookingId
-            ? {
-                ...b,
-                court_id: newCourtId,
-                start_at: newStartAt,
-                end_at: newEndTime.toISOString(),
-              }
-            : b
-        )
-      );
+    } catch {
+      toast.error('Failed to move booking');
     }
   };
 
@@ -427,6 +294,8 @@ export default function CalendarPage() {
         onClose={() => setSelectedBooking(null)}
         onCancel={handleCancelBooking}
         courtName={selectedBooking ? getCourtName(selectedBooking.court_id) : ''}
+        clubId={club?.id}
+        onBookingUpdated={loadBookings}
       />
     </div>
   );

@@ -35,6 +35,11 @@ export default function CourtForm({ isOpen, onClose, court, defaultSport, onSubm
       return;
     }
 
+    if (name.trim().length > 50) {
+      setError('Court name must be 50 characters or less');
+      return;
+    }
+
     setLoading(true);
 
     try {

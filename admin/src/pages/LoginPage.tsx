@@ -8,7 +8,7 @@ import Card from '../components/ui/Card';
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const { setAuth, setClub } = useAuthStore();
+  const { setAuth, setClub, setClubs } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -29,13 +29,19 @@ export default function LoginPage() {
         return;
       }
 
-      setAuth(user, token);
+      // Store token in localStorage so API calls are authenticated,
+      // but don't set auth state yet (that triggers redirect before clubs load)
+      localStorage.setItem('token', token);
 
-      // Fetch clubs and set the first one
+      // Fetch clubs before triggering auth state to avoid onboarding flash
       const clubs = await getClubs();
+
+      // Now set everything at once — auth state triggers the redirect
+      setClubs(clubs);
       if (clubs.length > 0) {
         setClub(clubs[0]);
       }
+      setAuth(user, token);
 
       navigate('/');
     } catch (err: unknown) {

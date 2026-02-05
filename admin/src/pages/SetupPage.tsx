@@ -87,8 +87,7 @@ export default function SetupPage() {
           edits[court.id] = { name: court.name, type: court.type };
         });
         setCourtEdits(edits);
-      } catch (err) {
-        console.error('Failed to load setup data:', err);
+      } catch {
         setError('Failed to load your club data. Please try refreshing.');
       } finally {
         setLoading(false);
@@ -165,7 +164,6 @@ export default function SetupPage() {
       // Move to success step
       setCurrentStep(4);
     } catch (err: any) {
-      console.error('Setup error:', err);
       setError(err.response?.data?.error?.message || 'Failed to save settings. Please try again.');
     } finally {
       setSaving(false);

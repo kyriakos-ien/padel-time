@@ -1,14 +1,16 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import Header from '../components/layout/Header';
 import CourtCard from '../components/courts/CourtCard';
 import CourtForm from '../components/courts/CourtForm';
 import Button from '../components/ui/Button';
+import Modal from '../components/ui/Modal';
 import { PadelRacketIcon, TennisRacketIcon } from '../components/icons/SportIcons';
 import { cn } from '../utils/cn';
 import { useAuthStore } from '../store/auth';
 import { useClubDataStore } from '../store/clubData';
 import { getCourts, createCourt, updateCourt, deleteCourt } from '../api/courts';
+import { toast } from '../store/toast';
 import type { Court, SportType } from '../types';
 
 type SportFilter = 'ALL' | 'PADEL' | 'TENNIS';
@@ -23,6 +25,9 @@ export default function CourtsPage() {
   const [formKey, setFormKey] = useState(0);
   const [sportFilter, setSportFilter] = useState<SportFilter>('ALL');
   const [showInactive, setShowInactive] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [courtToDelete, setCourtToDelete] = useState<Court | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Filter courts based on sport and active status
   const filteredCourts = useMemo(() => {
@@ -57,13 +62,8 @@ export default function CourtsPage() {
     try {
       const data = await getCourts(club.id);
       setCourts(data);
-    } catch (error) {
-      // Mock data for demo
-      setCourts([
-        { id: '1', club_id: club.id, name: 'Court 1', type: 'INDOOR', sport: 'PADEL', is_active: true, created_at: '', updated_at: '' },
-        { id: '2', club_id: club.id, name: 'Court 2', type: 'OUTDOOR', sport: 'PADEL', is_active: true, created_at: '', updated_at: '' },
-        { id: '3', club_id: club.id, name: 'Tennis Court', type: 'OUTDOOR', sport: 'TENNIS', is_active: true, created_at: '', updated_at: '' },
-      ]);
+    } catch {
+      toast.error('Failed to load courts');
     } finally {
       setLoading(false);
     }
@@ -77,21 +77,9 @@ export default function CourtsPage() {
       const updatedCourts = await getCourts(club.id);
       setCourts(updatedCourts);
       updateCourtsCache(updatedCourts);
-    } catch (error) {
-      // For demo, add to local state
-      const newCourt: Court = {
-        id: `c${Date.now()}`,
-        club_id: club.id,
-        name: data.name,
-        type: data.type,
-        sport: data.sport,
-        is_active: true,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      const updatedCourts = [...courts, newCourt];
-      setCourts(updatedCourts);
-      updateCourtsCache(updatedCourts);
+      toast.success(`Court "${data.name}" created`);
+    } catch {
+      toast.error('Failed to create court');
     }
   };
 
@@ -104,34 +92,35 @@ export default function CourtsPage() {
       const updatedCourts = await getCourts(club.id);
       setCourts(updatedCourts);
       updateCourtsCache(updatedCourts);
-    } catch (error) {
-      // For demo, update local state (preserve sport)
-      const updatedCourts = courts.map((c) =>
-        c.id === editingCourt.id
-          ? { ...c, name: data.name, type: data.type }
-          : c
-      );
-      setCourts(updatedCourts);
-      updateCourtsCache(updatedCourts);
+      toast.success('Court updated');
+    } catch {
+      toast.error('Failed to update court');
     }
 
     setEditingCourt(null);
   };
 
-  const handleDelete = async (courtId: string) => {
-    if (!window.confirm('Are you sure you want to delete this court?')) return;
-    if (!club) return;
+  const handleDeleteClick = (court: Court) => {
+    setCourtToDelete(court);
+    setDeleteModalOpen(true);
+  };
 
+  const handleDeleteConfirm = async () => {
+    if (!courtToDelete || !club) return;
+
+    setDeleting(true);
     try {
-      await deleteCourt(courtId);
+      await deleteCourt(courtToDelete.id);
       const updatedCourts = await getCourts(club.id);
       setCourts(updatedCourts);
       updateCourtsCache(updatedCourts);
-    } catch (error) {
-      // For demo, remove from local state
-      const updatedCourts = courts.filter((c) => c.id !== courtId);
-      setCourts(updatedCourts);
-      updateCourtsCache(updatedCourts);
+      toast.success('Court deleted');
+      setDeleteModalOpen(false);
+      setCourtToDelete(null);
+    } catch {
+      toast.error('Failed to delete court');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -241,7 +230,7 @@ export default function CourtsPage() {
                 key={court.id}
                 court={court}
                 onEdit={() => handleEdit(court)}
-                onDelete={() => handleDelete(court.id)}
+                onDelete={() => handleDeleteClick(court)}
               />
             ))}
           </div>
@@ -256,6 +245,30 @@ export default function CourtsPage() {
         defaultSport={sportFilter !== 'ALL' ? sportFilter : undefined}
         onSubmit={editingCourt ? handleUpdate : handleCreate}
       />
+
+      <Modal
+        isOpen={deleteModalOpen}
+        onClose={() => { setDeleteModalOpen(false); setCourtToDelete(null); }}
+        title="Delete Court"
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-text-secondary">
+            Are you sure you want to delete{' '}
+            <span className="font-semibold text-text">{courtToDelete?.name}</span>?
+            This action cannot be undone and will remove all associated bookings.
+          </p>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="ghost" onClick={() => { setDeleteModalOpen(false); setCourtToDelete(null); }}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={handleDeleteConfirm} loading={deleting}>
+              <Trash2 className="w-4 h-4 mr-2" />
+              Delete
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

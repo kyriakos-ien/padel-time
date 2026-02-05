@@ -130,6 +130,9 @@ export interface ClubGuest {
     phone: string;
     email: string | null;
     notes: string | null;
+    level: number | null;
+    gender: Gender | null;
+    linked_user_id: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -174,7 +177,8 @@ export interface Event {
 export interface EventParticipant {
     id: string;
     event_id: string;
-    user_id: string;
+    user_id: string | null;
+    guest_id: string | null;
     team: ParticipantTeam | null;
     status: ParticipantStatus;
     payment_id: string | null;
@@ -236,6 +240,19 @@ export interface ClubStaff {
     club_id: string;
     user_id: string;
     invited_by_user_id: string | null;
+    created_at: string;
+}
+
+export interface StaffInvite {
+    id: string;
+    club_id: string;
+    invited_email: string;
+    invite_token: string;
+    invite_token_expires_at: string;
+    invited_at: string;
+    invited_by_user_id: string;
+    accepted_at: string | null;
+    accepted_by_user_id: string | null;
     created_at: string;
 }
 

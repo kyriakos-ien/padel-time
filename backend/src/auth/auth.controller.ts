@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../utils/errors';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import * as authService from './auth.service';
+import * as clubOwnerService from '../club-owner/club-owner.service';
 
 const router = Router();
 
@@ -231,6 +232,47 @@ router.post('/invite/accept', asyncHandler(async (req, res) => {
         user: result.user,
         token: result.token,
         message: 'Account created successfully. Please complete your club setup.'
+    });
+}));
+
+// ============================================
+// Staff Invite Endpoints (Public)
+// ============================================
+
+/**
+ * GET /auth/staff-invite/:token
+ * Validate a staff invite token (public endpoint)
+ */
+router.get('/staff-invite/:token', asyncHandler(async (req, res) => {
+    const result = await clubOwnerService.validateStaffInviteToken(req.params.token);
+    res.json(result);
+}));
+
+const acceptStaffInviteSchema = z.object({
+    token: z.string().uuid(),
+    password: z.string().min(8).optional(),
+    first_name: z.string().min(1).max(100).optional(),
+    last_name: z.string().min(1).max(100).optional(),
+});
+
+/**
+ * POST /auth/staff-invite/accept
+ * Accept a staff invite (public endpoint)
+ */
+router.post('/staff-invite/accept', asyncHandler(async (req, res) => {
+    const data = acceptStaffInviteSchema.parse(req.body);
+
+    const result = await clubOwnerService.acceptStaffInvite(data);
+
+    res.json({
+        success: true,
+        user: result.user,
+        token: result.token,
+        club: result.club,
+        isNewUser: result.isNewUser,
+        message: result.isNewUser
+            ? 'Account created successfully. You now have staff access.'
+            : 'You now have staff access to this club.'
     });
 }));
 

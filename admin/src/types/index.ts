@@ -99,6 +99,7 @@ export interface CalendarBooking extends Booking {
   customer_name: string;
   booking_source: 'MANUAL' | 'ONLINE' | 'PENDING';
   payment_status?: PaymentStatus;
+  event_id?: string;
 }
 
 export interface PricingRule {
@@ -187,4 +188,216 @@ export interface OnboardingPricing {
     end_time: string;
     price: number;
   }>;
+}
+
+// Staff types
+export interface ClubStaff {
+  id: string;
+  club_id: string;
+  user_id: string;
+  invited_by_user_id: string | null;
+  created_at: string;
+  user?: {
+    id: string;
+    first_name: string;
+    last_name: string;
+    email: string | null;
+  };
+}
+
+export interface StaffInvite {
+  id: string;
+  club_id: string;
+  invited_email: string;
+  invite_token: string | null;
+  invite_token_expires_at: string;
+  invited_at: string;
+  invited_by_user_id: string;
+  accepted_at: string | null;
+  accepted_by_user_id: string | null;
+  created_at: string;
+  invited_by?: {
+    id: string;
+    first_name: string;
+    last_name: string;
+  };
+}
+
+export interface StaffInviteValidation {
+  valid: boolean;
+  expired?: boolean;
+  club?: {
+    id: string;
+    name: string;
+    city: string;
+    country: string;
+  };
+  invited_email?: string;
+}
+
+// Admin types
+export interface AdminUser {
+  id: string;
+  first_name: string;
+  last_name: string;
+  email: string | null;
+  phone: string | null;
+  gender: string | null;
+  role: UserRole;
+  level: number | null;
+  points: number;
+  trust_score: number;
+  bookings_count: number;
+  events_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminClub {
+  id: string;
+  name: string;
+  city: string;
+  country: string;
+  is_active: boolean;
+  owner_user_id: string;
+  owner_name: string;
+  owner_email: string | null;
+  courts_count: number;
+  bookings_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlatformStats {
+  users: {
+    total: number;
+    players: number;
+    club_owners: number;
+    admins: number;
+    new_this_month: number;
+  };
+  clubs: {
+    total: number;
+    active: number;
+  };
+  bookings: {
+    total: number;
+    confirmed: number;
+    pending: number;
+    this_month: number;
+  };
+  revenue: {
+    total: number;
+    this_month: number;
+    currency: string;
+  };
+}
+
+// Revenue & Payouts types
+export type PayoutStatus = 'PENDING' | 'PAID' | 'FAILED';
+
+export interface RevenueStats {
+  total_bookings: number;
+  total_revenue: number;
+  confirmed_bookings: number;
+  cancelled_bookings: number;
+  currency: string;
+}
+
+export interface DetailedRevenueStats extends RevenueStats {
+  revenue_by_type: {
+    online: number;
+    manual: number;
+  };
+  bookings_by_type: {
+    online: number;
+    manual: number;
+  };
+  previous_period: {
+    total_revenue: number;
+    total_bookings: number;
+  } | null;
+  daily_breakdown: Array<{
+    date: string;
+    revenue: number;
+    bookings: number;
+  }>;
+  hourly_breakdown: Array<{
+    hour: number;
+    revenue: number;
+    bookings: number;
+  }>;
+  weekday_breakdown: Array<{
+    weekday: number;
+    revenue: number;
+    bookings: number;
+  }>;
+}
+
+export interface Payout {
+  id: string;
+  club_id: string;
+  week_start: string;
+  week_end: string;
+  amount_gross: number;
+  amount_platform_fee: number;
+  amount_net: number;
+  status: PayoutStatus;
+  stripe_transfer_id: string | null;
+  created_at: string;
+}
+
+// Club Players types
+export type Gender = 'MALE' | 'FEMALE';
+
+export interface ClubPlayer {
+  id: string;
+  club_id: string;
+  name: string;
+  phone: string;
+  email: string | null;
+  notes: string | null;
+  level: number | null;
+  gender: Gender | null;
+  linked_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PaginatedPlayers {
+  players: ClubPlayer[];
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+}
+
+export interface ImportResult {
+  imported: number;
+  skipped: number;
+  errors: string[];
+}
+
+export interface EventParticipant {
+  id: string;
+  user_id: string | null;
+  guest_id: string | null;
+  status: string;
+  name: string;
+  level: number | null;
+  gender: string | null;
+}
+
+export interface EventDetails {
+  id: string;
+  booking_id: string;
+  status: string;
+  gender_rule: string;
+  match_type: string;
+  required_level: number;
+  slots_total: number;
+  slots_filled: number;
+  male_count: number;
+  female_count: number;
+  participants: EventParticipant[];
 }

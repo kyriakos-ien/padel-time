@@ -80,3 +80,8 @@ COMMENT ON FUNCTION check_club_access IS 'Check if a user has access to a club a
 -- ============================================================================
 COMMENT ON TABLE club_staff IS 'Staff members who can manage club bookings and pricing (but not revenue/courts)';
 COMMENT ON COLUMN club_staff.invited_by_user_id IS 'The club owner who invited this staff member';
+
+-- ============================================================================
+-- 4. Grant service_role access (table created after initial GRANT ALL)
+-- ============================================================================
+GRANT ALL ON TABLE club_staff TO service_role;

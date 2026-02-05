@@ -1,17 +1,62 @@
-import { X, Phone, Clock, MapPin, FileText } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { X, Phone, Clock, MapPin, FileText, Users, UserPlus } from 'lucide-react';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
+import PlayerPickerModal from '../players/PlayerPickerModal';
 import { formatTime } from '../../utils/date';
-import type { CalendarBooking } from '../../types';
+import { getEventDetails } from '../../api/players';
+import type { CalendarBooking, EventDetails } from '../../types';
 
 interface BookingPopupProps {
   booking: CalendarBooking | null;
   onClose: () => void;
   onCancel: (bookingId: string) => Promise<void>;
   courtName: string;
+  clubId?: string;
+  onBookingUpdated?: () => void;
 }
 
-export default function BookingPopup({ booking, onClose, onCancel, courtName }: BookingPopupProps) {
+export default function BookingPopup({ booking, onClose, onCancel, courtName, clubId, onBookingUpdated }: BookingPopupProps) {
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const confirmTimerRef = useRef<ReturnType<typeof setTimeout>>();
+
+  // Event details state
+  const [eventDetails, setEventDetails] = useState<EventDetails | null>(null);
+  const [loadingEvent, setLoadingEvent] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  // Reset state when booking changes
+  useEffect(() => {
+    setConfirmingCancel(false);
+    setCancelling(false);
+    setEventDetails(null);
+    setPickerOpen(false);
+    return () => {
+      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
+    };
+  }, [booking]);
+
+  // Load event details for open games
+  useEffect(() => {
+    if (booking?.booking_source === 'PENDING' && booking.event_id && clubId) {
+      loadEventDetails();
+    }
+  }, [booking, clubId]);
+
+  const loadEventDetails = async () => {
+    if (!booking?.event_id || !clubId) return;
+    setLoadingEvent(true);
+    try {
+      const details = await getEventDetails(clubId, booking.event_id);
+      setEventDetails(details);
+    } catch {
+      // Non-critical, just don't show event info
+    } finally {
+      setLoadingEvent(false);
+    }
+  };
+
   if (!booking) return null;
 
   const getSourceBadge = () => {
@@ -43,10 +88,26 @@ export default function BookingPopup({ booking, onClose, onCancel, courtName }: 
   };
 
   const handleCancel = async () => {
-    if (window.confirm('Are you sure you want to cancel this booking?')) {
+    if (!confirmingCancel) {
+      setConfirmingCancel(true);
+      confirmTimerRef.current = setTimeout(() => setConfirmingCancel(false), 3000);
+      return;
+    }
+
+    if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
+    setCancelling(true);
+    try {
       await onCancel(booking.id);
       onClose();
+    } finally {
+      setCancelling(false);
+      setConfirmingCancel(false);
     }
+  };
+
+  const handlePlayerAdded = () => {
+    loadEventDetails();
+    onBookingUpdated?.();
   };
 
   return (
@@ -103,12 +164,76 @@ export default function BookingPopup({ booking, onClose, onCancel, courtName }: 
             )}
           </div>
 
+          {/* Event Participants Section */}
+          {booking.booking_source === 'PENDING' && (
+            <div className="pt-3 border-t border-border">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-text-secondary" />
+                  <span className="font-medium text-text">
+                    Players ({eventDetails?.slots_filled ?? '?'}/{eventDetails?.slots_total ?? 4})
+                  </span>
+                </div>
+                {eventDetails && eventDetails.status === 'OPEN' && clubId && booking.event_id && (
+                  <Button
+                    size="sm"
+                    onClick={() => setPickerOpen(true)}
+                  >
+                    <UserPlus className="w-4 h-4 mr-1" />
+                    Add Player
+                  </Button>
+                )}
+              </div>
+
+              {loadingEvent ? (
+                <p className="text-sm text-text-tertiary">Loading event details...</p>
+              ) : eventDetails ? (
+                <>
+                  <div className="flex items-center gap-2 mb-2">
+                    <Badge variant="primary">Level {eventDetails.required_level}</Badge>
+                    <Badge variant={eventDetails.gender_rule === 'MIXED' ? 'warning' : 'default'}>
+                      {eventDetails.gender_rule}
+                    </Badge>
+                  </div>
+
+                  {eventDetails.participants.length > 0 ? (
+                    <div className="space-y-2">
+                      {eventDetails.participants.map((p) => (
+                        <div
+                          key={p.id}
+                          className="flex items-center gap-3 p-2 bg-background-secondary rounded-lg"
+                        >
+                          <div className="w-7 h-7 bg-primary/10 rounded-full flex items-center justify-center">
+                            <span className="text-primary text-xs font-semibold">
+                              {p.name[0]?.toUpperCase()}
+                            </span>
+                          </div>
+                          <span className="text-sm text-text flex-1">{p.name}</span>
+                          {p.level && (
+                            <Badge variant="primary">{p.level}</Badge>
+                          )}
+                          {p.gender && (
+                            <span className="text-xs text-text-tertiary">
+                              {p.gender === 'MALE' ? 'M' : 'F'}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-text-tertiary">No participants yet</p>
+                  )}
+                </>
+              ) : null}
+            </div>
+          )}
+
           {booking.booking_source === 'ONLINE' && (
             <div className="pt-2 border-t border-border">
               <div className="flex items-center justify-between">
                 <span className="text-text-secondary">Total</span>
                 <span className="text-lg font-semibold text-text">
-                  €{(booking.price_total / 100).toFixed(2)}
+                  {'\u20AC'}{(booking.price_total / 100).toFixed(2)}
                 </span>
               </div>
             </div>
@@ -128,12 +253,25 @@ export default function BookingPopup({ booking, onClose, onCancel, courtName }: 
               variant="danger"
               className="flex-1"
               onClick={handleCancel}
+              loading={cancelling}
             >
-              Cancel Booking
+              {confirmingCancel ? 'Confirm Cancel?' : 'Cancel Booking'}
             </Button>
           )}
         </div>
       </div>
+
+      {/* Player Picker Modal */}
+      {eventDetails && clubId && booking.event_id && (
+        <PlayerPickerModal
+          isOpen={pickerOpen}
+          onClose={() => setPickerOpen(false)}
+          clubId={clubId}
+          eventId={booking.event_id}
+          event={eventDetails}
+          onPlayerAdded={handlePlayerAdded}
+        />
+      )}
     </>
   );
 }

@@ -1,6 +1,7 @@
 import supabase from '../db/client';
 import { BadRequestError, NotFoundError, ForbiddenError, ConflictError } from '../utils/errors';
-import { Club, Court, ClubOpenHours, PricingRule, CourtType, SportType, SlotDuration, Booking, ClubGuest, ClubStaff } from '../types/database';
+import { Club, Court, ClubOpenHours, PricingRule, CourtType, SportType, SlotDuration, Booking, ClubGuest, ClubStaff, StaffInvite, Gender } from '../types/database';
+import { randomUUID } from 'crypto';
 import { createAuditLog } from '../utils/audit';
 import { calculateSlotPrice } from '../payments/pricing.service';
 import { logger } from '../utils/logger';
@@ -532,6 +533,7 @@ interface BookingWithDetails {
     court: { id: string; name: string };
     user: { id: string; first_name: string; last_name: string } | null;
     guest: { id: string; name: string; phone: string } | null;
+    event_id?: string;
 }
 
 export async function getClubBookings(
@@ -590,6 +592,41 @@ interface RevenueStats {
     confirmed_bookings: number;
     cancelled_bookings: number;
     currency: string;
+}
+
+interface DetailedRevenueStats extends RevenueStats {
+    // By booking type
+    revenue_by_type: {
+        online: number;  // PRIVATE + PUBLIC_EVENT
+        manual: number;  // MANUAL
+    };
+    bookings_by_type: {
+        online: number;
+        manual: number;
+    };
+    // Previous period comparison
+    previous_period: {
+        total_revenue: number;
+        total_bookings: number;
+    } | null;
+    // Daily breakdown for charts
+    daily_breakdown: Array<{
+        date: string;
+        revenue: number;
+        bookings: number;
+    }>;
+    // Hourly breakdown for peak analysis
+    hourly_breakdown: Array<{
+        hour: number;
+        revenue: number;
+        bookings: number;
+    }>;
+    // Day of week breakdown
+    weekday_breakdown: Array<{
+        weekday: number;
+        revenue: number;
+        bookings: number;
+    }>;
 }
 
 export async function getClubRevenue(
@@ -1155,7 +1192,8 @@ export async function getClubBookingsWithAccess(
             id, type, status, start_at, end_at, price_total, currency, created_at,
             courts!inner(id, name),
             users(id, first_name, last_name),
-            club_guests(id, name, phone)
+            club_guests(id, name, phone),
+            events(id, status, slots_filled, slots_total)
         `)
         .eq('club_id', clubId)
         .order('start_at', { ascending: false });
@@ -1176,19 +1214,23 @@ export async function getClubBookingsWithAccess(
         throw new BadRequestError(`Failed to fetch bookings: ${error.message}`);
     }
 
-    return (bookings || []).map((b: any) => ({
-        id: b.id,
-        type: b.type,
-        status: b.status,
-        start_at: b.start_at,
-        end_at: b.end_at,
-        price_total: b.price_total,
-        currency: b.currency,
-        created_at: b.created_at,
-        court: { id: b.courts.id, name: b.courts.name },
-        user: b.users ? { id: b.users.id, first_name: b.users.first_name, last_name: b.users.last_name } : null,
-        guest: b.club_guests ? { id: b.club_guests.id, name: b.club_guests.name, phone: b.club_guests.phone } : null
-    }));
+    return (bookings || []).map((b: any) => {
+        const event = Array.isArray(b.events) ? b.events[0] : b.events;
+        return {
+            id: b.id,
+            type: b.type,
+            status: b.status,
+            start_at: b.start_at,
+            end_at: b.end_at,
+            price_total: b.price_total,
+            currency: b.currency,
+            created_at: b.created_at,
+            court: { id: b.courts.id, name: b.courts.name },
+            user: b.users ? { id: b.users.id, first_name: b.users.first_name, last_name: b.users.last_name } : null,
+            guest: b.club_guests ? { id: b.club_guests.id, name: b.club_guests.name, phone: b.club_guests.phone } : null,
+            event_id: event?.id || undefined,
+        };
+    });
 }
 
 interface CreateManualBookingWithAccessParams {
@@ -1341,11 +1383,11 @@ export async function createManualBookingWithAccess(params: CreateManualBookingW
 
 export async function getClubRevenueWithAccess(
     clubId: string,
-    options: { from?: string; to?: string } = {}
-): Promise<RevenueStats> {
+    options: { from?: string; to?: string; detailed?: boolean } = {}
+): Promise<RevenueStats | DetailedRevenueStats> {
     let query = supabase
         .from('bookings')
-        .select('status, price_total, currency')
+        .select('status, price_total, currency, type, start_at')
         .eq('club_id', clubId);
 
     if (options.from) {
@@ -1381,7 +1423,116 @@ export async function getClubRevenueWithAccess(
         }
     }
 
-    return stats;
+    // Return basic stats if detailed not requested
+    if (!options.detailed) {
+        return stats;
+    }
+
+    // Calculate detailed stats
+    const detailedStats: DetailedRevenueStats = {
+        ...stats,
+        revenue_by_type: { online: 0, manual: 0 },
+        bookings_by_type: { online: 0, manual: 0 },
+        previous_period: null,
+        daily_breakdown: [],
+        hourly_breakdown: [],
+        weekday_breakdown: []
+    };
+
+    // Maps for aggregation
+    const dailyMap = new Map<string, { revenue: number; bookings: number }>();
+    const hourlyMap = new Map<number, { revenue: number; bookings: number }>();
+    const weekdayMap = new Map<number, { revenue: number; bookings: number }>();
+
+    // Initialize hourly (0-23) and weekday (0-6) maps
+    for (let h = 0; h < 24; h++) {
+        hourlyMap.set(h, { revenue: 0, bookings: 0 });
+    }
+    for (let d = 0; d < 7; d++) {
+        weekdayMap.set(d, { revenue: 0, bookings: 0 });
+    }
+
+    for (const booking of bookings || []) {
+        if (booking.status !== 'CONFIRMED') continue;
+
+        const isManual = booking.type === 'MANUAL';
+        const revenue = booking.price_total;
+
+        // By type
+        if (isManual) {
+            detailedStats.revenue_by_type.manual += revenue;
+            detailedStats.bookings_by_type.manual++;
+        } else {
+            detailedStats.revenue_by_type.online += revenue;
+            detailedStats.bookings_by_type.online++;
+        }
+
+        // Parse date for breakdowns
+        const startDate = new Date(booking.start_at);
+        const dateStr = startDate.toISOString().split('T')[0];
+        const hour = startDate.getUTCHours();
+        const weekday = startDate.getUTCDay();
+
+        // Daily
+        const dailyEntry = dailyMap.get(dateStr) || { revenue: 0, bookings: 0 };
+        dailyEntry.revenue += revenue;
+        dailyEntry.bookings++;
+        dailyMap.set(dateStr, dailyEntry);
+
+        // Hourly
+        const hourlyEntry = hourlyMap.get(hour)!;
+        hourlyEntry.revenue += revenue;
+        hourlyEntry.bookings++;
+
+        // Weekday
+        const weekdayEntry = weekdayMap.get(weekday)!;
+        weekdayEntry.revenue += revenue;
+        weekdayEntry.bookings++;
+    }
+
+    // Convert maps to arrays
+    detailedStats.daily_breakdown = Array.from(dailyMap.entries())
+        .map(([date, data]) => ({ date, ...data }))
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+    detailedStats.hourly_breakdown = Array.from(hourlyMap.entries())
+        .map(([hour, data]) => ({ hour, ...data }))
+        .sort((a, b) => a.hour - b.hour);
+
+    detailedStats.weekday_breakdown = Array.from(weekdayMap.entries())
+        .map(([weekday, data]) => ({ weekday, ...data }))
+        .sort((a, b) => a.weekday - b.weekday);
+
+    // Calculate previous period for comparison
+    if (options.from && options.to) {
+        const fromDate = new Date(options.from);
+        const toDate = new Date(options.to);
+        const periodMs = toDate.getTime() - fromDate.getTime();
+        const prevFrom = new Date(fromDate.getTime() - periodMs).toISOString();
+        const prevTo = new Date(fromDate.getTime() - 1).toISOString();
+
+        const { data: prevBookings } = await supabase
+            .from('bookings')
+            .select('status, price_total')
+            .eq('club_id', clubId)
+            .gte('start_at', prevFrom)
+            .lte('start_at', prevTo);
+
+        if (prevBookings && prevBookings.length > 0) {
+            detailedStats.previous_period = {
+                total_revenue: 0,
+                total_bookings: 0
+            };
+            for (const booking of prevBookings) {
+                detailedStats.previous_period.total_bookings++;
+                if (booking.status === 'CONFIRMED') {
+                    detailedStats.previous_period.total_revenue += booking.price_total;
+                }
+            }
+        }
+    }
+
+    return detailedStats;
 }
 
 export async function getClubPayoutsWithAccess(clubId: string): Promise<any[]> {
@@ -1538,8 +1689,926 @@ export async function removeStaff(clubId: string, staffId: string): Promise<void
 }
 
 // ============================================
+// Staff Invites (Token-Based)
+// ============================================
+
+const STAFF_INVITE_EXPIRY_DAYS = 7;
+
+interface CreateStaffInviteParams {
+    clubId: string;
+    email: string;
+    invitedByUserId: string;
+}
+
+interface StaffInviteWithInviter extends StaffInvite {
+    invited_by?: {
+        id: string;
+        first_name: string;
+        last_name: string;
+    };
+}
+
+/**
+ * Create a staff invite with email and token
+ */
+export async function createStaffInvite(params: CreateStaffInviteParams): Promise<{ invite: StaffInvite; invite_url: string }> {
+    const { clubId, email, invitedByUserId } = params;
+    const normalizedEmail = email.toLowerCase().trim();
+
+    // Check if email already has a pending invite for this club
+    const { data: existingInvite } = await supabase
+        .from('staff_invites')
+        .select('id')
+        .eq('club_id', clubId)
+        .ilike('invited_email', normalizedEmail)
+        .is('accepted_at', null)
+        .single();
+
+    if (existingInvite) {
+        throw new ConflictError('An invite is already pending for this email');
+    }
+
+    // Check if this email is already staff at this club
+    const { data: existingStaff } = await supabase
+        .from('club_staff')
+        .select('id, users!inner(email)')
+        .eq('club_id', clubId)
+        .single();
+
+    // Check via users table join
+    const { data: userWithEmail } = await supabase
+        .from('users')
+        .select('id')
+        .ilike('email', normalizedEmail)
+        .is('deleted_at', null)
+        .single();
+
+    if (userWithEmail) {
+        const { data: alreadyStaff } = await supabase
+            .from('club_staff')
+            .select('id')
+            .eq('club_id', clubId)
+            .eq('user_id', userWithEmail.id)
+            .single();
+
+        if (alreadyStaff) {
+            throw new ConflictError('This user is already staff at this club');
+        }
+
+        // Check if they're the owner
+        const { data: club } = await supabase
+            .from('clubs')
+            .select('owner_user_id')
+            .eq('id', clubId)
+            .single();
+
+        if (club?.owner_user_id === userWithEmail.id) {
+            throw new BadRequestError('Cannot invite the club owner as staff');
+        }
+    }
+
+    // Generate token and expiry
+    const inviteToken = randomUUID();
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + STAFF_INVITE_EXPIRY_DAYS);
+
+    // Create invite
+    const { data: invite, error } = await supabase
+        .from('staff_invites')
+        .insert({
+            club_id: clubId,
+            invited_email: normalizedEmail,
+            invite_token: inviteToken,
+            invite_token_expires_at: expiresAt.toISOString(),
+            invited_by_user_id: invitedByUserId,
+        })
+        .select()
+        .single();
+
+    if (error || !invite) {
+        throw new BadRequestError(`Failed to create staff invite: ${error?.message}`);
+    }
+
+    await createAuditLog({
+        actor_user_id: invitedByUserId,
+        action: 'STAFF_INVITE_CREATED',
+        entity_type: 'staff_invite',
+        entity_id: invite.id,
+        metadata: { club_id: clubId, invited_email: normalizedEmail }
+    });
+
+    const baseUrl = process.env.ADMIN_PANEL_URL || 'http://localhost:5173';
+    const inviteUrl = `${baseUrl}/staff-invite/${inviteToken}`;
+
+    logger.info(`Staff invite created for ${normalizedEmail} to club ${clubId}`);
+
+    return { invite, invite_url: inviteUrl };
+}
+
+/**
+ * Get pending staff invites for a club
+ */
+export async function getStaffInvites(clubId: string): Promise<StaffInviteWithInviter[]> {
+    const { data: invites, error } = await supabase
+        .from('staff_invites')
+        .select(`
+            *,
+            invited_by:users!staff_invites_invited_by_user_id_fkey(id, first_name, last_name)
+        `)
+        .eq('club_id', clubId)
+        .is('accepted_at', null)
+        .order('created_at', { ascending: false });
+
+    if (error) {
+        throw new BadRequestError(`Failed to fetch staff invites: ${error.message}`);
+    }
+
+    return invites || [];
+}
+
+/**
+ * Cancel a pending staff invite
+ */
+export async function cancelStaffInvite(clubId: string, inviteId: string): Promise<void> {
+    const { data: invite, error: fetchError } = await supabase
+        .from('staff_invites')
+        .select('*')
+        .eq('id', inviteId)
+        .eq('club_id', clubId)
+        .is('accepted_at', null)
+        .single();
+
+    if (fetchError || !invite) {
+        throw new NotFoundError('Pending invite not found');
+    }
+
+    const { error } = await supabase
+        .from('staff_invites')
+        .delete()
+        .eq('id', inviteId);
+
+    if (error) {
+        throw new BadRequestError(`Failed to cancel invite: ${error.message}`);
+    }
+
+    await createAuditLog({
+        actor_user_id: null,
+        action: 'STAFF_INVITE_CANCELLED',
+        entity_type: 'staff_invite',
+        entity_id: inviteId,
+        metadata: { club_id: clubId, invited_email: invite.invited_email }
+    });
+
+    logger.info(`Staff invite cancelled: ${invite.invited_email} for club ${clubId}`);
+}
+
+/**
+ * Resend a staff invite (generates new token)
+ */
+export async function resendStaffInvite(clubId: string, inviteId: string): Promise<{ invite: StaffInvite; invite_url: string }> {
+    const { data: existingInvite, error: fetchError } = await supabase
+        .from('staff_invites')
+        .select('*')
+        .eq('id', inviteId)
+        .eq('club_id', clubId)
+        .is('accepted_at', null)
+        .single();
+
+    if (fetchError || !existingInvite) {
+        throw new NotFoundError('Pending invite not found');
+    }
+
+    // Generate new token
+    const newToken = randomUUID();
+    const newExpiry = new Date();
+    newExpiry.setDate(newExpiry.getDate() + STAFF_INVITE_EXPIRY_DAYS);
+
+    const { data: invite, error } = await supabase
+        .from('staff_invites')
+        .update({
+            invite_token: newToken,
+            invite_token_expires_at: newExpiry.toISOString(),
+        })
+        .eq('id', inviteId)
+        .select()
+        .single();
+
+    if (error || !invite) {
+        throw new BadRequestError(`Failed to resend invite: ${error?.message}`);
+    }
+
+    await createAuditLog({
+        actor_user_id: null,
+        action: 'STAFF_INVITE_RESENT',
+        entity_type: 'staff_invite',
+        entity_id: inviteId,
+        metadata: { club_id: clubId, invited_email: invite.invited_email }
+    });
+
+    const baseUrl = process.env.ADMIN_PANEL_URL || 'http://localhost:5173';
+    const inviteUrl = `${baseUrl}/staff-invite/${newToken}`;
+
+    logger.info(`Staff invite resent for ${invite.invited_email} to club ${clubId}`);
+
+    return { invite, invite_url: inviteUrl };
+}
+
+/**
+ * Validate a staff invite token (public endpoint)
+ */
+export async function validateStaffInviteToken(token: string): Promise<{
+    valid: boolean;
+    expired?: boolean;
+    club?: { id: string; name: string; city: string; country: string };
+    invited_email?: string;
+}> {
+    const { data: invite } = await supabase
+        .from('staff_invites')
+        .select(`
+            *,
+            club:clubs(id, name, city, country)
+        `)
+        .eq('invite_token', token)
+        .single();
+
+    if (!invite) {
+        return { valid: false };
+    }
+
+    // Already accepted
+    if (invite.accepted_at) {
+        return { valid: false };
+    }
+
+    // Check expiry
+    const expiresAt = new Date(invite.invite_token_expires_at);
+    if (expiresAt < new Date()) {
+        return {
+            valid: false,
+            expired: true,
+            club: invite.club,
+            invited_email: invite.invited_email,
+        };
+    }
+
+    return {
+        valid: true,
+        club: invite.club,
+        invited_email: invite.invited_email,
+    };
+}
+
+interface AcceptStaffInviteParams {
+    token: string;
+    password?: string;
+    first_name?: string;
+    last_name?: string;
+}
+
+/**
+ * Accept a staff invite (creates user if needed, adds to club_staff)
+ */
+export async function acceptStaffInvite(params: AcceptStaffInviteParams): Promise<{
+    user: any;
+    token: string;
+    club: { id: string; name: string };
+    isNewUser: boolean;
+}> {
+    const { token, password, first_name, last_name } = params;
+
+    // Fetch invite with club
+    const { data: invite } = await supabase
+        .from('staff_invites')
+        .select(`
+            *,
+            club:clubs(id, name, owner_user_id)
+        `)
+        .eq('invite_token', token)
+        .single();
+
+    if (!invite) {
+        throw new BadRequestError('Invalid invite token');
+    }
+
+    if (invite.accepted_at) {
+        throw new BadRequestError('This invite has already been accepted');
+    }
+
+    // Check expiry
+    const expiresAt = new Date(invite.invite_token_expires_at);
+    if (expiresAt < new Date()) {
+        throw new BadRequestError('This invite has expired. Please request a new one.');
+    }
+
+    // Check if user with this email already exists
+    const { data: existingUser } = await supabase
+        .from('users')
+        .select('*')
+        .ilike('email', invite.invited_email)
+        .is('deleted_at', null)
+        .single();
+
+    let user = existingUser;
+    let isNewUser = false;
+
+    if (!existingUser) {
+        // Create new user
+        if (!password || !first_name || !last_name) {
+            throw new BadRequestError('Password, first name, and last name are required for new users');
+        }
+
+        const bcrypt = await import('bcrypt');
+        const passwordHash = await bcrypt.hash(password, 10);
+
+        const { data: newUser, error: userError } = await supabase
+            .from('users')
+            .insert({
+                email: invite.invited_email,
+                first_name,
+                last_name,
+                password_hash: passwordHash,
+                role: 'USER',
+                gender: 'MALE',
+                level: 1,
+                points: 0,
+                trust_score: 5.0,
+            })
+            .select()
+            .single();
+
+        if (userError || !newUser) {
+            throw new BadRequestError(`Failed to create user: ${userError?.message}`);
+        }
+
+        // Create email auth identity
+        await supabase.from('user_auth_identities').insert({
+            user_id: newUser.id,
+            provider: 'EMAIL',
+            provider_subject: invite.invited_email.toLowerCase(),
+        });
+
+        user = newUser;
+        isNewUser = true;
+    }
+
+    // Add to club_staff
+    const { error: staffError } = await supabase
+        .from('club_staff')
+        .insert({
+            club_id: invite.club_id,
+            user_id: user.id,
+            invited_by_user_id: invite.invited_by_user_id,
+        });
+
+    if (staffError) {
+        // Check if already staff (race condition)
+        if (staffError.code === '23505') {
+            throw new ConflictError('You are already staff at this club');
+        }
+        throw new BadRequestError(`Failed to add staff: ${staffError.message}`);
+    }
+
+    // Mark invite as accepted
+    await supabase
+        .from('staff_invites')
+        .update({
+            accepted_at: new Date().toISOString(),
+            accepted_by_user_id: user.id,
+            invite_token: null, // Clear token for security
+        })
+        .eq('id', invite.id);
+
+    await createAuditLog({
+        actor_user_id: user.id,
+        action: 'STAFF_INVITE_ACCEPTED',
+        entity_type: 'club_staff',
+        entity_id: invite.club_id,
+        metadata: { club_id: invite.club_id, invited_email: invite.invited_email }
+    });
+
+    // Generate JWT
+    const jwt = await import('jsonwebtoken');
+    const jwtToken = jwt.sign(
+        { userId: user.id, email: user.email, role: user.role },
+        process.env.JWT_SECRET || 'your-secret-key',
+        { expiresIn: '7d' }
+    );
+
+    logger.info(`Staff invite accepted: ${invite.invited_email} joined club ${invite.club.name}`);
+
+    return {
+        user,
+        token: jwtToken,
+        club: { id: invite.club.id, name: invite.club.name },
+        isNewUser,
+    };
+}
+
+// ============================================
 // Onboarding Setup Completion
 // ============================================
+
+// ============================================
+// Club Players Management
+// ============================================
+
+interface GetClubPlayersOptions {
+    search?: string;
+    level?: number;
+    gender?: string;
+    page?: number;
+    limit?: number;
+}
+
+interface PaginatedPlayers {
+    players: ClubGuest[];
+    total: number;
+    page: number;
+    limit: number;
+    total_pages: number;
+}
+
+export async function getClubPlayers(
+    clubId: string,
+    options: GetClubPlayersOptions = {}
+): Promise<PaginatedPlayers> {
+    const page = options.page || 1;
+    const limit = Math.min(options.limit || 20, 100);
+    const offset = (page - 1) * limit;
+
+    let query = supabase
+        .from('club_guests')
+        .select('*', { count: 'exact' })
+        .eq('club_id', clubId)
+        .order('name');
+
+    if (options.search) {
+        query = query.ilike('name', `%${options.search}%`);
+    }
+    if (options.level) {
+        query = query.eq('level', options.level);
+    }
+    if (options.gender) {
+        query = query.eq('gender', options.gender);
+    }
+
+    query = query.range(offset, offset + limit - 1);
+
+    const { data: players, error, count } = await query;
+
+    if (error) {
+        throw new BadRequestError(`Failed to fetch players: ${error.message}`);
+    }
+
+    const total = count || 0;
+
+    return {
+        players: players || [],
+        total,
+        page,
+        limit,
+        total_pages: Math.ceil(total / limit),
+    };
+}
+
+interface CreateClubPlayerParams {
+    clubId: string;
+    name: string;
+    phone: string;
+    level?: number;
+    gender?: Gender;
+    email?: string;
+    notes?: string;
+}
+
+export async function createClubPlayer(params: CreateClubPlayerParams): Promise<ClubGuest> {
+    const normalizedPhone = params.phone.replace(/\s+/g, '');
+
+    // Check if phone already exists for this club
+    const { data: existing } = await supabase
+        .from('club_guests')
+        .select('id')
+        .eq('club_id', params.clubId)
+        .eq('phone', normalizedPhone)
+        .single();
+
+    if (existing) {
+        throw new ConflictError('A player with this phone number already exists in your club');
+    }
+
+    const { data: player, error } = await supabase
+        .from('club_guests')
+        .insert({
+            club_id: params.clubId,
+            name: params.name,
+            phone: normalizedPhone,
+            level: params.level || null,
+            gender: params.gender || null,
+            email: params.email || null,
+            notes: params.notes || null,
+        })
+        .select()
+        .single();
+
+    if (error) {
+        throw new BadRequestError(`Failed to create player: ${error.message}`);
+    }
+
+    return player;
+}
+
+interface UpdateClubPlayerParams {
+    name?: string;
+    phone?: string;
+    level?: number | null;
+    gender?: Gender | null;
+    email?: string | null;
+    notes?: string | null;
+}
+
+export async function updateClubPlayer(
+    clubId: string,
+    playerId: string,
+    params: UpdateClubPlayerParams
+): Promise<ClubGuest> {
+    // Verify player belongs to club
+    const { data: existing, error: fetchError } = await supabase
+        .from('club_guests')
+        .select('*')
+        .eq('id', playerId)
+        .eq('club_id', clubId)
+        .single();
+
+    if (fetchError || !existing) {
+        throw new NotFoundError('Player not found');
+    }
+
+    const updateData: Record<string, unknown> = {};
+    if (params.name !== undefined) updateData.name = params.name;
+    if (params.phone !== undefined) updateData.phone = params.phone.replace(/\s+/g, '');
+    if (params.level !== undefined) updateData.level = params.level;
+    if (params.gender !== undefined) updateData.gender = params.gender;
+    if (params.email !== undefined) updateData.email = params.email;
+    if (params.notes !== undefined) updateData.notes = params.notes;
+
+    const { data: player, error } = await supabase
+        .from('club_guests')
+        .update(updateData)
+        .eq('id', playerId)
+        .select()
+        .single();
+
+    if (error) {
+        throw new BadRequestError(`Failed to update player: ${error.message}`);
+    }
+
+    return player;
+}
+
+export async function deleteClubPlayer(clubId: string, playerId: string): Promise<void> {
+    const { data: existing, error: fetchError } = await supabase
+        .from('club_guests')
+        .select('id')
+        .eq('id', playerId)
+        .eq('club_id', clubId)
+        .single();
+
+    if (fetchError || !existing) {
+        throw new NotFoundError('Player not found');
+    }
+
+    const { error } = await supabase
+        .from('club_guests')
+        .delete()
+        .eq('id', playerId);
+
+    if (error) {
+        throw new BadRequestError(`Failed to delete player: ${error.message}`);
+    }
+}
+
+interface ImportPlayerRow {
+    name: string;
+    phone: string;
+    level?: number;
+    gender?: string;
+    email?: string;
+}
+
+interface ImportResult {
+    imported: number;
+    skipped: number;
+    errors: string[];
+}
+
+export async function importClubPlayers(
+    clubId: string,
+    rows: ImportPlayerRow[]
+): Promise<ImportResult> {
+    const result: ImportResult = { imported: 0, skipped: 0, errors: [] };
+
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const rowNum = i + 1;
+
+        if (!row.name || !row.phone) {
+            result.errors.push(`Row ${rowNum}: name and phone are required`);
+            continue;
+        }
+
+        const normalizedPhone = row.phone.replace(/\s+/g, '');
+
+        // Validate level if provided
+        if (row.level !== undefined && (row.level < 1 || row.level > 10)) {
+            result.errors.push(`Row ${rowNum}: level must be between 1 and 10`);
+            continue;
+        }
+
+        // Validate gender if provided
+        if (row.gender && !['MALE', 'FEMALE'].includes(row.gender.toUpperCase())) {
+            result.errors.push(`Row ${rowNum}: gender must be MALE or FEMALE`);
+            continue;
+        }
+
+        // Check if phone already exists
+        const { data: existing } = await supabase
+            .from('club_guests')
+            .select('id')
+            .eq('club_id', clubId)
+            .eq('phone', normalizedPhone)
+            .single();
+
+        if (existing) {
+            // Update existing player with new data
+            await supabase
+                .from('club_guests')
+                .update({
+                    name: row.name,
+                    level: row.level || null,
+                    gender: row.gender ? row.gender.toUpperCase() : null,
+                    email: row.email || null,
+                })
+                .eq('id', existing.id);
+            result.skipped++;
+            continue;
+        }
+
+        const { error } = await supabase
+            .from('club_guests')
+            .insert({
+                club_id: clubId,
+                name: row.name,
+                phone: normalizedPhone,
+                level: row.level || null,
+                gender: row.gender ? row.gender.toUpperCase() : null,
+                email: row.email || null,
+            });
+
+        if (error) {
+            result.errors.push(`Row ${rowNum}: ${error.message}`);
+        } else {
+            result.imported++;
+        }
+    }
+
+    logger.info(`Club players import for club ${clubId}: ${result.imported} imported, ${result.skipped} skipped, ${result.errors.length} errors`);
+
+    return result;
+}
+
+interface EventDetailsForClub {
+    id: string;
+    booking_id: string;
+    status: string;
+    gender_rule: string;
+    match_type: string;
+    required_level: number;
+    slots_total: number;
+    slots_filled: number;
+    male_count: number;
+    female_count: number;
+    participants: Array<{
+        id: string;
+        user_id: string | null;
+        guest_id: string | null;
+        status: string;
+        name: string;
+        level: number | null;
+        gender: string | null;
+    }>;
+}
+
+export async function getEventDetailsForClub(
+    clubId: string,
+    eventId: string
+): Promise<EventDetailsForClub> {
+    // Fetch event and verify it belongs to this club
+    const { data: event, error } = await supabase
+        .from('events')
+        .select('*')
+        .eq('id', eventId)
+        .eq('club_id', clubId)
+        .single();
+
+    if (error || !event) {
+        throw new NotFoundError('Event not found');
+    }
+
+    // Fetch participants with user/guest info
+    const { data: participants, error: partError } = await supabase
+        .from('event_participants')
+        .select(`
+            id, user_id, guest_id, status,
+            users(first_name, last_name, level, gender),
+            club_guests(name, level, gender)
+        `)
+        .eq('event_id', eventId)
+        .eq('status', 'ACTIVE');
+
+    if (partError) {
+        throw new BadRequestError(`Failed to fetch participants: ${partError.message}`);
+    }
+
+    const mappedParticipants = (participants || []).map((p: any) => {
+        if (p.users) {
+            return {
+                id: p.id,
+                user_id: p.user_id,
+                guest_id: null,
+                status: p.status,
+                name: `${p.users.first_name} ${p.users.last_name}`,
+                level: p.users.level,
+                gender: p.users.gender,
+            };
+        } else if (p.club_guests) {
+            return {
+                id: p.id,
+                user_id: null,
+                guest_id: p.guest_id,
+                status: p.status,
+                name: p.club_guests.name,
+                level: p.club_guests.level,
+                gender: p.club_guests.gender,
+            };
+        }
+        return {
+            id: p.id,
+            user_id: p.user_id,
+            guest_id: p.guest_id,
+            status: p.status,
+            name: 'Unknown',
+            level: null,
+            gender: null,
+        };
+    });
+
+    return {
+        id: event.id,
+        booking_id: event.booking_id,
+        status: event.status,
+        gender_rule: event.gender_rule,
+        match_type: event.match_type,
+        required_level: event.required_level,
+        slots_total: event.slots_total,
+        slots_filled: event.slots_filled,
+        male_count: event.male_count,
+        female_count: event.female_count,
+        participants: mappedParticipants,
+    };
+}
+
+export async function addPlayerToEvent(
+    clubId: string,
+    eventId: string,
+    guestId: string
+): Promise<EventDetailsForClub> {
+    // 1. Fetch event (must be OPEN, belong to club)
+    const { data: event, error: eventError } = await supabase
+        .from('events')
+        .select('*')
+        .eq('id', eventId)
+        .eq('club_id', clubId)
+        .single();
+
+    if (eventError || !event) {
+        throw new NotFoundError('Event not found');
+    }
+
+    if (event.status !== 'OPEN') {
+        throw new BadRequestError(`Cannot add player to event with status ${event.status}`);
+    }
+
+    if (event.slots_filled >= event.slots_total) {
+        throw new BadRequestError('Event is already full');
+    }
+
+    // 2. Fetch guest (must belong to club, must have level + gender)
+    const { data: guest, error: guestError } = await supabase
+        .from('club_guests')
+        .select('*')
+        .eq('id', guestId)
+        .eq('club_id', clubId)
+        .single();
+
+    if (guestError || !guest) {
+        throw new NotFoundError('Player not found');
+    }
+
+    if (!guest.level || !guest.gender) {
+        throw new BadRequestError('Player must have level and gender set to join an event');
+    }
+
+    // 3. Validate skill: |guest.level - event.required_level| <= 2
+    if (Math.abs(guest.level - event.required_level) > 2) {
+        throw new BadRequestError(
+            `Player level ${guest.level} is too far from event level ${event.required_level} (max difference: 2)`
+        );
+    }
+
+    // 4. Validate gender
+    if (event.gender_rule === 'MIXED') {
+        if (guest.gender === 'MALE' && event.male_count >= 2) {
+            throw new BadRequestError('Maximum 2 male players in a mixed game');
+        }
+        if (guest.gender === 'FEMALE' && event.female_count >= 2) {
+            throw new BadRequestError('Maximum 2 female players in a mixed game');
+        }
+    } else if (event.gender_rule === 'SAME_GENDER') {
+        // Determine existing gender from first participant
+        if (event.slots_filled > 0) {
+            const existingGender = event.male_count > 0 ? 'MALE' : 'FEMALE';
+            if (guest.gender !== existingGender) {
+                throw new BadRequestError(`This is a same-gender game for ${existingGender} players`);
+            }
+        }
+    }
+
+    // 5. Check guest not already a participant
+    const { data: existingParticipant } = await supabase
+        .from('event_participants')
+        .select('id')
+        .eq('event_id', eventId)
+        .eq('guest_id', guestId)
+        .eq('status', 'ACTIVE')
+        .single();
+
+    if (existingParticipant) {
+        throw new ConflictError('Player is already in this event');
+    }
+
+    // 6. Insert event_participants with guest_id
+    const { error: insertError } = await supabase
+        .from('event_participants')
+        .insert({
+            event_id: eventId,
+            user_id: null,
+            guest_id: guestId,
+            status: 'ACTIVE',
+            payment_id: null,
+        });
+
+    if (insertError) {
+        throw new BadRequestError(`Failed to add player: ${insertError.message}`);
+    }
+
+    // 7. Update event counters
+    const newSlotsFilled = event.slots_filled + 1;
+    const newMaleCount = guest.gender === 'MALE' ? event.male_count + 1 : event.male_count;
+    const newFemaleCount = guest.gender === 'FEMALE' ? event.female_count + 1 : event.female_count;
+
+    const eventUpdate: Record<string, unknown> = {
+        slots_filled: newSlotsFilled,
+        male_count: newMaleCount,
+        female_count: newFemaleCount,
+    };
+
+    // 8. If slots_filled == slots_total → confirm event
+    if (newSlotsFilled >= event.slots_total) {
+        eventUpdate.status = 'CONFIRMED';
+
+        // Update booking status to CONFIRMED
+        await supabase
+            .from('bookings')
+            .update({ status: 'CONFIRMED' })
+            .eq('id', event.booking_id);
+
+        // Update slot status to BOOKED
+        await supabase
+            .from('court_slots')
+            .update({ status: 'BOOKED' })
+            .eq('id', event.slot_id);
+    }
+
+    await supabase
+        .from('events')
+        .update(eventUpdate)
+        .eq('id', eventId);
+
+    logger.info(`Player ${guestId} added to event ${eventId} in club ${clubId} (${newSlotsFilled}/${event.slots_total})`);
+
+    // 9. Return updated event details
+    return getEventDetailsForClub(clubId, eventId);
+}
 
 /**
  * Mark a club's setup as complete and activate it

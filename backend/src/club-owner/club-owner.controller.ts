@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { authenticate, requireRole, AuthRequest } from '../middleware/auth.middleware';
 import { requireClubAccess, ClubAccessRequest } from '../middleware/club-access.middleware';
-import { BadRequestError } from '../utils/errors';
+import { BadRequestError, asyncHandler } from '../utils/errors';
 import { logger } from '../utils/logger';
 import * as clubOwnerService from './club-owner.service';
 
@@ -40,7 +40,7 @@ const createClubSchema = z.object({
  * POST /club-owner/clubs
  * Create a new club
  */
-router.post('/clubs', async (req: AuthRequest, res: Response) => {
+router.post('/clubs', asyncHandler(async (req: AuthRequest, res: Response) => {
     try {
         const data = createClubSchema.parse(req.body);
         const club = await clubOwnerService.createClub({
@@ -54,16 +54,16 @@ router.post('/clubs', async (req: AuthRequest, res: Response) => {
         }
         throw error;
     }
-});
+}));
 
 /**
  * GET /club-owner/clubs
  * Get all clubs owned by the authenticated user (+ clubs where user is staff)
  */
-router.get('/clubs', async (req: AuthRequest, res: Response) => {
+router.get('/clubs', asyncHandler(async (req: AuthRequest, res: Response) => {
     const clubs = await clubOwnerService.getUserClubs(req.userId!, req.user?.role === 'ADMIN');
     res.json(clubs);
-});
+}));
 
 /**
  * GET /club-owner/clubs/:clubId
@@ -72,10 +72,10 @@ router.get('/clubs', async (req: AuthRequest, res: Response) => {
 router.get(
     '/clubs/:clubId',
     requireClubAccess('staff_allowed'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         const club = await clubOwnerService.getClubByIdWithAccess(req.clubId!);
         res.json(club);
-    }
+    })
 );
 
 const updateClubSchema = z.object({
@@ -104,7 +104,7 @@ const updateClubSchema = z.object({
 router.patch(
     '/clubs/:clubId',
     requireClubAccess('owner_only'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         try {
             const data = updateClubSchema.parse(req.body);
             const club = await clubOwnerService.updateClubWithAccess(req.clubId!, data);
@@ -115,7 +115,7 @@ router.patch(
             }
             throw error;
         }
-    }
+    })
 );
 
 // ============================================
@@ -135,7 +135,7 @@ const createCourtSchema = z.object({
 router.post(
     '/clubs/:clubId/courts',
     requireClubAccess('owner_only'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         try {
             const data = createCourtSchema.parse(req.body);
             const court = await clubOwnerService.createCourtWithAccess({
@@ -149,7 +149,7 @@ router.post(
             }
             throw error;
         }
-    }
+    })
 );
 
 /**
@@ -159,10 +159,10 @@ router.post(
 router.get(
     '/clubs/:clubId/courts',
     requireClubAccess('staff_allowed'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         const courts = await clubOwnerService.getClubCourtsWithAccess(req.clubId!);
         res.json(courts);
-    }
+    })
 );
 
 const updateCourtSchema = z.object({
@@ -175,7 +175,7 @@ const updateCourtSchema = z.object({
  * PATCH /club-owner/courts/:courtId
  * Update a court (owner only)
  */
-router.patch('/courts/:courtId', async (req: AuthRequest, res: Response) => {
+router.patch('/courts/:courtId', asyncHandler(async (req: AuthRequest, res: Response) => {
     try {
         const data = updateCourtSchema.parse(req.body);
         const court = await clubOwnerService.updateCourt(
@@ -190,16 +190,16 @@ router.patch('/courts/:courtId', async (req: AuthRequest, res: Response) => {
         }
         throw error;
     }
-});
+}));
 
 /**
  * DELETE /club-owner/courts/:courtId
  * Delete (deactivate) a court (owner only)
  */
-router.delete('/courts/:courtId', async (req: AuthRequest, res: Response) => {
+router.delete('/courts/:courtId', asyncHandler(async (req: AuthRequest, res: Response) => {
     await clubOwnerService.deleteCourt(req.params.courtId, req.userId!);
     res.status(204).send();
-});
+}));
 
 // ============================================
 // Open Hours Management
@@ -220,7 +220,7 @@ const setOpenHoursSchema = z.object({
 router.put(
     '/clubs/:clubId/hours',
     requireClubAccess('staff_allowed'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         try {
             const data = setOpenHoursSchema.parse(req.body);
             const hours = await clubOwnerService.setClubOpenHoursWithAccess({
@@ -234,7 +234,7 @@ router.put(
             }
             throw error;
         }
-    }
+    })
 );
 
 /**
@@ -244,10 +244,10 @@ router.put(
 router.get(
     '/clubs/:clubId/hours',
     requireClubAccess('staff_allowed'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         const hours = await clubOwnerService.getClubOpenHoursWithAccess(req.clubId!);
         res.json(hours);
-    }
+    })
 );
 
 // ============================================
@@ -270,7 +270,7 @@ const createPricingRuleSchema = z.object({
 router.post(
     '/clubs/:clubId/pricing',
     requireClubAccess('staff_allowed'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         try {
             const data = createPricingRuleSchema.parse(req.body);
             const rule = await clubOwnerService.createPricingRuleWithAccess({
@@ -289,7 +289,7 @@ router.post(
             }
             throw error;
         }
-    }
+    })
 );
 
 /**
@@ -299,20 +299,20 @@ router.post(
 router.get(
     '/clubs/:clubId/pricing',
     requireClubAccess('staff_allowed'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         const rules = await clubOwnerService.getClubPricingRulesWithAccess(req.clubId!);
         res.json(rules);
-    }
+    })
 );
 
 /**
  * DELETE /club-owner/pricing/:ruleId
  * Delete a pricing rule (requires ownership check via service)
  */
-router.delete('/pricing/:ruleId', async (req: AuthRequest, res: Response) => {
+router.delete('/pricing/:ruleId', asyncHandler(async (req: AuthRequest, res: Response) => {
     await clubOwnerService.deletePricingRule(req.params.ruleId, req.userId!);
     res.status(204).send();
-});
+}));
 
 // ============================================
 // Bookings & Revenue
@@ -325,7 +325,7 @@ router.delete('/pricing/:ruleId', async (req: AuthRequest, res: Response) => {
 router.get(
     '/clubs/:clubId/bookings',
     requireClubAccess('staff_allowed'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         const { from, to, status } = req.query;
         const bookings = await clubOwnerService.getClubBookingsWithAccess(
             req.clubId!,
@@ -336,7 +336,7 @@ router.get(
             }
         );
         res.json(bookings);
-    }
+    })
 );
 
 const createManualBookingSchema = z.object({
@@ -356,7 +356,7 @@ const createManualBookingSchema = z.object({
 router.post(
     '/clubs/:clubId/bookings',
     requireClubAccess('staff_allowed'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         try {
             const data = createManualBookingSchema.parse(req.body);
             const booking = await clubOwnerService.createManualBookingWithAccess({
@@ -376,27 +376,32 @@ router.post(
             }
             throw error;
         }
-    }
+    })
 );
 
 /**
  * GET /club-owner/clubs/:clubId/revenue
  * Get revenue stats for a club (owner only)
+ * Query params:
+ *   - from: ISO date string (start of period)
+ *   - to: ISO date string (end of period)
+ *   - detailed: boolean (include breakdowns and comparisons)
  */
 router.get(
     '/clubs/:clubId/revenue',
     requireClubAccess('owner_only'),
-    async (req: ClubAccessRequest, res: Response) => {
-        const { from, to } = req.query;
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        const { from, to, detailed } = req.query;
         const stats = await clubOwnerService.getClubRevenueWithAccess(
             req.clubId!,
             {
                 from: from as string,
-                to: to as string
+                to: to as string,
+                detailed: detailed === 'true'
             }
         );
         res.json(stats);
-    }
+    })
 );
 
 /**
@@ -406,10 +411,10 @@ router.get(
 router.get(
     '/clubs/:clubId/payouts',
     requireClubAccess('owner_only'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         const payouts = await clubOwnerService.getClubPayoutsWithAccess(req.clubId!);
         res.json(payouts);
-    }
+    })
 );
 
 // ============================================
@@ -427,10 +432,10 @@ const inviteStaffSchema = z.object({
 router.get(
     '/clubs/:clubId/staff',
     requireClubAccess('owner_only'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         const staff = await clubOwnerService.getClubStaff(req.clubId!);
         res.json(staff);
-    }
+    })
 );
 
 /**
@@ -440,7 +445,7 @@ router.get(
 router.post(
     '/clubs/:clubId/staff',
     requireClubAccess('owner_only'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         try {
             const data = inviteStaffSchema.parse(req.body);
             const staff = await clubOwnerService.inviteStaff({
@@ -455,7 +460,7 @@ router.post(
             }
             throw error;
         }
-    }
+    })
 );
 
 /**
@@ -465,10 +470,261 @@ router.post(
 router.delete(
     '/clubs/:clubId/staff/:staffId',
     requireClubAccess('owner_only'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         await clubOwnerService.removeStaff(req.clubId!, req.params.staffId);
         res.status(204).send();
-    }
+    })
+);
+
+// ============================================
+// Staff Invites (Token-Based)
+// ============================================
+
+const createStaffInviteSchema = z.object({
+    email: z.string().email(),
+});
+
+/**
+ * POST /club-owner/clubs/:clubId/staff-invites
+ * Create a staff invite (owner only)
+ */
+router.post(
+    '/clubs/:clubId/staff-invites',
+    requireClubAccess('owner_only'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        const data = createStaffInviteSchema.parse(req.body);
+        const result = await clubOwnerService.createStaffInvite({
+            clubId: req.clubId!,
+            email: data.email,
+            invitedByUserId: req.userId!,
+        });
+        res.status(201).json(result);
+    })
+);
+
+/**
+ * GET /club-owner/clubs/:clubId/staff-invites
+ * Get pending staff invites (owner only)
+ */
+router.get(
+    '/clubs/:clubId/staff-invites',
+    requireClubAccess('owner_only'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        const invites = await clubOwnerService.getStaffInvites(req.clubId!);
+        res.json(invites);
+    })
+);
+
+/**
+ * DELETE /club-owner/clubs/:clubId/staff-invites/:inviteId
+ * Cancel a pending staff invite (owner only)
+ */
+router.delete(
+    '/clubs/:clubId/staff-invites/:inviteId',
+    requireClubAccess('owner_only'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        await clubOwnerService.cancelStaffInvite(req.clubId!, req.params.inviteId);
+        res.status(204).send();
+    })
+);
+
+/**
+ * POST /club-owner/clubs/:clubId/staff-invites/:inviteId/resend
+ * Resend a staff invite with new token (owner only)
+ */
+router.post(
+    '/clubs/:clubId/staff-invites/:inviteId/resend',
+    requireClubAccess('owner_only'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        const result = await clubOwnerService.resendStaffInvite(req.clubId!, req.params.inviteId);
+        res.json(result);
+    })
+);
+
+// ============================================
+// Club Players Management
+// ============================================
+
+const getPlayersQuerySchema = z.object({
+    search: z.string().optional(),
+    level: z.coerce.number().min(1).max(10).optional(),
+    gender: z.enum(['MALE', 'FEMALE']).optional(),
+    page: z.coerce.number().min(1).default(1),
+    limit: z.coerce.number().min(1).max(100).default(20),
+});
+
+/**
+ * GET /club-owner/clubs/:clubId/players
+ * List club players with search/filter/pagination
+ */
+router.get(
+    '/clubs/:clubId/players',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        try {
+            const query = getPlayersQuerySchema.parse(req.query);
+            const result = await clubOwnerService.getClubPlayers(req.clubId!, query);
+            res.json(result);
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
+        }
+    })
+);
+
+const createPlayerSchema = z.object({
+    name: z.string().min(1).max(200),
+    phone: z.string().min(5).max(30),
+    level: z.number().min(1).max(10).optional(),
+    gender: z.enum(['MALE', 'FEMALE']).optional(),
+    email: z.string().email().max(200).optional(),
+    notes: z.string().max(500).optional(),
+});
+
+/**
+ * POST /club-owner/clubs/:clubId/players
+ * Create a new club player
+ */
+router.post(
+    '/clubs/:clubId/players',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        try {
+            const data = createPlayerSchema.parse(req.body);
+            const player = await clubOwnerService.createClubPlayer({
+                clubId: req.clubId!,
+                ...data,
+            });
+            res.status(201).json(player);
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
+        }
+    })
+);
+
+const updatePlayerSchema = z.object({
+    name: z.string().min(1).max(200).optional(),
+    phone: z.string().min(5).max(30).optional(),
+    level: z.number().min(1).max(10).nullable().optional(),
+    gender: z.enum(['MALE', 'FEMALE']).nullable().optional(),
+    email: z.string().email().max(200).nullable().optional(),
+    notes: z.string().max(500).nullable().optional(),
+});
+
+/**
+ * PUT /club-owner/clubs/:clubId/players/:playerId
+ * Update a club player
+ */
+router.put(
+    '/clubs/:clubId/players/:playerId',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        try {
+            const data = updatePlayerSchema.parse(req.body);
+            const player = await clubOwnerService.updateClubPlayer(
+                req.clubId!,
+                req.params.playerId,
+                data
+            );
+            res.json(player);
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
+        }
+    })
+);
+
+/**
+ * DELETE /club-owner/clubs/:clubId/players/:playerId
+ * Delete a club player
+ */
+router.delete(
+    '/clubs/:clubId/players/:playerId',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        await clubOwnerService.deleteClubPlayer(req.clubId!, req.params.playerId);
+        res.status(204).send();
+    })
+);
+
+const importPlayersSchema = z.object({
+    players: z.array(z.object({
+        name: z.string().min(1),
+        phone: z.string().min(1),
+        level: z.number().min(1).max(10).optional(),
+        gender: z.string().optional(),
+        email: z.string().email().optional(),
+    })).max(500),
+});
+
+/**
+ * POST /club-owner/clubs/:clubId/players/import
+ * Bulk import players from parsed CSV data
+ */
+router.post(
+    '/clubs/:clubId/players/import',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        try {
+            const data = importPlayersSchema.parse(req.body);
+            const result = await clubOwnerService.importClubPlayers(req.clubId!, data.players);
+            res.json(result);
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
+        }
+    })
+);
+
+/**
+ * GET /club-owner/clubs/:clubId/events/:eventId
+ * Get event details for the club (participants, counters, etc.)
+ */
+router.get(
+    '/clubs/:clubId/events/:eventId',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        const event = await clubOwnerService.getEventDetailsForClub(req.clubId!, req.params.eventId);
+        res.json(event);
+    })
+);
+
+const addPlayerToEventSchema = z.object({
+    guest_id: z.string().uuid(),
+});
+
+/**
+ * POST /club-owner/clubs/:clubId/events/:eventId/add-player
+ * Add a club player (guest) to an open event
+ */
+router.post(
+    '/clubs/:clubId/events/:eventId/add-player',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        try {
+            const data = addPlayerToEventSchema.parse(req.body);
+            const event = await clubOwnerService.addPlayerToEvent(
+                req.clubId!,
+                req.params.eventId,
+                data.guest_id
+            );
+            res.json(event);
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
+        }
+    })
 );
 
 // ============================================
@@ -482,10 +738,10 @@ router.delete(
 router.post(
     '/clubs/:clubId/complete-setup',
     requireClubAccess('owner_only'),
-    async (req: ClubAccessRequest, res: Response) => {
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         const club = await clubOwnerService.completeSetup(req.clubId!);
         res.json(club);
-    }
+    })
 );
 
 // Error handling wrapper
