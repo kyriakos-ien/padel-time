@@ -52,3 +52,20 @@ export async function createPricingRule(
 export async function deletePricingRule(ruleId: string): Promise<void> {
   await api.delete(`/club-owner/pricing/${ruleId}`);
 }
+
+export async function replacePricingRules(
+  clubId: string,
+  rules: Array<{
+    court_id?: string;
+    weekday?: number;
+    start_time: string;
+    end_time: string;
+    price_total: number;
+    currency?: string;
+  }>
+): Promise<PricingRule[]> {
+  const { data } = await api.put<PricingRule[]>(`/club-owner/clubs/${clubId}/pricing`, {
+    rules: rules.map((r) => ({ ...r, currency: r.currency || 'EUR' })),
+  });
+  return data || [];
+}

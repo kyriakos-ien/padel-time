@@ -1,7 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
 import Header from '../components/layout/Header';
 import DatePicker from '../components/calendar/DatePicker';
 import CalendarGrid from '../components/calendar/CalendarGrid';
@@ -10,9 +9,12 @@ import BookingPopup from '../components/bookings/BookingPopup';
 import Button from '../components/ui/Button';
 import { useAuthStore } from '../store/auth';
 import { useClubCourts, useOperatingHours, useCalendarBookings } from '../hooks/queries';
-import { useBookingActions } from '../hooks/useBookingActions';
+import { useCreateBooking, useCancelBooking, useMoveBooking } from '../hooks/mutations';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCalendarKeyboard } from '../hooks/useCalendarKeyboard';
+import { CalendarGridSkeleton } from '../components/ui/Skeleton';
 import { formatDate, parseTimeToHour } from '../utils/date';
+import { toast } from '../store/toast';
 import type { CalendarBooking, SlotDuration } from '../types';
 
 function parseDateParam(dateStr: string | null): Date {
@@ -77,17 +79,79 @@ export default function CalendarPage() {
   // Popup state
   const [selectedBooking, setSelectedBooking] = useState<CalendarBooking | null>(null);
 
+  // Refresh bookings (for manual refresh after event player added)
   const refreshBookings = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: ['bookings', club?.id, dateStr] });
-  }, [queryClient, club?.id, dateStr]);
+    queryClient.invalidateQueries({ queryKey: ['bookings'] });
+  }, [queryClient]);
 
-  // Booking CRUD
-  const { handleCreateBooking, handleCancelBooking, handleMoveBooking } = useBookingActions({
-    clubId: club?.id,
-    date,
-    bookings,
-    onSuccess: refreshBookings,
-  });
+  // Booking mutations
+  const createBookingMutation = useCreateBooking(club?.id);
+  const cancelBookingMutation = useCancelBooking();
+  const moveBookingMutation = useMoveBooking();
+
+  const handleCreateBooking = useCallback(async (data: {
+    court_id: string;
+    start_at: string;
+    duration_minutes: number;
+    customer_name: string;
+    customer_phone: string;
+    notes?: string;
+  }) => {
+    try {
+      await createBookingMutation.mutateAsync(data);
+      toast.success('Booking created');
+    } catch {
+      toast.error('Failed to create booking');
+    }
+  }, [createBookingMutation]);
+
+  const handleCancelBooking = useCallback(async (bookingId: string) => {
+    try {
+      await cancelBookingMutation.mutateAsync(bookingId);
+      toast.success('Booking cancelled');
+    } catch {
+      toast.error('Failed to cancel booking');
+    }
+  }, [cancelBookingMutation]);
+
+  const handleMoveBooking = useCallback(async (bookingId: string, newCourtId: string, newTime: string) => {
+    const booking = bookings.find((b) => b.id === bookingId);
+    if (!booking) return;
+
+    // Calculate duration from existing booking
+    const bookingStart = new Date(booking.start_at);
+    const bookingEnd = new Date(booking.end_at);
+    const bookingDuration = (bookingEnd.getTime() - bookingStart.getTime()) / (1000 * 60);
+
+    // Check for conflicts with other bookings on the target court
+    const targetBookings = bookings.filter((b) => b.court_id === newCourtId && b.id !== bookingId);
+    const newStartMinutes = parseInt(newTime.split(':')[0]) * 60 + parseInt(newTime.split(':')[1]);
+    const newEndMinutes = newStartMinutes + bookingDuration;
+
+    const hasConflict = targetBookings.some((b) => {
+      const bStart = new Date(b.start_at);
+      const bEnd = new Date(b.end_at);
+      const bStartMinutes = bStart.getHours() * 60 + bStart.getMinutes();
+      const bEndMinutes = bEnd.getHours() * 60 + bEnd.getMinutes();
+      return (newStartMinutes < bEndMinutes && newEndMinutes > bStartMinutes);
+    });
+
+    if (hasConflict) {
+      toast.error('Cannot move booking: time slot is already occupied');
+      return;
+    }
+
+    const newStartAt = `${formatDate(date)}T${newTime}:00`;
+
+    try {
+      await moveBookingMutation.mutateAsync({
+        bookingId,
+        updates: { court_id: newCourtId, start_at: newStartAt },
+      });
+    } catch {
+      toast.error('Failed to move booking');
+    }
+  }, [bookings, date, moveBookingMutation]);
 
   // Keyboard navigation
   const openNewBooking = useCallback(() => {
@@ -154,9 +218,7 @@ export default function CalendarPage() {
 
         {/* Calendar Grid */}
         {loading ? (
-          <div className="flex-1 flex items-center justify-center">
-            <p className="text-text-secondary">Loading...</p>
-          </div>
+          <CalendarGridSkeleton columns={Math.min(activeCourts.length || 4, 6)} />
         ) : isDayClosed ? (
           <div className="flex-1 flex items-center justify-center bg-white rounded-lg border border-border">
             <div className="text-center">

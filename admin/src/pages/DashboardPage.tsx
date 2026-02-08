@@ -5,6 +5,7 @@ import Header from '../components/layout/Header';
 import StatCard from '../components/dashboard/StatCard';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import { StatCardSkeleton, CardSkeleton } from '../components/ui/Skeleton';
 import { useAuthStore } from '../store/auth';
 import { useDashboardStats, usePendingInvites } from '../hooks/queries';
 import { resendInvite } from '../api/admin';
@@ -63,53 +64,73 @@ export default function DashboardPage() {
 
         {/* Stats Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <StatCard
-            title="Bookings Today"
-            value={loading ? '-' : stats?.bookings_today ?? 0}
-            icon={<Calendar className="w-6 h-6" />}
-          />
-          <StatCard
-            title="Bookings This Week"
-            value={loading ? '-' : stats?.bookings_week ?? 0}
-            icon={<Users className="w-6 h-6" />}
-          />
-          <StatCard
-            title="Today's Utilization"
-            value={loading ? '-' : `${stats?.utilization_today ?? 0}%`}
-            icon={<TrendingUp className="w-6 h-6" />}
-          />
-          <StatCard
-            title="Peak Time"
-            value={loading ? '-' : stats?.peak_time ?? 'N/A'}
-            icon={<Clock className="w-6 h-6" />}
-          />
+          {loading ? (
+            <>
+              <StatCardSkeleton />
+              <StatCardSkeleton />
+              <StatCardSkeleton />
+              <StatCardSkeleton />
+            </>
+          ) : (
+            <>
+              <StatCard
+                title="Bookings Today"
+                value={stats?.bookings_today ?? 0}
+                icon={<Calendar className="w-6 h-6" />}
+              />
+              <StatCard
+                title="Bookings This Week"
+                value={stats?.bookings_week ?? 0}
+                icon={<Users className="w-6 h-6" />}
+              />
+              <StatCard
+                title="Today's Utilization"
+                value={`${stats?.utilization_today ?? 0}%`}
+                icon={<TrendingUp className="w-6 h-6" />}
+              />
+              <StatCard
+                title="Peak Time"
+                value={stats?.peak_time ?? 'N/A'}
+                icon={<Clock className="w-6 h-6" />}
+              />
+            </>
+          )}
         </div>
 
         {/* Quick Info */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <Card>
-            <h3 className="text-lg font-semibold text-text mb-4">Most Popular Court</h3>
-            {stats?.most_popular_court ? (
-              <div className="flex items-center justify-between">
-                <span className="text-text-secondary">{stats.most_popular_court.name}</span>
-                <span className="text-2xl font-bold text-primary">
-                  {stats.most_popular_court.count} bookings
-                </span>
-              </div>
-            ) : (
-              <p className="text-text-secondary">No data available</p>
-            )}
-          </Card>
+          {loading ? (
+            <>
+              <CardSkeleton />
+              <CardSkeleton />
+            </>
+          ) : (
+            <>
+              <Card>
+                <h3 className="text-lg font-semibold text-text mb-4">Most Popular Court</h3>
+                {stats?.most_popular_court ? (
+                  <div className="flex items-center justify-between">
+                    <span className="text-text-secondary">{stats.most_popular_court.name}</span>
+                    <span className="text-2xl font-bold text-primary">
+                      {stats.most_popular_court.count} bookings
+                    </span>
+                  </div>
+                ) : (
+                  <p className="text-text-secondary">No data available</p>
+                )}
+              </Card>
 
-          <Card>
-            <h3 className="text-lg font-semibold text-text mb-4">Monthly Overview</h3>
-            <div className="flex items-center justify-between">
-              <span className="text-text-secondary">Total Bookings</span>
-              <span className="text-2xl font-bold text-primary">
-                {loading ? '-' : stats?.bookings_month ?? 0}
-              </span>
-            </div>
-          </Card>
+              <Card>
+                <h3 className="text-lg font-semibold text-text mb-4">Monthly Overview</h3>
+                <div className="flex items-center justify-between">
+                  <span className="text-text-secondary">Total Bookings</span>
+                  <span className="text-2xl font-bold text-primary">
+                    {stats?.bookings_month ?? 0}
+                  </span>
+                </div>
+              </Card>
+            </>
+          )}
         </div>
 
         {/* Admin: Pending Club Invites */}

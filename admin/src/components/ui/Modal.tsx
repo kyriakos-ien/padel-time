@@ -6,13 +6,17 @@ interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
   title?: string;
+  /** Extra content to render after the title (e.g., badges) */
+  titleExtra?: ReactNode;
   children: ReactNode;
+  /** Footer content (e.g., action buttons) */
+  footer?: ReactNode;
   size?: 'sm' | 'md' | 'lg';
 }
 
 const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export default function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalProps) {
+export default function Modal({ isOpen, onClose, title, titleExtra, children, footer, size = 'md' }: ModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
@@ -96,7 +100,10 @@ export default function Modal({ isOpen, onClose, title, children, size = 'md' }:
       >
         {title && (
           <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-            <h2 className="text-lg font-semibold text-text">{title}</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-text">{title}</h2>
+              {titleExtra}
+            </div>
             <button
               onClick={onClose}
               aria-label="Close"
@@ -107,6 +114,11 @@ export default function Modal({ isOpen, onClose, title, children, size = 'md' }:
           </div>
         )}
         <div className="p-6">{children}</div>
+        {footer && (
+          <div className="px-6 py-4 border-t border-border flex gap-3">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

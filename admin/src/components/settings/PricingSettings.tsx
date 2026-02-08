@@ -4,7 +4,7 @@ import Card from '../ui/Card';
 import Button from '../ui/Button';
 import { useAuthStore } from '../../store/auth';
 import { toast } from '../../store/toast';
-import { updateClub, createPricingRule, deletePricingRule } from '../../api/settings';
+import { updateClub, replacePricingRules } from '../../api/settings';
 import { cn } from '../../utils/cn';
 import { createDefaultPeriods, validateDayCoverage, checkOverlaps } from '../../utils/pricing';
 import type { TimeRange } from '../../utils/pricing';
@@ -29,7 +29,6 @@ interface PricingSettingsProps {
 export default function PricingSettings({ hours, initialPricingRules, initialSlotDurations }: PricingSettingsProps) {
   const { club, setClub } = useAuthStore();
   const [savingPricing, setSavingPricing] = useState(false);
-  const [pricingRules, setPricingRules] = useState<PricingRule[]>(initialPricingRules);
 
   // Slot durations state
   const [slotDurations, setSlotDurations] = useState<SlotDuration[]>(initialSlotDurations);
@@ -220,67 +219,58 @@ export default function PricingSettings({ hours, initialPricingRules, initialSlo
 
   const handleSavePricing = async () => {
     if (!club) return;
+
+    // Build the rules array for atomic bulk replace
+    const rulesToSave: Array<{
+      weekday?: number;
+      start_time: string;
+      end_time: string;
+      price_total: number;
+      currency: string;
+    }> = [];
+
+    if (pricingType === 'fixed') {
+      rulesToSave.push({
+        start_time: '00:00:00',
+        end_time: '23:59:00',
+        price_total: Math.round(fixedPrice * 100),
+        currency: 'EUR',
+      });
+    } else {
+      for (let weekday = 0; weekday < 7; weekday++) {
+        const ranges = dayRanges[weekday] || [];
+        for (const range of ranges) {
+          rulesToSave.push({
+            weekday,
+            start_time: range.start_time,
+            end_time: range.end_time,
+            price_total: Math.round(range.price * 100),
+            currency: 'EUR',
+          });
+        }
+      }
+    }
+
+    // Validate at least one rule exists
+    if (rulesToSave.length === 0) {
+      toast.error('Please configure pricing for at least one day');
+      return;
+    }
+
     setSavingPricing(true);
 
-    const previousRules = [...pricingRules];
-
     try {
+      // Update slot durations
       const updatedClub = await updateClub(club.id, {
         slot_durations: slotDurations,
       });
       setClub({ ...club, ...updatedClub });
 
-      for (const rule of pricingRules) {
-        await deletePricingRule(rule.id);
-      }
-
-      const newRules: PricingRule[] = [];
-
-      if (pricingType === 'fixed') {
-        const rule = await createPricingRule(club.id, {
-          start_time: '00:00:00',
-          end_time: '23:59:00',
-          price_total: Math.round(fixedPrice * 100),
-          currency: 'EUR',
-        });
-        newRules.push(rule);
-      } else {
-        for (let weekday = 0; weekday < 7; weekday++) {
-          const ranges = dayRanges[weekday] || [];
-          for (const range of ranges) {
-            const rule = await createPricingRule(club.id, {
-              weekday,
-              start_time: range.start_time,
-              end_time: range.end_time,
-              price_total: Math.round(range.price * 100),
-              currency: 'EUR',
-            });
-            newRules.push(rule);
-          }
-        }
-      }
-
-      setPricingRules(newRules);
+      // Atomic bulk replace - backend handles transaction
+      await replacePricingRules(club.id, rulesToSave);
       toast.success('Pricing settings saved!');
     } catch {
-      try {
-        const restoredRules: PricingRule[] = [];
-        for (const oldRule of previousRules) {
-          const restored = await createPricingRule(club.id, {
-            ...(oldRule.weekday != null && { weekday: oldRule.weekday }),
-            start_time: oldRule.start_time,
-            end_time: oldRule.end_time,
-            price_total: oldRule.price_total,
-            currency: oldRule.currency,
-          });
-          restoredRules.push(restored);
-        }
-        setPricingRules(restoredRules);
-        toast.error('Error saving pricing. Previous rules have been restored.');
-      } catch {
-        setPricingRules([]);
-        toast.error('Error saving pricing. Failed to restore previous rules — please reconfigure your pricing.');
-      }
+      toast.error('Failed to save pricing settings');
     } finally {
       setSavingPricing(false);
     }
@@ -444,7 +434,8 @@ export default function PricingSettings({ hours, initialPricingRules, initialSlo
                     </div>
                     <button
                       onClick={copyToAllDays}
-                      className="text-sm text-primary hover:text-primary-dark transition-colors"
+                      disabled={savingPricing}
+                      className="text-sm text-primary hover:text-primary-dark transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       Copy to all open days
                     </button>

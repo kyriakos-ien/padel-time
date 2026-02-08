@@ -305,6 +305,43 @@ router.get(
     })
 );
 
+const bulkReplacePricingSchema = z.object({
+    rules: z.array(z.object({
+        court_id: z.string().uuid().optional(),
+        weekday: z.number().min(0).max(6).optional(),
+        start_time: z.string().regex(/^\d{2}:\d{2}:\d{2}$/),
+        end_time: z.string().regex(/^\d{2}:\d{2}:\d{2}$/),
+        price_total: z.number().min(0),
+        currency: z.string().length(3).default('EUR')
+    })).min(1, 'At least one pricing rule is required')
+});
+
+/**
+ * PUT /club-owner/clubs/:clubId/pricing
+ * Atomically replace all pricing rules for a club (owner only)
+ * This deletes all existing rules and creates new ones in a single transaction
+ */
+router.put(
+    '/clubs/:clubId/pricing',
+    requireClubAccess('owner_only'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        try {
+            const data = bulkReplacePricingSchema.parse(req.body);
+            const rules = await clubOwnerService.bulkReplacePricingRules({
+                clubId: req.clubId!,
+                userId: req.userId!,
+                rules: data.rules
+            });
+            res.json(rules);
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
+        }
+    })
+);
+
 /**
  * DELETE /club-owner/pricing/:ruleId
  * Delete a pricing rule (owner only)

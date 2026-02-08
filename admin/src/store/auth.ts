@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { setUser, setClubContext } from '../lib/sentry';
 import type { User, Club } from '../types';
 
 // Lazy reference to queryClient — set from App.tsx to avoid circular imports
@@ -31,12 +32,18 @@ export const useAuthStore = create<AuthStore>()(
       clubs: [],
       isAuthenticated: false,
       setAuth: (user, token) => {
+        // Set Sentry user context
+        setUser({ id: user.id, email: user.email, role: user.role });
         set({ user, token, isAuthenticated: true });
       },
-      setClub: (club) => set({ club }),
+      setClub: (club) => {
+        setClubContext({ id: club.id, name: club.name });
+        set({ club });
+      },
       setClubs: (clubs) => set({ clubs }),
       switchClub: (club) => {
         _queryClient?.clear();
+        setClubContext({ id: club.id, name: club.name });
         set({ club });
       },
       addClub: (club) => set((state) => ({
@@ -45,6 +52,9 @@ export const useAuthStore = create<AuthStore>()(
       })),
       logout: () => {
         _queryClient?.clear();
+        // Clear Sentry user context
+        setUser(null);
+        setClubContext(null);
         set({ user: null, token: null, club: null, clubs: [], isAuthenticated: false });
       },
     }),

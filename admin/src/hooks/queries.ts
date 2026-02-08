@@ -11,7 +11,7 @@ import type { UserRole } from '../types';
 
 // Cache time presets
 const STATIC_CACHE = { staleTime: 5 * 60 * 1000, gcTime: 10 * 60 * 1000 }; // courts, hours
-const VOLATILE_CACHE = { staleTime: 30 * 1000 }; // bookings, dashboard
+const VOLATILE_CACHE = { staleTime: 30 * 1000, refetchOnWindowFocus: true }; // bookings, dashboard — refetch when user returns to tab
 const ADMIN_CACHE = { staleTime: 60 * 1000 }; // admin data
 
 // ============================================

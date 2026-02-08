@@ -1187,6 +1187,45 @@ export async function getClubPricingRulesWithAccess(clubId: string): Promise<Pri
     return rules || [];
 }
 
+interface BulkReplacePricingRulesParams {
+    clubId: string;
+    userId: string;
+    rules: Array<{
+        court_id?: string;
+        weekday?: number;
+        start_time: string;
+        end_time: string;
+        price_total: number;
+        currency: string;
+    }>;
+}
+
+export async function bulkReplacePricingRules(params: BulkReplacePricingRulesParams): Promise<PricingRule[]> {
+    const { clubId, userId, rules } = params;
+
+    // Call the PostgreSQL function for atomic replace
+    const { data, error } = await supabase.rpc('replace_club_pricing_rules', {
+        p_club_id: clubId,
+        p_rules: rules
+    });
+
+    if (error) {
+        // PostgreSQL function throws descriptive errors for court validation
+        throw new BadRequestError(`Failed to replace pricing rules: ${error.message}`);
+    }
+
+    // Log the bulk operation
+    await createAuditLog({
+        actor_user_id: userId,
+        action: 'PRICING_RULES_BULK_REPLACED',
+        entity_type: 'club',
+        entity_id: clubId,
+        metadata: { rules_count: rules.length }
+    });
+
+    return data || [];
+}
+
 export async function getClubDashboardStats(clubId: string) {
     const now = new Date();
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();

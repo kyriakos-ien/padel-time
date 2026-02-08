@@ -1,6 +1,7 @@
-import axios from 'axios';
+import axios, { AxiosError } from 'axios';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
+import { captureException, addBreadcrumb } from '../lib/sentry';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -18,6 +19,13 @@ api.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+
+    // Add breadcrumb for debugging
+    addBreadcrumb(`${config.method?.toUpperCase()} ${config.url}`, 'http', {
+      method: config.method,
+      url: config.url,
+    });
+
     return config;
   },
   (error) => Promise.reject(error)
@@ -29,7 +37,7 @@ let isLoggingOut = false;
 // Response interceptor: Handle 401/403 errors
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  (error: AxiosError) => {
     const status = error.response?.status;
 
     if (status === 401 && !isLoggingOut) {
@@ -46,8 +54,26 @@ api.interceptors.response.use(
     }
 
     if (status === 403) {
-      const message = error.response?.data?.error?.message || 'You do not have permission to perform this action.';
+      const message = (error.response?.data as any)?.error?.message || 'You do not have permission to perform this action.';
       toast.error(message);
+    }
+
+    // Report server errors (5xx) and unexpected errors to Sentry
+    // Skip 4xx errors as they're typically user/validation errors
+    if (status && status >= 500) {
+      captureException(error, {
+        url: error.config?.url,
+        method: error.config?.method,
+        status,
+        responseData: error.response?.data,
+      });
+    } else if (!status && error.message !== 'canceled') {
+      // Network errors (no response) - but not canceled requests
+      captureException(error, {
+        url: error.config?.url,
+        method: error.config?.method,
+        message: error.message,
+      });
     }
 
     return Promise.reject(error);
