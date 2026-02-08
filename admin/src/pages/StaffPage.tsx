@@ -38,7 +38,29 @@ export default function StaffPage() {
 
   // Resend state
   const [actionInProgress, setActionInProgress] = useState<string | null>(null);
-  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
+
+  const getInviteUrl = (token: string | null) => {
+    if (!token) return '';
+    const baseUrl = window.location.origin;
+    return `${baseUrl}/staff-invite/${token}`;
+  };
+
+  const handleCopyLink = async (invite: { id: string; invite_token: string | null }) => {
+    const url = getInviteUrl(invite.invite_token);
+    if (!url) {
+      toast.error('No invite token available');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInviteId(invite.id);
+      toast.success('Invite link copied to clipboard!');
+      setTimeout(() => setCopiedInviteId(null), 2000);
+    } catch {
+      toast.error('Failed to copy link');
+    }
+  };
 
   const handleInvite = async () => {
     if (!club || !inviteEmail.trim()) return;
@@ -107,15 +129,8 @@ export default function StaffPage() {
     setActionInProgress(inviteId);
 
     try {
-      const result = await resendInviteMutation.mutateAsync(inviteId);
-      try {
-        await navigator.clipboard.writeText(result.invite_url);
-        setCopiedUrl(result.invite_url);
-        toast.success('New invite link copied to clipboard!');
-      } catch {
-        toast.success('Invite resent successfully.');
-      }
-      setTimeout(() => setCopiedUrl(null), 3000);
+      await resendInviteMutation.mutateAsync(inviteId);
+      toast.success('Invite resent! A new email has been sent.');
     } catch {
       toast.error('Failed to resend invite');
     } finally {
@@ -239,17 +254,26 @@ export default function StaffPage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
+                          <Tooltip content="Copy invite link">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleCopyLink(invite)}
+                            >
+                              {copiedInviteId === invite.id ? (
+                                <Check className="w-4 h-4 text-secondary" />
+                              ) : (
+                                <Copy className="w-4 h-4" />
+                              )}
+                            </Button>
+                          </Tooltip>
                           <Button
                             variant="outline"
                             size="sm"
                             onClick={() => handleResendInvite(invite.id)}
                             loading={actionInProgress === invite.id}
                           >
-                            {copiedUrl ? (
-                              <Check className="w-4 h-4 mr-1" />
-                            ) : (
-                              <RefreshCw className="w-4 h-4 mr-1" />
-                            )}
+                            <RefreshCw className="w-4 h-4 mr-1" />
                             Resend
                           </Button>
                           <Tooltip content="Cancel invite">

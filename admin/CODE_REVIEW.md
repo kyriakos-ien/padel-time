@@ -9,65 +9,37 @@
 
 ## Executive Summary
 
-The admin panel has matured significantly since the initial review. The migration to React Query eliminated an entire category of bugs (stale closures, manual cache management, missing abort controllers). The component decomposition is solid, and the testing foundation is now in place. However, there are **5 build-breaking TypeScript errors**, a timezone-sensitive bug in booking logic, and several production-readiness gaps that need attention.
+The admin panel has matured significantly since the initial review. The migration to React Query eliminated an entire category of bugs (stale closures, manual cache management, missing abort controllers). The component decomposition is solid, and the testing foundation is now in place. All build errors have been resolved, the timezone bug has been fixed, and several other bugs have been addressed. The remaining work is production-readiness improvements (recommendations below).
 
-**Overall Grade: B+** — Solid architecture with good patterns. Needs build fixes and the items below before production.
-
----
-
-## Current Build Errors (Must Fix)
-
-These 5 errors prevent `npm run build` from succeeding. They don't affect `npm run dev` (Vite skips type checking) but will block CI/CD.
-
-### BE-1. BookingPopup: Missing Required Argument
-**File:** `src/components/bookings/BookingPopup.tsx:22`
-**Error:** `Expected 1 arguments, but got 0` — likely a function call missing its parameter.
-
-### BE-2. InviteClubPage: Unused Variable
-**File:** `src/pages/InviteClubPage.tsx:58`
-**Error:** `'err' is declared but its value is never read` — change `catch (err)` to `catch`.
-
-### BE-3. InviteClubPage: Type Mismatch
-**File:** `src/pages/InviteClubPage.tsx:221`
-**Error:** `Argument of type 'Country' is not assignable to parameter of type 'string | number'` — a country object is being passed where a string is expected.
-
-### BE-4. SetupPage: Unused Import
-**File:** `src/pages/SetupPage.tsx:13`
-**Error:** `'SportType' is declared but never used` — remove the unused import.
-
-### BE-5. SetupPage: PricingStep Missing `onSkip` Prop
-**File:** `src/pages/SetupPage.tsx:264`
-**Error:** `Property 'onSkip' does not exist on type PricingStepProps` — SetupPage passes an `onSkip` prop that PricingStep doesn't accept. Either add `onSkip` to PricingStepProps or remove it from the call site.
+**Overall Grade: A-** — Clean build, solid architecture, 104 tests passing. Recommendations below are for production hardening.
 
 ---
 
-## Bugs
+## Build Errors — All Resolved
 
-### BUG-1. Timezone Bug in Booking Date Comparison (High)
-**Files:** `src/utils/booking.ts:16`, `src/hooks/useBookingActions.ts:68`
-**Bug:** `selectedDate.toISOString().split('T')[0]` converts to UTC before extracting the date. For users in UTC+ timezones, bookings near midnight will produce the wrong date string (e.g., 11pm Athens local = previous day in UTC).
-**Impact:** Bookings created late at night may use the wrong date, causing phantom "no conflict" results and double-bookings.
-**Fix:** Use `formatDate()` from `src/utils/date.ts` (which uses `date-fns` and doesn't shift timezones) instead of `toISOString().split('T')[0]`.
+All 5 build errors have been fixed. `npm run build` now succeeds with 0 TypeScript errors.
 
-### BUG-2. `formatDateParam` in CalendarPage Has Same Timezone Bug (High)
-**File:** `src/pages/CalendarPage.tsx:25`
-**Bug:** `formatDateParam` uses `date.toISOString().split('T')[0]` — same UTC shift issue. The URL date param and the API request date will be wrong for late-night users.
-**Fix:** Replace with `formatDate(date)` from utils.
+| ID | File | Issue | Fix |
+|----|------|-------|-----|
+| BE-1 | `BookingPopup.tsx:22` | `useRef()` missing initial value (React 19) | Added `null` initial value |
+| BE-2 | `InviteClubPage.tsx:58` | Unused `err` variable | Changed `(err)` to `()` |
+| BE-3 | `InviteClubPage.tsx:221` | `Country` object passed where `string` expected | Extract `country.code` |
+| BE-4 | `SetupPage.tsx:13` | Unused `SportType` import | Removed from import |
+| BE-5 | `SetupPage.tsx:264` | `onSkip` prop not in `PricingStepProps` | Added optional `onSkip` prop + "Skip for now" button |
 
-### BUG-3. BookingSidebar State Not Reset on Reopen (Medium)
-**File:** `src/components/bookings/BookingSidebar.tsx:66-68`
-**Bug:** `if (selectedCourtId && courtId !== selectedCourtId) { setCourtId(selectedCourtId); }` is a state update during render (not in an effect). React 19 allows this but it's a subtle source of bugs — the form fields (`customerName`, `customerPhone`, `notes`, `error`) are never reset when the sidebar reopens, so stale data from a previous booking attempt persists.
-**Fix:** Add a `useEffect` keyed on `isOpen` that resets the form state.
+---
 
-### BUG-4. ClubsLoader Re-fetches on Every Render (Medium)
-**File:** `src/App.tsx:79`
-**Bug:** The `useEffect` dependency array includes `clubs.length` and `club`, which change when `setClubs` and `setClub` are called inside the effect itself. This creates a potential infinite loop (mitigated by the `finally` setting `clubsLoaded`, but still triggers 2 unnecessary re-renders on mount).
-**Fix:** Use a ref to track if clubs have been fetched, or use React Query for this fetch.
+## Bugs — All Resolved
 
-### BUG-5. PlayerPickerModal Resets Search on Every Open (Low)
-**File:** `src/components/players/PlayerPickerModal.tsx:59-64`
-**Bug:** The "reset on open" effect also triggers `loadPlayers` with empty search, but the debounce effect will fire 300ms later with the old empty value, causing a redundant API call.
-**Impact:** Minor — just an extra network request.
+All 5 bugs have been fixed and verified.
+
+| ID | Severity | File(s) | Issue | Fix |
+|----|----------|---------|-------|-----|
+| BUG-1 | High | `booking.ts`, `useBookingActions.ts`, `BookingSidebar.tsx` | `toISOString().split('T')[0]` shifts timezone to UTC | Replaced with `formatDate()` (date-fns, timezone-safe) |
+| BUG-2 | High | `CalendarPage.tsx:25` | Same `toISOString()` timezone bug in URL params | Replaced with `formatDate()` |
+| BUG-3 | Medium | `BookingSidebar.tsx:66-68` | Form fields not reset on reopen; render-time state update | Added `useEffect` keyed on `isOpen` that resets all form state |
+| BUG-4 | Medium | `App.tsx:79` | ClubsLoader re-fetches on every render (deps include values set inside effect) | Added `fetchedRef` to prevent re-fetching; ref resets on logout |
+| BUG-5 | Low | `PlayerPickerModal.tsx:59-64` | Redundant API call on modal open | Inlined fetch with cancellation pattern; stale results ignored |
 
 ---
 
@@ -97,10 +69,8 @@ These 5 errors prevent `npm run build` from succeeding. They don't affect `npm r
 **Issue:** The `VOLATILE_CACHE` config (30s stale time) doesn't set `refetchOnWindowFocus: true`. If a user switches to another tab for 5 minutes and comes back, they see stale bookings until they manually navigate.
 **Recommendation:** Add `refetchOnWindowFocus: true` to `VOLATILE_CACHE` (bookings, dashboard stats).
 
-### R-6. Consolidate Date Formatting — Ban `toISOString().split('T')[0]` (High)
-**Multiple files**
-**Issue:** The codebase has two patterns for getting a date string: `formatDate()` (correct, timezone-safe) and `toISOString().split('T')[0]` (buggy, UTC-shifted). The latter appears in `BookingSidebar`, `useBookingActions`, `CalendarPage`, and `booking.ts`.
-**Recommendation:** Replace all `toISOString().split('T')[0]` with `formatDate()` and add an ESLint rule or code comment to prevent regression.
+### ~~R-6. Consolidate Date Formatting — Ban `toISOString().split('T')[0]`~~ DONE
+All instances of `toISOString().split('T')[0]` have been replaced with `formatDate()` across the codebase (`booking.ts`, `CalendarPage.tsx`, `useBookingActions.ts`, `BookingSidebar.tsx`). Consider adding an ESLint rule to prevent regression.
 
 ### R-7. BookingPopup Should Use Modal Component (Low)
 **File:** `src/components/bookings/BookingPopup.tsx`
@@ -115,9 +85,8 @@ These 5 errors prevent `npm run build` from succeeding. They don't affect `npm r
 **Issue:** Errors are displayed to users via toasts but never logged to an external service. When a user reports "it didn't work," there's no telemetry to investigate.
 **Recommendation:** Add Sentry (or similar) error tracking. The `ErrorBoundary` component should report to it, and API errors in the Axios interceptor should log context.
 
-### R-10. Add `onUpdate` to `PricingStepProps` Type (Quick Fix)
-**File:** `src/components/onboarding/PricingStep.tsx:17-23`
-**Issue:** The `onUpdate` prop takes `(data: OnboardingPricing) => void` but the component is called with `Dispatch<SetStateAction<OnboardingPricing>>` from SetupPage. These are compatible at runtime but the `onSkip` prop mismatch (BE-5) suggests the interface has drifted.
+### ~~R-10. Add `onSkip` to `PricingStepProps` Type~~ DONE
+`onSkip` has been added as an optional prop to `PricingStepProps`. A "Skip for now" button renders when the prop is provided.
 
 ---
 
@@ -186,6 +155,12 @@ These 5 errors prevent `npm run build` from succeeding. They don't affect `npm r
 
 | Change | Impact |
 |--------|--------|
+| **Build errors fixed (5)** | `npm run build` now passes with 0 TS errors |
+| **Timezone bug fixed** | All `toISOString().split('T')[0]` → `formatDate()` |
+| **BookingSidebar form reset** | Form state resets properly on reopen via `useEffect` |
+| **ClubsLoader re-fetch fixed** | Added `fetchedRef` to prevent infinite effect loop |
+| **PlayerPickerModal race condition** | Inlined fetch with cancellation pattern |
+| **PricingStep `onSkip` prop** | Added optional prop + "Skip for now" button |
 | Vitest + testing-library configured | 104 tests across 6 files |
 | Pure functions extracted to `src/utils/pricing.ts` | Testable, reusable pricing logic |
 | Pure functions extracted to `src/utils/booking.ts` | Testable, reusable booking conflict logic |

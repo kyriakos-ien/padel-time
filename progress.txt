@@ -1,7 +1,7 @@
 # PadelTime Progress Tracker
 
-Last Updated: 2026-02-05
-Session: Admin dashboard — code review, refactoring, testing, features
+Last Updated: 2026-02-08
+Session: Staff access, email invites, permissions
 
 ---
 
@@ -45,6 +45,8 @@ Overall Completion: ~70%
 [DONE] Club access middleware (owner vs staff permissions)
 [DONE] Club players endpoints (CRUD, CSV import, 7 endpoints)
 [DONE] Scheduled revenue query in revenue endpoint
+[DONE] Email service (Resend integration) for staff/club invites
+[DONE] Staff login support (USER role can access dashboard if staff member)
 
 ### Database
 [DONE] Core schema with all tables
@@ -69,6 +71,9 @@ Overall Completion: ~70%
 [DONE] Build errors fixed (5): BookingPopup, InviteClubPage, SetupPage — 0 TS errors
 [DONE] Timezone bug fixed: replaced toISOString().split('T')[0] with formatDate() across codebase
 [DONE] Bug fixes (5): timezone, sidebar state reset, ClubsLoader re-fetch, PlayerPickerModal race condition
+[DONE] Staff member login and role-based sidebar (Staff/Revenue hidden for non-owners)
+[DONE] Staff invite emails with Resend (branded HTML templates with logo)
+[DONE] Copy invite link button on Staff page
 
 ### Documentation
 [DONE] PRD.md - Product requirements
@@ -108,7 +113,7 @@ Overall Completion: ~70%
 - [ ] Refund processing
 - [ ] Event flow (create → join → fill → confirm → result)
 - [ ] Club owner manual booking creation
-- [ ] Staff invitation and access control
+- [x] Staff invitation and access control (DONE - emails sent, login works)
 - [ ] Payout processing
 
 ---
@@ -150,6 +155,15 @@ Overall Completion: ~70%
 ---
 
 ## SESSION NOTES
+
+2026-02-08: Staff access and email invites
+- Added Resend email service for staff invites (branded HTML templates with logo)
+- Fixed staff login: removed global CLUB_OWNER role check, now checks club membership
+- Updated club-owner routes: removed blanket requireRole, added per-route protection
+- Staff/Revenue pages hidden in sidebar for non-owners (role-based nav filtering)
+- Added "Copy Link" button to staff invites list
+- Fixed Supabase join ambiguity in getClubStaff (users!user_id hint)
+- Resend invite now sends email (was only regenerating token before)
 
 2026-02-05 (continued): Bug fixes and build error resolution
 - Fixed all 5 build errors: BookingPopup useRef, InviteClubPage unused var + type mismatch, SetupPage unused import + missing onSkip prop

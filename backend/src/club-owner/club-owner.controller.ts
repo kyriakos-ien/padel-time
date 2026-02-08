@@ -8,9 +8,9 @@ import * as clubOwnerService from './club-owner.service';
 
 const router = Router();
 
-// All routes require authentication and CLUB_OWNER or ADMIN role
+// All routes require authentication
+// Role-based access is handled per-route: some routes allow staff (USER role), others require owner
 router.use(authenticate);
-router.use(requireRole('CLUB_OWNER', 'ADMIN'));
 
 // ============================================
 // Club Management
@@ -38,9 +38,9 @@ const createClubSchema = z.object({
 
 /**
  * POST /club-owner/clubs
- * Create a new club
+ * Create a new club (requires CLUB_OWNER or ADMIN role)
  */
-router.post('/clubs', asyncHandler(async (req: AuthRequest, res: Response) => {
+router.post('/clubs', requireRole('CLUB_OWNER', 'ADMIN'), asyncHandler(async (req: AuthRequest, res: Response) => {
     try {
         const data = createClubSchema.parse(req.body);
         const club = await clubOwnerService.createClub({
@@ -175,7 +175,7 @@ const updateCourtSchema = z.object({
  * PATCH /club-owner/courts/:courtId
  * Update a court (owner only)
  */
-router.patch('/courts/:courtId', asyncHandler(async (req: AuthRequest, res: Response) => {
+router.patch('/courts/:courtId', requireRole('CLUB_OWNER', 'ADMIN'), asyncHandler(async (req: AuthRequest, res: Response) => {
     try {
         const data = updateCourtSchema.parse(req.body);
         const court = await clubOwnerService.updateCourt(
@@ -196,7 +196,7 @@ router.patch('/courts/:courtId', asyncHandler(async (req: AuthRequest, res: Resp
  * DELETE /club-owner/courts/:courtId
  * Delete (deactivate) a court (owner only)
  */
-router.delete('/courts/:courtId', asyncHandler(async (req: AuthRequest, res: Response) => {
+router.delete('/courts/:courtId', requireRole('CLUB_OWNER', 'ADMIN'), asyncHandler(async (req: AuthRequest, res: Response) => {
     await clubOwnerService.deleteCourt(req.params.courtId, req.userId!);
     res.status(204).send();
 }));
@@ -307,9 +307,9 @@ router.get(
 
 /**
  * DELETE /club-owner/pricing/:ruleId
- * Delete a pricing rule (requires ownership check via service)
+ * Delete a pricing rule (owner only)
  */
-router.delete('/pricing/:ruleId', asyncHandler(async (req: AuthRequest, res: Response) => {
+router.delete('/pricing/:ruleId', requireRole('CLUB_OWNER', 'ADMIN'), asyncHandler(async (req: AuthRequest, res: Response) => {
     await clubOwnerService.deletePricingRule(req.params.ruleId, req.userId!);
     res.status(204).send();
 }));

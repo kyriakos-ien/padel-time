@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { createAuditLog } from '../utils/audit';
 import { calculateSlotPrice } from '../payments/pricing.service';
 import { logger } from '../utils/logger';
+import { sendStaffInviteEmail } from '../email/email.service';
 
 // ============================================
 // Club Management
@@ -1678,7 +1679,7 @@ export async function getClubStaff(clubId: string): Promise<StaffWithUser[]> {
         .from('club_staff')
         .select(`
             *,
-            users(id, first_name, last_name, email)
+            users!user_id(id, first_name, last_name, email)
         `)
         .eq('club_id', clubId)
         .order('created_at', { ascending: false });
@@ -1911,6 +1912,33 @@ export async function createStaffInvite(params: CreateStaffInviteParams): Promis
     const baseUrl = process.env.ADMIN_PANEL_URL || 'http://localhost:5173';
     const inviteUrl = `${baseUrl}/staff-invite/${inviteToken}`;
 
+    // Get club name and inviter name for email
+    const { data: club } = await supabase
+        .from('clubs')
+        .select('name')
+        .eq('id', clubId)
+        .single();
+
+    const { data: inviter } = await supabase
+        .from('users')
+        .select('first_name, last_name')
+        .eq('id', invitedByUserId)
+        .single();
+
+    const clubName = club?.name || 'Unknown Club';
+    const inviterName = inviter ? `${inviter.first_name} ${inviter.last_name}`.trim() : 'A club owner';
+
+    // Send invite email (non-blocking)
+    sendStaffInviteEmail({
+        to: normalizedEmail,
+        clubName,
+        inviterName,
+        inviteUrl,
+        expiresInDays: STAFF_INVITE_EXPIRY_DAYS
+    }).catch(err => {
+        logger.error('Failed to send staff invite email', { error: err, email: normalizedEmail });
+    });
+
     logger.info(`Staff invite created for ${normalizedEmail} to club ${clubId}`);
 
     return { invite, invite_url: inviteUrl };
@@ -2018,6 +2046,26 @@ export async function resendStaffInvite(clubId: string, inviteId: string): Promi
 
     const baseUrl = process.env.ADMIN_PANEL_URL || 'http://localhost:5173';
     const inviteUrl = `${baseUrl}/staff-invite/${newToken}`;
+
+    // Get club name for email
+    const { data: club } = await supabase
+        .from('clubs')
+        .select('name')
+        .eq('id', clubId)
+        .single();
+
+    const clubName = club?.name || 'Unknown Club';
+
+    // Send invite email (non-blocking)
+    sendStaffInviteEmail({
+        to: invite.invited_email,
+        clubName,
+        inviterName: 'The club owner',
+        inviteUrl,
+        expiresInDays: STAFF_INVITE_EXPIRY_DAYS
+    }).catch(err => {
+        logger.error('Failed to send staff invite email on resend', { error: err, email: invite.invited_email });
+    });
 
     logger.info(`Staff invite resent for ${invite.invited_email} to club ${clubId}`);
 

@@ -22,19 +22,21 @@ export default function LoginPage() {
     try {
       const { user, token } = await login(email, password);
 
-      // Check if user is club owner or admin
-      if (user.role !== 'CLUB_OWNER' && user.role !== 'ADMIN') {
-        setError('Access denied. Only club owners can access the admin panel.');
-        setLoading(false);
-        return;
-      }
-
       // Set token in store so API client can authenticate the getClubs() call,
       // but don't set auth state yet (that triggers redirect before clubs load)
       useAuthStore.setState({ token });
 
       // Fetch clubs before triggering auth state to avoid onboarding flash
+      // This returns clubs where user is owner OR staff
       const clubs = await getClubs();
+
+      // Check if user has access to any club (as owner or staff) or is admin
+      if (clubs.length === 0 && user.role !== 'ADMIN') {
+        useAuthStore.setState({ token: null });
+        setError('Access denied. You are not a member of any club.');
+        setLoading(false);
+        return;
+      }
 
       // Now set everything at once — auth state triggers the redirect
       setClubs(clubs);

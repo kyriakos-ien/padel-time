@@ -72,12 +72,7 @@ user, token, club, clubs, isAuthenticated
 setAuth(), setClub(), switchClub(), addClub(), logout()
 ```
 
-**Club Data Store** (`store/clubData.ts`):
-
-```ts
-getCourtsAndHours(clubId)  // Fetches + caches for 5 minutes
-invalidateCache()          // Manual cache bust
-```
+**Note**: `clubData.ts` was removed — all data fetching now uses React Query hooks in `src/hooks/queries.ts` and `src/hooks/mutations.ts`.
 
 ### Styling with Tailwind
 
@@ -92,16 +87,22 @@ Use `cn()` utility from `utils/cn.ts` for conditional class merging.
 
 ## Routes & Access
 
-| Path             | Role       | Description              |
-| ---------------- | ---------- | ------------------------ |
-| `/login`         | Public     | Authentication           |
-| `/invite/:token` | Public     | Accept club invitation   |
-| `/onboarding`    | CLUB_OWNER | Setup wizard             |
-| `/`              | CLUB_OWNER | Dashboard                |
-| `/calendar`      | CLUB_OWNER | View/manage bookings     |
-| `/courts`        | CLUB_OWNER | Manage court inventory   |
-| `/settings`      | CLUB_OWNER | Operating hours + pricing|
-| `/invite-club`   | ADMIN      | Invite new clubs         |
+| Path              | Role              | Description              |
+| ----------------- | ----------------- | ------------------------ |
+| `/login`          | Public            | Authentication           |
+| `/invite/:token`  | Public            | Accept club invitation   |
+| `/staff-invite/:token` | Public       | Accept staff invitation  |
+| `/onboarding`     | CLUB_OWNER        | Setup wizard             |
+| `/`               | Owner or Staff    | Dashboard                |
+| `/calendar`       | Owner or Staff    | View/manage bookings     |
+| `/courts`         | Owner or Staff    | View courts              |
+| `/players`        | Owner or Staff    | Manage club players      |
+| `/settings`       | Owner or Staff    | Operating hours + pricing|
+| `/staff`          | Owner only        | Manage staff members     |
+| `/revenue`        | Owner only        | Revenue & payouts        |
+| `/admin/*`        | ADMIN             | Platform admin pages     |
+
+**Staff vs Owner**: Staff members (USER role) can log in if they're staff at a club. They see a filtered sidebar (no Staff/Revenue pages). Owners see all pages.
 
 ## API Integration
 
@@ -111,3 +112,15 @@ All API functions in `src/api/` use the shared Axios client (`api/client.ts`). T
 - Handles 401 by clearing storage and redirecting to login
 
 Backend endpoints are documented in the parent `../CLAUDE.md` file under "Club Owner Endpoints" and "Admin Endpoints".
+
+## Email Service
+
+Staff and club invites are sent via **Resend** (configured in backend). Environment variables:
+
+```
+RESEND_API_KEY=re_xxx
+FROM_EMAIL=PadelTime <noreply@padeltime.pro>
+EMAIL_LOGO_URL=https://padeltime.pro/images/logo-white.png
+```
+
+Email templates are in `backend/src/email/email.service.ts`.

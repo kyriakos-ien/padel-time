@@ -6,13 +6,13 @@ import { useAuthStore } from '../../store/auth';
 import Tooltip from '../ui/Tooltip';
 
 const navItems = [
-  { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
-  { to: '/calendar', icon: Calendar, label: 'Calendar' },
-  { to: '/courts', icon: MapPin, label: 'Courts' },
-  { to: '/staff', icon: Users, label: 'Staff' },
-  { to: '/players', icon: ContactRound, label: 'Players' },
-  { to: '/revenue', icon: DollarSign, label: 'Revenue' },
-  { to: '/settings', icon: Settings, label: 'Settings' },
+  { to: '/', icon: LayoutDashboard, label: 'Dashboard', ownerOnly: false },
+  { to: '/calendar', icon: Calendar, label: 'Calendar', ownerOnly: false },
+  { to: '/courts', icon: MapPin, label: 'Courts', ownerOnly: false },
+  { to: '/staff', icon: Users, label: 'Staff', ownerOnly: true },
+  { to: '/players', icon: ContactRound, label: 'Players', ownerOnly: false },
+  { to: '/revenue', icon: DollarSign, label: 'Revenue', ownerOnly: true },
+  { to: '/settings', icon: Settings, label: 'Settings', ownerOnly: false },
 ];
 
 const adminNavItems = [
@@ -26,6 +26,11 @@ const SIDEBAR_COLLAPSED_KEY = 'sidebar_collapsed';
 export default function Sidebar() {
   const { club, user, logout } = useAuthStore();
   const isAdmin = user?.role === 'ADMIN';
+  const isOwner = isAdmin || club?.owner_user_id === user?.id;
+
+  // Filter nav items based on owner status
+  const visibleNavItems = navItems.filter(item => !item.ownerOnly || isOwner);
+
   const [collapsed, setCollapsed] = useState(() => {
     const saved = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
     return saved === 'true';
@@ -64,7 +69,7 @@ export default function Sidebar() {
       {/* Navigation */}
       <nav className="flex-1 p-2">
         <ul className="space-y-1">
-          {navItems.map((item) => (
+          {visibleNavItems.map((item) => (
             <li key={item.to}>
               <NavLink
                 to={item.to}
