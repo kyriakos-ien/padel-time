@@ -5,14 +5,14 @@ import { useAuthStore } from '../store/auth';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import Card from '../components/ui/Card';
-import { Loader2, AlertCircle, CheckCircle } from 'lucide-react';
+import { Loader2, AlertCircle, CheckCircle, LogOut } from 'lucide-react';
 
 type Gender = 'MALE' | 'FEMALE';
 
 export default function InviteAcceptPage() {
   const { token } = useParams<{ token: string }>();
   const navigate = useNavigate();
-  const { setAuth } = useAuthStore();
+  const { setAuth, isAuthenticated, user, logout } = useAuthStore();
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -132,6 +132,34 @@ export default function InviteAcceptPage() {
           <Button onClick={() => window.location.href = 'mailto:support@padeltime.com'}>
             Contact Support
           </Button>
+        </Card>
+      </div>
+    );
+  }
+
+  if (isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-background-secondary flex items-center justify-center p-4">
+        <Card className="w-full max-w-md text-center">
+          <div className="w-16 h-16 bg-warning/10 rounded-full flex items-center justify-center mx-auto mb-4">
+            <AlertCircle className="w-8 h-8 text-warning" />
+          </div>
+          <h1 className="text-xl font-bold text-text mb-2">Already Logged In</h1>
+          <p className="text-text-secondary mb-2">
+            You're currently signed in as <strong>{user?.email}</strong>.
+          </p>
+          <p className="text-text-secondary mb-6">
+            This invite is for <strong>{inviteData.email}</strong>. Please log out first to accept this invitation.
+          </p>
+          <div className="flex flex-col gap-3">
+            <Button onClick={() => { logout(); }}>
+              <LogOut className="w-4 h-4 mr-2" />
+              Log Out & Continue
+            </Button>
+            <Button variant="ghost" onClick={() => navigate('/')}>
+              Go to Dashboard
+            </Button>
+          </div>
         </Card>
       </div>
     );
