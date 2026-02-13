@@ -1,37 +1,6 @@
-import { useMemo } from 'react';
 import { Users, Building2, Calendar, DollarSign, UserCheck, Shield, TrendingUp } from 'lucide-react';
 import Card from '../components/ui/Card';
 import { useAdminStats } from '../hooks/queries';
-import type { PlatformStats } from '../types';
-
-// ---- DUMMY DATA (remove when backend is connected) ----
-const USE_DUMMY_DATA = import.meta.env.DEV && !import.meta.env.VITE_API_URL;
-
-const DUMMY_STATS: PlatformStats = {
-  users: {
-    total: 1247,
-    players: 1089,
-    club_owners: 152,
-    admins: 6,
-    new_this_month: 87,
-  },
-  clubs: {
-    total: 48,
-    active: 41,
-  },
-  bookings: {
-    total: 8934,
-    confirmed: 7821,
-    pending: 156,
-    this_month: 642,
-  },
-  revenue: {
-    total: 312450,
-    this_month: 28340,
-    currency: 'EUR',
-  },
-};
-// ---- END DUMMY DATA ----
 
 function formatCurrency(amount: number, currency: string): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
@@ -42,14 +11,7 @@ function formatNumber(n: number): string {
 }
 
 export default function AdminStatsPage() {
-  const { data: queryStats, isLoading } = useAdminStats();
-
-  const stats = useMemo<PlatformStats | null>(() => {
-    if (USE_DUMMY_DATA) return DUMMY_STATS;
-    return queryStats ?? null;
-  }, [queryStats]);
-
-  const loading = USE_DUMMY_DATA ? false : isLoading;
+  const { data: stats, isLoading: loading } = useAdminStats();
 
   if (loading) {
     return (

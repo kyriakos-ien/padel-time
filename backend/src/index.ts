@@ -22,6 +22,7 @@ import matchResultRoutes from './match-results/match-results.controller';
 import userRoutes from './users/users.controller';
 import clubOwnerRoutes from './club-owner/club-owner.controller';
 import adminRoutes from './admin/admin.controller';
+import smsRoutes from './sms/sms.controller';
 
 
 const app: Express = express();
@@ -63,6 +64,7 @@ app.use('/events', eventRoutes); // Includes /events/:id/match-results and /even
 app.use('/discovery', discoveryRoutes);
 app.use('/', discoveryRoutes); // Also mount discovery routes at root for /clubs
 app.use('/match-results', matchResultRoutes); // Mount match-results routes at /match-results/:id
+app.use('/sms', smsRoutes); // Twilio SMS webhooks
 
 // 404 handler
 app.use((req: Request, res: Response) => {

@@ -2,6 +2,7 @@ import supabase from '../db/client';
 import { BadRequestError, NotFoundError } from '../utils/errors';
 import { createAuditLog } from '../utils/audit';
 import { generateToken } from '../auth/auth.service';
+import { sendClubInviteEmail } from '../email/email.service';
 import { User, Club } from '../types/database';
 import { logger } from '../utils/logger';
 import { randomUUID } from 'crypto';
@@ -442,96 +443,48 @@ export async function impersonateUser(
 }
 
 // ============================================
-// Club Invitations
+// Club Owner Invitations (Simplified)
 // ============================================
 
-interface InviteClubParams {
-    name: string;
-    address: string;
-    city: string;
-    country: string;
-    postal_code?: string;
-    timezone: string;
-    latitude: number;
-    longitude: number;
-    invited_email: string;
-    courts_count?: number;
-    phone?: string;
+interface InviteClubOwnerParams {
+    email: string;
 }
 
-interface ClubInviteResult {
-    club: Club;
+interface ClubOwnerInviteResult {
+    user: {
+        id: string;
+        email: string;
+    };
     invite_url: string;
+    email_sent: boolean;
 }
 
 const INVITE_EXPIRY_DAYS = 7;
 
 /**
- * Create a partial club and generate an invite for the owner
- * Used when onboarding a new club in person
+ * Create an invite for a new club owner
+ * Only creates user with invite token - owner fills in club details during onboarding
  */
-export async function inviteClub(
-    params: InviteClubParams,
+export async function inviteClubOwner(
+    params: InviteClubOwnerParams,
     adminUserId: string
-): Promise<ClubInviteResult> {
-    const {
-        name,
-        address,
-        city,
-        country,
-        postal_code,
-        timezone,
-        latitude,
-        longitude,
-        invited_email,
-        courts_count,
-        phone
-    } = params;
+): Promise<ClubOwnerInviteResult> {
+    const email = params.email.toLowerCase();
 
-    // Check if email is already used by an existing club invite
-    const { data: existingClub } = await supabase
-        .from('clubs')
-        .select('id, name')
-        .eq('invited_email', invited_email.toLowerCase())
-        .eq('setup_completed', false)
-        .single();
-
-    if (existingClub) {
-        throw new BadRequestError(`An invite is already pending for ${invited_email} (club: ${existingClub.name})`);
-    }
-
-    // Create a placeholder user to satisfy the owner_user_id FK
-    // This user will be updated when the invite is accepted
-    const { data: placeholderUser, error: userError } = await supabase
+    // Check if email already exists
+    const { data: existingUser } = await supabase
         .from('users')
-        .insert({
-            first_name: 'Pending',
-            last_name: 'Owner',
-            email: invited_email.toLowerCase(),
-            gender: 'MALE', // Default, will be updated
-            role: 'CLUB_OWNER',
-            level: 1,
-            points: 0,
-            trust_score: 5.0
-        })
-        .select()
+        .select('id, invite_accepted_at')
+        .eq('email', email)
+        .is('deleted_at', null)
         .single();
 
-    if (userError || !placeholderUser) {
-        // Email might already exist - check if it's a pending owner
-        const { data: existingUser } = await supabase
-            .from('users')
-            .select('id, role')
-            .eq('email', invited_email.toLowerCase())
-            .is('deleted_at', null)
-            .single();
-
-        if (existingUser) {
+    if (existingUser) {
+        if (existingUser.invite_accepted_at) {
             throw new BadRequestError('A user with this email already exists');
         }
-
-        logger.error('Failed to create placeholder user', userError);
-        throw new BadRequestError('Failed to create invitation');
+        // Pending invite exists - could resend, but for now error
+        throw new BadRequestError('An invite is already pending for this email');
     }
 
     // Generate invite token and expiry
@@ -539,87 +492,85 @@ export async function inviteClub(
     const inviteExpiresAt = new Date();
     inviteExpiresAt.setDate(inviteExpiresAt.getDate() + INVITE_EXPIRY_DAYS);
 
-    // Create the club with invite data
-    const locationWKT = `SRID=4326;POINT(${longitude} ${latitude})`;
-
-    const { data: club, error: clubError } = await supabase
-        .from('clubs')
+    // Create placeholder user with invite token
+    const { data: newUser, error: userError } = await supabase
+        .from('users')
         .insert({
-            owner_user_id: placeholderUser.id,
-            name,
-            address,
-            city,
-            country,
-            postal_code: postal_code || null,
-            timezone,
-            location: locationWKT,
-            phone: phone || null,
-            is_active: false, // Not active until setup is complete
-            setup_completed: false,
+            first_name: 'Pending',
+            last_name: 'Owner',
+            email,
+            gender: 'MALE', // Default, will be updated
+            role: 'CLUB_OWNER',
+            level: 1,
+            points: 0,
+            trust_score: 5.0,
             invite_token: inviteToken,
             invite_token_expires_at: inviteExpiresAt.toISOString(),
-            invited_email: invited_email.toLowerCase(),
             invited_at: new Date().toISOString()
         })
         .select()
         .single();
 
-    if (clubError || !club) {
-        // Cleanup placeholder user if club creation fails
-        await supabase.from('users').delete().eq('id', placeholderUser.id);
-        logger.error('Failed to create club', clubError);
-        throw new BadRequestError('Failed to create club invitation');
-    }
-
-    // Create placeholder courts if count specified
-    if (courts_count && courts_count > 0) {
-        const courtsToCreate = Array.from({ length: courts_count }, (_, i) => ({
-            club_id: club.id,
-            name: `Court ${i + 1}`,
-            type: 'INDOOR' as const,
-            sport: 'PADEL' as const,
-            is_active: true
-        }));
-
-        await supabase.from('courts').insert(courtsToCreate);
+    if (userError || !newUser) {
+        logger.error('Failed to create user for invite', userError);
+        throw new BadRequestError('Failed to create invitation');
     }
 
     // Create audit log
     await createAuditLog({
         actor_user_id: adminUserId,
-        action: 'ADMIN_CLUB_INVITED',
-        entity_type: 'club',
-        entity_id: club.id,
-        metadata: {
-            invited_email,
-            courts_count
-        }
+        action: 'ADMIN_CLUB_OWNER_INVITED',
+        entity_type: 'user',
+        entity_id: newUser.id,
+        metadata: { email }
     });
 
-    logger.info(`Admin ${adminUserId} created club invite for ${invited_email} (club: ${name})`);
+    logger.info(`Admin ${adminUserId} created club owner invite for ${email}`);
 
-    // Generate invite URL (frontend will handle this route)
+    // Generate invite URL
     const baseUrl = process.env.ADMIN_PANEL_URL || 'https://admin.padeltime.com';
     const inviteUrl = `${baseUrl}/invite/${inviteToken}`;
 
+    // Send invite email
+    const emailSent = await sendClubInviteEmail({
+        to: email,
+        inviteUrl,
+        expiresInDays: INVITE_EXPIRY_DAYS
+    });
+
+    if (!emailSent) {
+        logger.warn(`Failed to send invite email to ${email}, but invite was created`);
+    }
+
     return {
-        club,
-        invite_url: inviteUrl
+        user: { id: newUser.id, email: newUser.email },
+        invite_url: inviteUrl,
+        email_sent: emailSent
     };
 }
 
+interface PendingInvite {
+    id: string;
+    email: string;
+    invited_at: string;
+    days_since_invite: number;
+    expired: boolean;
+}
+
 /**
- * Get all clubs with pending setup (invites not yet completed)
+ * Get all pending club owner invites (not yet accepted)
  */
 export async function getPendingInvites(): Promise<{
-    clubs: (Club & { owner_email: string; days_since_invite: number })[];
+    invites: PendingInvite[];
     total: number;
 }> {
-    const { data: clubs, error, count } = await supabase
-        .from('clubs')
-        .select('*', { count: 'exact' })
-        .eq('setup_completed', false)
+    const { data: users, error, count } = await supabase
+        .from('users')
+        .select('id, email, invited_at, invite_token_expires_at', { count: 'exact' })
+        .eq('role', 'CLUB_OWNER')
         .not('invited_at', 'is', null)
+        .is('invite_accepted_at', null)
+        .is('deleted_at', null)
         .order('invited_at', { ascending: false });
 
     if (error) {
@@ -627,19 +578,23 @@ export async function getPendingInvites(): Promise<{
     }
 
     const now = new Date();
-    const enrichedClubs = (clubs || []).map(club => {
-        const invitedAt = new Date(club.invited_at!);
+    const invites: PendingInvite[] = (users || []).map(user => {
+        const invitedAt = new Date(user.invited_at!);
         const daysSinceInvite = Math.floor((now.getTime() - invitedAt.getTime()) / (1000 * 60 * 60 * 24));
+        const expiresAt = user.invite_token_expires_at ? new Date(user.invite_token_expires_at) : null;
+        const expired = expiresAt ? expiresAt < now : false;
 
         return {
-            ...club,
-            owner_email: club.invited_email || '',
-            days_since_invite: daysSinceInvite
+            id: user.id,
+            email: user.email || '',
+            invited_at: user.invited_at!,
+            days_since_invite: daysSinceInvite,
+            expired
         };
     });
 
     return {
-        clubs: enrichedClubs,
+        invites,
         total: count || 0
     };
 }
@@ -648,19 +603,27 @@ export async function getPendingInvites(): Promise<{
  * Resend an invite (generate new token)
  */
 export async function resendInvite(
-    clubId: string,
+    userId: string,
     adminUserId: string
-): Promise<{ club: Club; invite_url: string }> {
-    // Verify club exists and is pending
-    const { data: club, error } = await supabase
-        .from('clubs')
-        .select('*')
-        .eq('id', clubId)
-        .eq('setup_completed', false)
+): Promise<{ user: { id: string; email: string }; invite_url: string; email_sent: boolean }> {
+    // Verify user exists and has pending invite
+    const { data: user, error } = await supabase
+        .from('users')
+        .select('id, email, invited_at, invite_accepted_at')
+        .eq('id', userId)
+        .is('deleted_at', null)
         .single();
 
-    if (error || !club) {
-        throw new NotFoundError('Pending club invite not found');
+    if (error || !user) {
+        throw new NotFoundError('User not found');
+    }
+
+    if (!user.invited_at) {
+        throw new BadRequestError('This user was not invited');
+    }
+
+    if (user.invite_accepted_at) {
+        throw new BadRequestError('This invite has already been accepted');
     }
 
     // Generate new token
@@ -668,69 +631,45 @@ export async function resendInvite(
     const newExpiry = new Date();
     newExpiry.setDate(newExpiry.getDate() + INVITE_EXPIRY_DAYS);
 
-    const { data: updatedClub, error: updateError } = await supabase
-        .from('clubs')
+    const { error: updateError } = await supabase
+        .from('users')
         .update({
             invite_token: newToken,
             invite_token_expires_at: newExpiry.toISOString()
         })
-        .eq('id', clubId)
-        .select()
-        .single();
+        .eq('id', userId);
 
-    if (updateError || !updatedClub) {
+    if (updateError) {
         throw new BadRequestError('Failed to resend invite');
     }
 
     await createAuditLog({
         actor_user_id: adminUserId,
-        action: 'ADMIN_CLUB_INVITE_RESENT',
-        entity_type: 'club',
-        entity_id: clubId,
+        action: 'ADMIN_CLUB_OWNER_INVITE_RESENT',
+        entity_type: 'user',
+        entity_id: userId,
         metadata: {}
     });
 
-    logger.info(`Admin ${adminUserId} resent invite for club ${clubId}`);
+    logger.info(`Admin ${adminUserId} resent invite for user ${userId}`);
 
     const baseUrl = process.env.ADMIN_PANEL_URL || 'https://admin.padeltime.com';
     const inviteUrl = `${baseUrl}/invite/${newToken}`;
 
+    // Send invite email
+    const emailSent = await sendClubInviteEmail({
+        to: user.email!,
+        inviteUrl,
+        expiresInDays: INVITE_EXPIRY_DAYS
+    });
+
+    if (!emailSent) {
+        logger.warn(`Failed to send resend invite email to ${user.email}`);
+    }
+
     return {
-        club: updatedClub,
-        invite_url: inviteUrl
+        user: { id: user.id, email: user.email! },
+        invite_url: inviteUrl,
+        email_sent: emailSent
     };
-}
-
-/**
- * Validate an invite token (used by auth flow)
- */
-export async function validateInviteToken(token: string): Promise<{
-    valid: boolean;
-    club?: Club;
-    expired?: boolean;
-}> {
-    const { data: club, error } = await supabase
-        .from('clubs')
-        .select('*')
-        .eq('invite_token', token)
-        .single();
-
-    if (error || !club) {
-        return { valid: false };
-    }
-
-    // Check if already accepted
-    if (club.invite_accepted_at) {
-        return { valid: false };
-    }
-
-    // Check if expired
-    if (club.invite_token_expires_at) {
-        const expiresAt = new Date(club.invite_token_expires_at);
-        if (expiresAt < new Date()) {
-            return { valid: false, expired: true, club };
-        }
-    }
-
-    return { valid: true, club };
 }

@@ -10,6 +10,9 @@ interface BackendBooking {
   price_total: number;
   currency: string;
   created_at: string;
+  players_count: number | null;
+  checked_in_at: string | null;
+  reminder_sent_at: string | null;
   court: { id: string; name: string };
   user: { id: string; first_name: string; last_name: string } | null;
   guest: { id: string; name: string; phone: string } | null;
@@ -42,6 +45,9 @@ function mapBackendBooking(b: BackendBooking): CalendarBooking {
     status: b.status as CalendarBooking['status'],
     price_total: b.price_total,
     currency: b.currency,
+    players_count: b.players_count ?? 4,
+    checked_in_at: b.checked_in_at,
+    reminder_sent_at: b.reminder_sent_at,
     created_at: b.created_at,
     updated_at: b.created_at,
     customer_name: customerName,
@@ -80,6 +86,7 @@ export async function createManualBooking(
     customer_name: string;
     customer_phone?: string;
     notes?: string;
+    players_count?: number;
   }
 ): Promise<void> {
   await api.post(`/club-owner/clubs/${clubId}/bookings`, booking);
@@ -97,4 +104,14 @@ export async function updateBooking(
   }
 ): Promise<void> {
   await api.patch(`/club-owner/bookings/${bookingId}`, updates);
+}
+
+export async function checkInBooking(bookingId: string): Promise<{ checked_in: boolean }> {
+  const { data } = await api.post(`/club-owner/bookings/${bookingId}/check-in`);
+  return data;
+}
+
+export async function sendBookingReminder(bookingId: string): Promise<{ reminder_sent: boolean }> {
+  const { data } = await api.post(`/club-owner/bookings/${bookingId}/send-reminder`);
+  return data;
 }

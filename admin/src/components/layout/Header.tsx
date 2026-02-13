@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../store/auth';
-import { Building2, ChevronDown, Plus, Check } from 'lucide-react';
+import { Building2, ChevronDown, Plus, Check, Mail } from 'lucide-react';
 
 interface HeaderProps {
   title: string;
@@ -9,7 +9,8 @@ interface HeaderProps {
 
 export default function Header({ title }: HeaderProps) {
   const navigate = useNavigate();
-  const { club, clubs, switchClub } = useAuthStore();
+  const { club, clubs, switchClub, user } = useAuthStore();
+  const isAdmin = user?.role === 'ADMIN';
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -75,6 +76,12 @@ export default function Header({ title }: HeaderProps) {
                 <div className="text-left flex-1 min-w-0">
                   <p className="text-sm font-medium text-text truncate">{c.name}</p>
                   <p className="text-xs text-text-secondary truncate">{c.city}, {c.country}</p>
+                  {isAdmin && c.owner_email && (
+                    <p className="text-xs text-text-tertiary truncate flex items-center gap-1 mt-0.5">
+                      <Mail className="w-3 h-3" />
+                      {c.owner_email}
+                    </p>
+                  )}
                 </div>
                 {c.id === club?.id && (
                   <Check className="w-4 h-4 text-primary flex-shrink-0" />

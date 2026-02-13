@@ -102,8 +102,8 @@ export default function InviteAcceptPage() {
         result.token
       );
 
-      // Redirect to setup page
-      navigate('/setup');
+      // Redirect to home (will redirect to onboarding since no clubs exist)
+      navigate('/');
     } catch (err: unknown) {
       const error = err as { response?: { data?: { error?: { message?: string } } } };
       setError(error.response?.data?.error?.message || 'Failed to create account. Please try again.');
@@ -129,11 +129,6 @@ export default function InviteAcceptPage() {
           </div>
           <h1 className="text-xl font-bold text-text mb-2">Invalid Invite</h1>
           <p className="text-text-secondary mb-6">{error}</p>
-          {inviteData?.club && (
-            <p className="text-sm text-text-tertiary mb-4">
-              Club: {inviteData.club.name}, {inviteData.club.city}
-            </p>
-          )}
           <Button onClick={() => window.location.href = 'mailto:support@padeltime.com'}>
             Contact Support
           </Button>
@@ -151,10 +146,10 @@ export default function InviteAcceptPage() {
           </div>
           <h1 className="text-2xl font-bold text-primary">Welcome to PadelTime!</h1>
           <p className="text-text-secondary mt-2">
-            You've been invited to manage <strong>{inviteData.club?.name}</strong>
+            You've been invited to set up your club on PadelTime.
           </p>
           <p className="text-text-tertiary text-sm">
-            {inviteData.club?.city}, {inviteData.club?.country}
+            Complete the form below to create your account.
           </p>
         </div>
 
@@ -215,7 +210,7 @@ export default function InviteAcceptPage() {
 
           <div className="border-t border-border pt-4 mt-4">
             <p className="text-sm text-text-secondary mb-4">
-              Your account email: <strong>{inviteData.owner_email}</strong>
+              Your account email: <strong>{inviteData.email}</strong>
             </p>
 
             <Input

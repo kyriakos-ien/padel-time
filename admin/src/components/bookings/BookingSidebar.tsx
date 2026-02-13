@@ -27,6 +27,7 @@ interface BookingSidebarProps {
     customer_name: string;
     customer_phone: string;
     notes?: string;
+    players_count?: number;
   }) => Promise<void>;
 }
 
@@ -52,6 +53,7 @@ export default function BookingSidebar({
   const [duration, setDuration] = useState<number>(selectedDuration || slotDurations[0] || 90);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [playersCount, setPlayersCount] = useState(4);
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -71,6 +73,7 @@ export default function BookingSidebar({
       setDuration(selectedDuration || slotDurations[0] || 90);
       setCustomerName('');
       setCustomerPhone('');
+      setPlayersCount(4);
       setNotes('');
       setError('');
     }
@@ -108,11 +111,13 @@ export default function BookingSidebar({
         customer_name: customerName.trim(),
         customer_phone: customerPhone.trim(),
         notes: notes.trim() || undefined,
+        players_count: playersCount,
       });
 
       // Reset form
       setCustomerName('');
       setCustomerPhone('');
+      setPlayersCount(4);
       setNotes('');
       onClose();
     } catch (err) {
@@ -175,6 +180,18 @@ export default function BookingSidebar({
                 value: d.toString(),
                 label: `${d} minutes${d === 60 ? ' (1 hour)' : d === 90 ? ' (1.5 hours)' : ' (2 hours)'}`,
               }))}
+            />
+
+            <Select
+              label="Number of Players"
+              value={playersCount.toString()}
+              onChange={(e) => setPlayersCount(Number(e.target.value))}
+              options={[
+                { value: '1', label: '1 player' },
+                { value: '2', label: '2 players' },
+                { value: '3', label: '3 players' },
+                { value: '4', label: '4 players' },
+              ]}
             />
 
             <Input

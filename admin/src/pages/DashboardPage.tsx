@@ -83,7 +83,7 @@ export default function DashboardPage() {
 
   const { data: stats, isLoading: loading } = useDashboardStats(club?.id, period);
   const { data: pendingData } = usePendingInvites(isAdmin);
-  const pendingClubs = pendingData?.clubs ?? [];
+  const pendingInvites = pendingData?.invites ?? [];
 
   const [resendingId, setResendingId] = useState<string | null>(null);
 
@@ -98,10 +98,10 @@ export default function DashboardPage() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleResendInvite = async (clubId: string) => {
-    setResendingId(clubId);
+  const handleResendInvite = async (userId: string) => {
+    setResendingId(userId);
     try {
-      const result = await resendInvite(clubId);
+      const result = await resendInvite(userId);
       try {
         await navigator.clipboard.writeText(result.invite_url);
         toast.success('Invite resent and link copied to clipboard!');
@@ -419,42 +419,41 @@ export default function DashboardPage() {
           </Card>
         )}
 
-        {/* Admin: Pending Club Invites */}
-        {isAdmin && pendingClubs.length > 0 && (
+        {/* Admin: Pending Club Owner Invites */}
+        {isAdmin && pendingInvites.length > 0 && (
           <Card>
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-text">Pending Club Invites</h3>
+              <h3 className="text-lg font-semibold text-text">Pending Club Owner Invites</h3>
               <span className="px-2 py-1 bg-warning/10 text-warning text-sm rounded-full">
-                {pendingClubs.length} pending
+                {pendingInvites.length} pending
               </span>
             </div>
 
             <div className="space-y-3">
-              {pendingClubs.map((pendingClub) => (
+              {pendingInvites.map((invite) => (
                 <div
-                  key={pendingClub.id}
+                  key={invite.id}
                   className="flex items-center justify-between p-4 bg-background-secondary rounded-lg"
                 >
                   <div className="flex-1">
-                    <h4 className="font-medium text-text">{pendingClub.name}</h4>
-                    <div className="flex items-center gap-4 text-sm text-text-secondary mt-1">
-                      <span className="flex items-center gap-1">
-                        <Mail className="w-3 h-3" />
-                        {pendingClub.owner_email}
-                      </span>
-                      <span>{pendingClub.city}, {pendingClub.country}</span>
-                      <span className={pendingClub.days_since_invite > 5 ? 'text-warning' : ''}>
-                        {pendingClub.days_since_invite === 0
-                          ? 'Invited today'
-                          : `${pendingClub.days_since_invite} days ago`}
-                      </span>
+                    <div className="flex items-center gap-2">
+                      <Mail className="w-4 h-4 text-text-secondary" />
+                      <span className="font-medium text-text">{invite.email}</span>
+                      {invite.expired && (
+                        <span className="px-2 py-0.5 bg-error/10 text-error text-xs rounded">Expired</span>
+                      )}
                     </div>
+                    <p className={`text-sm mt-1 ${invite.days_since_invite > 5 ? 'text-warning' : 'text-text-secondary'}`}>
+                      {invite.days_since_invite === 0
+                        ? 'Invited today'
+                        : `Invited ${invite.days_since_invite} days ago`}
+                    </p>
                   </div>
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => handleResendInvite(pendingClub.id)}
-                    loading={resendingId === pendingClub.id}
+                    onClick={() => handleResendInvite(invite.id)}
+                    loading={resendingId === invite.id}
                   >
                     <RefreshCw className="w-4 h-4 mr-1" />
                     Resend

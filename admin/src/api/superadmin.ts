@@ -23,8 +23,25 @@ interface ListClubsParams {
 }
 
 export async function listUsers(params: ListUsersParams = {}): Promise<PaginatedResponse<AdminUser>> {
-  const { data } = await api.get('/admin/users', { params });
-  return data;
+  const page = params.page ?? 1;
+  const limit = params.limit ?? 50;
+  const offset = (page - 1) * limit;
+
+  const { data } = await api.get<{ users: AdminUser[]; total: number }>('/admin/users', {
+    params: {
+      limit,
+      offset,
+      search: params.search,
+      role: params.role || undefined,
+    },
+  });
+
+  return {
+    data: data.users,
+    total: data.total,
+    page,
+    limit,
+  };
 }
 
 export async function updateUser(
@@ -45,8 +62,25 @@ export async function impersonateUser(userId: string): Promise<{ user: AdminUser
 }
 
 export async function listClubs(params: ListClubsParams = {}): Promise<PaginatedResponse<AdminClub>> {
-  const { data } = await api.get('/admin/clubs', { params });
-  return data;
+  const page = params.page ?? 1;
+  const limit = params.limit ?? 50;
+  const offset = (page - 1) * limit;
+
+  const { data } = await api.get<{ clubs: AdminClub[]; total: number }>('/admin/clubs', {
+    params: {
+      limit,
+      offset,
+      search: params.search,
+      city: params.city || undefined,
+    },
+  });
+
+  return {
+    data: data.clubs,
+    total: data.total,
+    page,
+    limit,
+  };
 }
 
 export async function updateClub(

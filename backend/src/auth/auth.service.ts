@@ -543,67 +543,50 @@ export async function loginWithEmail(data: EmailLoginData): Promise<AuthResult> 
 }
 
 // ============================================
-// Club Owner Invite Acceptance
+// Club Owner Invite Acceptance (User-based tokens)
 // ============================================
 
 interface InviteValidationResult {
     valid: boolean;
-    club?: {
-        id: string;
-        name: string;
-        city: string;
-        country: string;
-    };
-    owner_email?: string;
+    email?: string;
     expired?: boolean;
 }
 
 /**
- * Validate a club owner invite token
+ * Validate a club owner invite token (stored on users table)
  */
 export async function validateInviteToken(token: string): Promise<InviteValidationResult> {
-    const { data: club, error } = await supabase
-        .from('clubs')
-        .select('id, name, city, country, invited_email, invite_token_expires_at, invite_accepted_at')
+    const { data: user, error } = await supabase
+        .from('users')
+        .select('id, email, invite_token_expires_at, invite_accepted_at')
         .eq('invite_token', token)
+        .is('deleted_at', null)
         .single();
 
-    if (error || !club) {
+    if (error || !user) {
         return { valid: false };
     }
 
     // Check if already accepted
-    if (club.invite_accepted_at) {
+    if (user.invite_accepted_at) {
         return { valid: false };
     }
 
     // Check if expired
-    if (club.invite_token_expires_at) {
-        const expiresAt = new Date(club.invite_token_expires_at);
+    if (user.invite_token_expires_at) {
+        const expiresAt = new Date(user.invite_token_expires_at);
         if (expiresAt < new Date()) {
             return {
                 valid: false,
                 expired: true,
-                club: {
-                    id: club.id,
-                    name: club.name,
-                    city: club.city,
-                    country: club.country
-                },
-                owner_email: club.invited_email || undefined
+                email: user.email || undefined
             };
         }
     }
 
     return {
         valid: true,
-        club: {
-            id: club.id,
-            name: club.name,
-            city: club.city,
-            country: club.country
-        },
-        owner_email: club.invited_email || undefined
+        email: user.email || undefined
     };
 }
 
@@ -618,33 +601,33 @@ interface AcceptInviteData {
 
 /**
  * Accept a club owner invite and set up their account
+ * After this, user logs in and goes through onboarding to create their club
  */
 export async function acceptInvite(data: AcceptInviteData): Promise<AuthResult> {
     const { token, password, first_name, last_name, gender, phone_number } = data;
 
-    // Validate token
-    const { data: club, error: clubError } = await supabase
-        .from('clubs')
-        .select('*, users!clubs_owner_user_id_fkey(id, email)')
+    // Validate token - find user by invite_token
+    const { data: user, error: userError } = await supabase
+        .from('users')
+        .select('*')
         .eq('invite_token', token)
+        .is('deleted_at', null)
         .single();
 
-    if (clubError || !club) {
+    if (userError || !user) {
         throw new BadRequestError('Invalid invite token');
     }
 
-    if (club.invite_accepted_at) {
+    if (user.invite_accepted_at) {
         throw new BadRequestError('This invite has already been accepted');
     }
 
-    if (club.invite_token_expires_at) {
-        const expiresAt = new Date(club.invite_token_expires_at);
+    if (user.invite_token_expires_at) {
+        const expiresAt = new Date(user.invite_token_expires_at);
         if (expiresAt < new Date()) {
             throw new BadRequestError('This invite has expired. Please contact PadelTime to get a new one.');
         }
     }
-
-    const ownerUserId = club.owner_user_id;
 
     // Hash password
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
@@ -655,6 +638,8 @@ export async function acceptInvite(data: AcceptInviteData): Promise<AuthResult> 
         last_name,
         gender,
         password_hash: passwordHash,
+        invite_accepted_at: new Date().toISOString(),
+        invite_token: null, // Clear token for security
         phone_verified_at: phone_number ? new Date().toISOString() : null
     };
 
@@ -664,7 +649,7 @@ export async function acceptInvite(data: AcceptInviteData): Promise<AuthResult> 
             .from('users')
             .select('id')
             .eq('phone_number', phone_number)
-            .neq('id', ownerUserId)
+            .neq('id', user.id)
             .is('deleted_at', null)
             .single();
 
@@ -675,21 +660,21 @@ export async function acceptInvite(data: AcceptInviteData): Promise<AuthResult> 
         updateData.phone_number = phone_number;
     }
 
-    const { data: updatedUser, error: userError } = await supabase
+    const { data: updatedUser, error: updateError } = await supabase
         .from('users')
         .update(updateData)
-        .eq('id', ownerUserId)
+        .eq('id', user.id)
         .select()
         .single();
 
-    if (userError || !updatedUser) {
-        logger.error('Failed to update user during invite acceptance', userError);
+    if (updateError || !updatedUser) {
+        logger.error('Failed to update user during invite acceptance', updateError);
         throw new BadRequestError('Failed to set up your account');
     }
 
     // Create auth identity for email
     await supabase.from('user_auth_identities').insert({
-        user_id: ownerUserId,
+        user_id: user.id,
         provider: 'EMAIL',
         provider_subject: updatedUser.email.toLowerCase()
     });
@@ -697,25 +682,16 @@ export async function acceptInvite(data: AcceptInviteData): Promise<AuthResult> 
     // If phone provided, create phone identity too
     if (phone_number) {
         await supabase.from('user_auth_identities').insert({
-            user_id: ownerUserId,
+            user_id: user.id,
             provider: 'PHONE',
             provider_subject: phone_number
         });
     }
 
-    // Mark invite as accepted (but setup not yet complete)
-    await supabase
-        .from('clubs')
-        .update({
-            invite_accepted_at: new Date().toISOString(),
-            invite_token: null // Clear token for security
-        })
-        .eq('id', club.id);
-
     // Generate JWT
     const jwtToken = generateToken(updatedUser);
 
-    logger.info(`Club owner ${updatedUser.email} accepted invite for club ${club.name}`);
+    logger.info(`Club owner ${updatedUser.email} accepted invite`);
 
     return {
         user: updatedUser,

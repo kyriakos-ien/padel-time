@@ -1,4 +1,4 @@
-import { Check, Circle, CircleDot, GripVertical } from 'lucide-react';
+import { Check, CheckCircle, Circle, CircleDot, GripVertical } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import type { CalendarBooking } from '../../types';
 
@@ -67,7 +67,12 @@ export default function BookingSlot({ booking, style, onClick, onDragStart }: Bo
             {booking.customer_name}
           </span>
         </div>
-        {getPaymentIcon()}
+        <div className="flex items-center gap-1 flex-shrink-0">
+          {booking.checked_in_at && (
+            <CheckCircle className="w-3.5 h-3.5 text-secondary" />
+          )}
+          {getPaymentIcon()}
+        </div>
       </div>
       {style.height > 60 && booking.notes && (
         <p className="text-xs text-text-secondary truncate mt-0.5 ml-4">

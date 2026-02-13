@@ -16,43 +16,6 @@ import { isValidEmail } from '../utils/validation';
 import { formatMediumDate } from '../utils/date';
 import type { AdminUser, UserRole } from '../types';
 
-// ---- DUMMY DATA (remove when backend is connected) ----
-const USE_DUMMY_DATA = import.meta.env.DEV && !import.meta.env.VITE_API_URL;
-
-function generateDummyUsers(): AdminUser[] {
-  const firstNames = ['Maria', 'Carlos', 'Sofia', 'Juan', 'Elena', 'Pedro', 'Ana', 'Luis', 'Laura', 'Diego', 'Marta', 'Pablo', 'Lucia', 'Andres', 'Claudia', 'Fernando', 'Isabel', 'Ricardo', 'Carmen', 'Miguel'];
-  const lastNames = ['Garcia', 'Rodriguez', 'Martinez', 'Lopez', 'Fernandez', 'Gonzalez', 'Sanchez', 'Perez', 'Romero', 'Torres', 'Ruiz', 'Diaz', 'Moreno', 'Alvarez', 'Jimenez', 'Serrano', 'Molina', 'Blanco', 'Castro', 'Vega'];
-  const roles: UserRole[] = ['USER', 'USER', 'USER', 'USER', 'USER', 'USER', 'USER', 'CLUB_OWNER', 'CLUB_OWNER', 'ADMIN'];
-
-  return Array.from({ length: 87 }, (_, i) => {
-    const first = firstNames[i % firstNames.length];
-    const last = lastNames[Math.floor(i / firstNames.length) % lastNames.length];
-    const role = i === 0 ? 'ADMIN' : roles[i % roles.length];
-    const created = new Date();
-    created.setDate(created.getDate() - Math.floor(Math.random() * 365));
-
-    return {
-      id: `user-${i + 1}`,
-      first_name: first,
-      last_name: last,
-      email: `${first.toLowerCase()}.${last.toLowerCase()}@email.com`,
-      phone: `+34 6${Math.floor(10000000 + Math.random() * 90000000)}`,
-      gender: i % 3 === 0 ? 'female' : i % 3 === 1 ? 'male' : null,
-      role,
-      level: role === 'USER' ? Math.floor(Math.random() * 8) + 1 : null,
-      points: Math.floor(Math.random() * 500),
-      trust_score: Math.round((6 + Math.random() * 4) * 10) / 10,
-      bookings_count: Math.floor(Math.random() * 50),
-      events_count: Math.floor(Math.random() * 20),
-      created_at: created.toISOString(),
-      updated_at: created.toISOString(),
-    };
-  });
-}
-
-const ALL_DUMMY_USERS = generateDummyUsers();
-// ---- END DUMMY DATA ----
-
 const ROLE_OPTIONS = [
   { value: '', label: 'All Roles' },
   { value: 'USER', label: 'User' },
@@ -96,36 +59,13 @@ export default function AdminUsersPage() {
   const updateUserMutation = useAdminUpdateUser();
   const deleteUserMutation = useAdminDeleteUser();
 
-  // Use React Query for real data, dummy data for dev
-  const { data: queryResult, isLoading: queryLoading } = useAdminUsers(
+  // Fetch users from API
+  const { data: queryResult, isLoading: loading } = useAdminUsers(
     { page, limit: PAGE_SIZE, search: debouncedSearch, role: roleFilter as UserRole | '' }
   );
 
-  // Compute displayed data based on dummy vs real
-  const { users, total, loading } = (() => {
-    if (USE_DUMMY_DATA) {
-      let filtered = ALL_DUMMY_USERS;
-      if (debouncedSearch) {
-        const q = debouncedSearch.toLowerCase();
-        filtered = filtered.filter(
-          (u) =>
-            u.first_name.toLowerCase().includes(q) ||
-            u.last_name.toLowerCase().includes(q) ||
-            u.email?.toLowerCase().includes(q)
-        );
-      }
-      if (roleFilter) {
-        filtered = filtered.filter((u) => u.role === roleFilter);
-      }
-      const start = (page - 1) * PAGE_SIZE;
-      return { users: filtered.slice(start, start + PAGE_SIZE), total: filtered.length, loading: false };
-    }
-    return {
-      users: queryResult?.data ?? [],
-      total: queryResult?.total ?? 0,
-      loading: queryLoading,
-    };
-  })();
+  const users = queryResult?.data ?? [];
+  const total = queryResult?.total ?? 0;
 
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
@@ -175,21 +115,17 @@ export default function AdminUsersPage() {
     }
 
     try {
-      if (USE_DUMMY_DATA) {
-        await new Promise((r) => setTimeout(r, 300));
-      } else {
-        await updateUserMutation.mutateAsync({
-          userId: editUser.id,
-          updates: {
-            first_name: editForm.first_name,
-            last_name: editForm.last_name,
-            email: editForm.email || null,
-            role: editForm.role,
-            level,
-            trust_score: score,
-          },
-        });
-      }
+      await updateUserMutation.mutateAsync({
+        userId: editUser.id,
+        updates: {
+          first_name: editForm.first_name,
+          last_name: editForm.last_name,
+          email: editForm.email || null,
+          role: editForm.role,
+          level,
+          trust_score: score,
+        },
+      });
       toast.success('User updated successfully');
       setEditModalOpen(false);
     } catch {
@@ -201,11 +137,7 @@ export default function AdminUsersPage() {
     if (!userToDelete) return;
 
     try {
-      if (USE_DUMMY_DATA) {
-        await new Promise((r) => setTimeout(r, 300));
-      } else {
-        await deleteUserMutation.mutateAsync(userToDelete.id);
-      }
+      await deleteUserMutation.mutateAsync(userToDelete.id);
       toast.success('User deleted');
       setDeleteModalOpen(false);
       setUserToDelete(null);
@@ -217,11 +149,6 @@ export default function AdminUsersPage() {
   const handleImpersonate = async (user: AdminUser) => {
     setImpersonating(user.id);
     try {
-      if (USE_DUMMY_DATA) {
-        await new Promise((r) => setTimeout(r, 300));
-        toast.info(`Would impersonate ${user.first_name} ${user.last_name}`);
-        return;
-      }
       const result = await impersonateUser(user.id);
       setAuth(
         {

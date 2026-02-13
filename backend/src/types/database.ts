@@ -151,6 +151,9 @@ export interface Booking {
     status: BookingStatus;
     price_total: number;
     currency: string;
+    players_count: number | null;      // Number of players (1-4 for padel)
+    checked_in_at: string | null;      // When players checked in
+    reminder_sent_at: string | null;   // When reminder was sent
     created_at: string;
     updated_at: string;
 }

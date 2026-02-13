@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { createManualBooking, cancelBooking, updateBooking } from '../api/bookings';
+import { createManualBooking, cancelBooking, updateBooking, checkInBooking, sendBookingReminder } from '../api/bookings';
 import { createCourt, updateCourt, deleteCourt } from '../api/courts';
 import { removeStaff, createStaffInvite, cancelStaffInvite, resendStaffInvite } from '../api/staff';
 import { createPlayer, updatePlayer, deletePlayer, importPlayers } from '../api/players';
@@ -22,6 +22,7 @@ export function useCreateBooking(clubId: string | undefined) {
       customer_name: string;
       customer_phone?: string;
       notes?: string;
+      players_count?: number;
     }) => createManualBooking(clubId!, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
@@ -46,6 +47,26 @@ export function useMoveBooking() {
   return useMutation({
     mutationFn: ({ bookingId, updates }: { bookingId: string; updates: { court_id?: string; start_at?: string } }) =>
       updateBooking(bookingId, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+    },
+  });
+}
+
+export function useCheckInBooking() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (bookingId: string) => checkInBooking(bookingId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+    },
+  });
+}
+
+export function useSendReminder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (bookingId: string) => sendBookingReminder(bookingId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
     },

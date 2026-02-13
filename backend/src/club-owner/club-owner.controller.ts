@@ -383,7 +383,8 @@ const createManualBookingSchema = z.object({
     customer_name: z.string().min(1).max(200),
     customer_phone: z.string().min(5).max(30),
     customer_email: z.string().email().max(200).optional(),
-    notes: z.string().max(500).optional()
+    notes: z.string().max(500).optional(),
+    players_count: z.number().int().min(1).max(8).optional()
 });
 
 /**
@@ -404,7 +405,8 @@ router.post(
                 customerName: data.customer_name,
                 customerPhone: data.customer_phone,
                 customerEmail: data.customer_email,
-                notes: data.notes
+                notes: data.notes,
+                playersCount: data.players_count
             });
             res.status(201).json(booking);
         } catch (error) {
@@ -486,6 +488,172 @@ router.patch(
             }
             throw error;
         }
+    })
+);
+
+/**
+ * POST /club-owner/bookings/:bookingId/check-in
+ * Mark a booking as checked in
+ */
+router.post(
+    '/bookings/:bookingId/check-in',
+    requireRole('CLUB_OWNER', 'USER', 'ADMIN'),
+    asyncHandler(async (req: AuthRequest, res: Response) => {
+        const { bookingId } = req.params;
+        const supabase = (await import('../db/client')).default;
+
+        // Fetch booking and verify access
+        const { data: booking, error: fetchError } = await supabase
+            .from('bookings')
+            .select('club_id, checked_in_at')
+            .eq('id', bookingId)
+            .single();
+
+        if (fetchError || !booking) {
+            throw new BadRequestError('Booking not found');
+        }
+
+        // Verify access
+        const { data: staffAccess } = await supabase
+            .from('club_staff')
+            .select('id')
+            .eq('club_id', booking.club_id)
+            .eq('user_id', req.userId!)
+            .single();
+
+        const { data: club } = await supabase
+            .from('clubs')
+            .select('owner_user_id')
+            .eq('id', booking.club_id)
+            .single();
+
+        const isOwner = club?.owner_user_id === req.userId;
+        const isStaff = !!staffAccess;
+        const isAdmin = req.userRole === 'ADMIN';
+
+        if (!isOwner && !isStaff && !isAdmin) {
+            throw new BadRequestError('You do not have access to this booking');
+        }
+
+        // Toggle check-in status
+        const newCheckedInAt = booking.checked_in_at ? null : new Date().toISOString();
+
+        const { data: updated, error: updateError } = await supabase
+            .from('bookings')
+            .update({ checked_in_at: newCheckedInAt })
+            .eq('id', bookingId)
+            .select()
+            .single();
+
+        if (updateError) {
+            throw new BadRequestError('Failed to update check-in status');
+        }
+
+        res.json({ booking: updated, checked_in: !!newCheckedInAt });
+    })
+);
+
+/**
+ * POST /club-owner/bookings/:bookingId/send-reminder
+ * Send SMS reminder to customer and mark as sent
+ */
+router.post(
+    '/bookings/:bookingId/send-reminder',
+    requireRole('CLUB_OWNER', 'USER', 'ADMIN'),
+    asyncHandler(async (req: AuthRequest, res: Response) => {
+        const { bookingId } = req.params;
+        const supabase = (await import('../db/client')).default;
+        const { sendBookingReminder } = await import('../sms/sms.service');
+
+        // Fetch booking with related data for SMS
+        const { data: booking, error: fetchError } = await supabase
+            .from('bookings')
+            .select(`
+                id,
+                club_id,
+                start_at,
+                reminder_sent_at,
+                guests (phone),
+                users (phone),
+                courts (name),
+                clubs (name)
+            `)
+            .eq('id', bookingId)
+            .single();
+
+        if (fetchError || !booking) {
+            throw new BadRequestError('Booking not found');
+        }
+
+        // Verify access
+        const { data: staffAccess } = await supabase
+            .from('club_staff')
+            .select('id')
+            .eq('club_id', booking.club_id)
+            .eq('user_id', req.userId!)
+            .single();
+
+        const { data: club } = await supabase
+            .from('clubs')
+            .select('owner_user_id')
+            .eq('id', booking.club_id)
+            .single();
+
+        const isOwner = club?.owner_user_id === req.userId;
+        const isStaff = !!staffAccess;
+        const isAdmin = req.userRole === 'ADMIN';
+
+        if (!isOwner && !isStaff && !isAdmin) {
+            throw new BadRequestError('You do not have access to this booking');
+        }
+
+        // Only allow sending if not already sent
+        if (booking.reminder_sent_at) {
+            throw new BadRequestError('Reminder already sent');
+        }
+
+        // Get customer phone number
+        const customerPhone = (booking.guests as any)?.phone || (booking.users as any)?.phone;
+        if (!customerPhone) {
+            throw new BadRequestError('No phone number available for this booking');
+        }
+
+        // Format date and time for SMS
+        const startDate = new Date(booking.start_at);
+        const dateStr = startDate.toLocaleDateString('en-US', {
+            weekday: 'long',
+            month: 'short',
+            day: 'numeric'
+        });
+        const timeStr = startDate.toLocaleTimeString('en-US', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+        });
+
+        // Send SMS reminder
+        const smsSent = await sendBookingReminder({
+            to: customerPhone,
+            clubName: (booking.clubs as any)?.name || 'the club',
+            courtName: (booking.courts as any)?.name || 'Court',
+            date: dateStr,
+            time: timeStr,
+            bookingId: booking.id
+        });
+
+        // Mark as sent (even if SMS fails in dev mode without Twilio configured)
+        const { data: updated, error: updateError } = await supabase
+            .from('bookings')
+            .update({ reminder_sent_at: new Date().toISOString() })
+            .eq('id', bookingId)
+            .select()
+            .single();
+
+        if (updateError) {
+            throw new BadRequestError('Failed to update reminder status');
+        }
+
+        res.json({ booking: updated, reminder_sent: true, sms_sent: smsSent });
     })
 );
 

@@ -531,6 +531,9 @@ interface BookingWithDetails {
     price_total: number;
     currency: string;
     created_at: string;
+    players_count: number | null;
+    checked_in_at: string | null;
+    reminder_sent_at: string | null;
     court: { id: string; name: string };
     user: { id: string; first_name: string; last_name: string } | null;
     guest: { id: string; name: string; phone: string } | null;
@@ -1111,18 +1114,24 @@ export async function getClubGuests(
 /**
  * Get clubs where user is owner OR staff
  */
-export async function getUserClubs(userId: string, isAdmin: boolean): Promise<Club[]> {
+export async function getUserClubs(userId: string, isAdmin: boolean): Promise<(Club & { owner_email?: string })[]> {
     if (isAdmin) {
-        // Superadmin sees all clubs
+        // Superadmin sees all clubs with owner info
         const { data: clubs, error } = await supabase
             .from('clubs')
-            .select('*')
+            .select('*, users!owner_user_id(email)')
             .order('created_at', { ascending: false });
 
         if (error) {
             throw new BadRequestError(`Failed to fetch clubs: ${error.message}`);
         }
-        return clubs || [];
+
+        // Flatten owner email into club object
+        return (clubs || []).map((club: any) => ({
+            ...club,
+            owner_email: club.users?.email || null,
+            users: undefined // Remove nested users object
+        }));
     }
 
     // Get clubs where user is owner
@@ -1710,6 +1719,7 @@ export async function getClubBookingsWithAccess(
         .from('bookings')
         .select(`
             id, type, status, start_at, end_at, price_total, currency, created_at,
+            players_count, checked_in_at, reminder_sent_at,
             courts!inner(id, name),
             users(id, first_name, last_name),
             club_guests(id, name, phone),
@@ -1748,6 +1758,9 @@ export async function getClubBookingsWithAccess(
             price_total: b.price_total,
             currency: b.currency,
             created_at: b.created_at,
+            players_count: b.players_count,
+            checked_in_at: b.checked_in_at,
+            reminder_sent_at: b.reminder_sent_at,
             court: { id: b.courts.id, name: b.courts.name },
             user: b.users ? { id: b.users.id, first_name: b.users.first_name, last_name: b.users.last_name } : null,
             guest: b.club_guests ? { id: b.club_guests.id, name: b.club_guests.name, phone: b.club_guests.phone } : null,
@@ -1765,6 +1778,7 @@ interface CreateManualBookingWithAccessParams {
     customerPhone: string;
     customerEmail?: string;
     notes?: string;
+    playersCount?: number;
 }
 
 export async function createManualBookingWithAccess(params: CreateManualBookingWithAccessParams): Promise<ManualBookingResult> {
@@ -1882,7 +1896,8 @@ export async function createManualBookingWithAccess(params: CreateManualBookingW
             end_at: endTime.toISOString(),
             status: 'CONFIRMED',
             price_total: priceTotal,
-            currency: currency
+            currency: currency,
+            players_count: params.playersCount ?? 4
         })
         .select()
         .single();

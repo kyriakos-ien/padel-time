@@ -1,45 +1,51 @@
 import api from './client';
-import { Club, PendingClub } from '../types';
 
-export interface InviteClubData {
-  name: string;
-  address: string;
-  city: string;
-  country: string;
-  postal_code?: string;
-  timezone: string;
-  latitude: number;
-  longitude: number;
-  invited_email: string;
-  courts_count?: number;
-  phone?: string;
+export interface InviteClubOwnerData {
+  email: string;
 }
 
-export interface InviteClubResponse {
-  club: Club;
+export interface InviteClubOwnerResponse {
+  user: {
+    id: string;
+    email: string;
+  };
   invite_url: string;
+  email_sent: boolean;
+}
+
+export interface PendingInvite {
+  id: string;
+  email: string;
+  invited_at: string;
+  days_since_invite: number;
+  expired: boolean;
 }
 
 export interface PendingInvitesResponse {
-  clubs: PendingClub[];
+  invites: PendingInvite[];
   total: number;
 }
 
 export interface ResendInviteResponse {
-  club: Club;
+  user: {
+    id: string;
+    email: string;
+  };
   invite_url: string;
+  email_sent: boolean;
 }
 
 /**
- * Create a club invite (admin only)
+ * Create a club owner invite (admin only)
+ * Only requires email - owner fills in club details during onboarding
  */
-export async function inviteClub(data: InviteClubData): Promise<InviteClubResponse> {
-  const response = await api.post<InviteClubResponse>('/admin/clubs/invite', data);
+export async function inviteClubOwner(data: InviteClubOwnerData): Promise<InviteClubOwnerResponse> {
+  const response = await api.post<InviteClubOwnerResponse>('/admin/clubs/invite', data);
   return response.data;
 }
 
 /**
- * Get all pending club invites (admin only)
+ * Get all pending club owner invites (admin only)
  */
 export async function getPendingInvites(): Promise<PendingInvitesResponse> {
   const response = await api.get<PendingInvitesResponse>('/admin/clubs/pending');
@@ -47,10 +53,10 @@ export async function getPendingInvites(): Promise<PendingInvitesResponse> {
 }
 
 /**
- * Resend a club invite with a new token (admin only)
+ * Resend a club owner invite with a new token (admin only)
  */
-export async function resendInvite(clubId: string): Promise<ResendInviteResponse> {
-  const response = await api.post<ResendInviteResponse>(`/admin/clubs/${clubId}/resend-invite`);
+export async function resendInvite(userId: string): Promise<ResendInviteResponse> {
+  const response = await api.post<ResendInviteResponse>(`/admin/invites/${userId}/resend`);
   return response.data;
 }
 
@@ -60,13 +66,7 @@ export async function resendInvite(clubId: string): Promise<ResendInviteResponse
 
 export interface ValidateInviteResponse {
   valid: boolean;
-  club?: {
-    id: string;
-    name: string;
-    city: string;
-    country: string;
-  };
-  owner_email?: string;
+  email?: string;
   expired?: boolean;
 }
 

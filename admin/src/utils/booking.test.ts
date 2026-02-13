@@ -74,6 +74,9 @@ describe('isTimeSlotBooked', () => {
     updated_at: '2026-02-01T00:00:00Z',
     customer_name: 'Test User',
     booking_source: 'MANUAL',
+    players_count: 4,
+    checked_in_at: null,
+    reminder_sent_at: null,
   });
 
   // Booking timestamps use local time strings (no Z suffix) so that

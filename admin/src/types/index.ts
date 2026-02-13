@@ -44,13 +44,10 @@ export interface Club {
   invited_email?: string | null;
   invited_at?: string | null;
   invite_accepted_at?: string | null;
+  // Owner info (returned for admins)
+  owner_email?: string | null;
   created_at: string;
   updated_at: string;
-}
-
-export interface PendingClub extends Club {
-  owner_email: string;
-  days_since_invite: number;
 }
 
 export interface ClubOpenHours {
@@ -85,6 +82,9 @@ export interface Booking {
   status: BookingStatus;
   price_total: number;
   currency: string;
+  players_count?: number;
+  checked_in_at?: string | null;
+  reminder_sent_at?: string | null;
   created_at: string;
   updated_at: string;
   // Extended fields for calendar display
@@ -100,6 +100,9 @@ export interface CalendarBooking extends Booking {
   booking_source: 'MANUAL' | 'ONLINE' | 'PENDING';
   payment_status?: PaymentStatus;
   event_id?: string;
+  players_count: number;
+  checked_in_at: string | null;
+  reminder_sent_at: string | null;
 }
 
 export interface PricingRule {

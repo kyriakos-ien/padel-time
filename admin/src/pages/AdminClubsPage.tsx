@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
-import { Search, Edit2, ChevronLeft, ChevronRight, Power, Building2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Search, Edit2, ChevronLeft, ChevronRight, Power, Building2, Plus } from 'lucide-react';
 import { useDebounce } from '../hooks/useDebounce';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
@@ -10,38 +11,6 @@ import { toast } from '../store/toast';
 import { useAdminClubs } from '../hooks/queries';
 import { useAdminUpdateClub } from '../hooks/mutations';
 import type { AdminClub } from '../types';
-
-// ---- DUMMY DATA (remove when backend is connected) ----
-const USE_DUMMY_DATA = import.meta.env.DEV && !import.meta.env.VITE_API_URL;
-
-function generateDummyClubs(): AdminClub[] {
-  const clubNames = ['Club Padel Barcelona', 'Madrid Padel Center', 'Valencia Sports', 'Sevilla Racket Club', 'Bilbao Padel', 'Malaga Beach Padel', 'Alicante Padel Hub', 'Zaragoza Sports', 'Palma Padel Club', 'Granada Indoor Padel', 'San Sebastian Padel', 'Cadiz Beach Sports', 'Murcia Padel Arena', 'Vigo Sports Center', 'Cordoba Padel Club'];
-  const cities = ['Barcelona', 'Madrid', 'Valencia', 'Sevilla', 'Bilbao', 'Malaga', 'Alicante', 'Zaragoza', 'Palma', 'Granada', 'San Sebastian', 'Cadiz', 'Murcia', 'Vigo', 'Cordoba'];
-  const ownerFirstNames = ['Carlos', 'Maria', 'Juan', 'Elena', 'Pedro', 'Ana', 'Luis', 'Sofia', 'Diego', 'Laura', 'Pablo', 'Marta', 'Andres', 'Carmen', 'Fernando'];
-  const ownerLastNames = ['Garcia', 'Rodriguez', 'Martinez', 'Lopez', 'Fernandez', 'Gonzalez', 'Sanchez', 'Perez', 'Torres', 'Ruiz', 'Diaz', 'Moreno', 'Alvarez', 'Jimenez', 'Serrano'];
-
-  return clubNames.map((name, i) => {
-    const created = new Date();
-    created.setDate(created.getDate() - Math.floor(Math.random() * 300));
-    return {
-      id: `club-${i + 1}`,
-      name,
-      city: cities[i],
-      country: 'Spain',
-      is_active: i < 12,
-      owner_user_id: `owner-${i + 1}`,
-      owner_name: `${ownerFirstNames[i]} ${ownerLastNames[i]}`,
-      owner_email: `${ownerFirstNames[i].toLowerCase()}@${cities[i].toLowerCase().replace(/\s/g, '')}.com`,
-      courts_count: Math.floor(Math.random() * 8) + 2,
-      bookings_count: Math.floor(Math.random() * 500) + 20,
-      created_at: created.toISOString(),
-      updated_at: created.toISOString(),
-    };
-  });
-}
-
-const ALL_DUMMY_CLUBS = generateDummyClubs();
-// ---- END DUMMY DATA ----
 
 const PAGE_SIZE = 50;
 
@@ -54,6 +23,7 @@ function StatusBadge({ active }: { active: boolean }) {
 }
 
 export default function AdminClubsPage() {
+  const navigate = useNavigate();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 300);
@@ -74,27 +44,9 @@ export default function AdminClubsPage() {
   // Toggling active - local optimistic overrides
   const [toggleOverrides, setToggleOverrides] = useState<Record<string, boolean>>({});
 
-  // Compute displayed data
-  const { clubs, total } = useMemo(() => {
-    if (USE_DUMMY_DATA) {
-      let filtered = ALL_DUMMY_CLUBS;
-      if (debouncedSearch) {
-        const q = debouncedSearch.toLowerCase();
-        filtered = filtered.filter(
-          (c) =>
-            c.name.toLowerCase().includes(q) ||
-            c.city.toLowerCase().includes(q) ||
-            c.owner_name.toLowerCase().includes(q)
-        );
-      }
-      const start = (page - 1) * PAGE_SIZE;
-      return { clubs: filtered.slice(start, start + PAGE_SIZE), total: filtered.length };
-    }
-    return {
-      clubs: queryResult?.data ?? [],
-      total: queryResult?.total ?? 0,
-    };
-  }, [queryResult, debouncedSearch, page]);
+  // Get clubs from query
+  const clubs = queryResult?.data ?? [];
+  const total = queryResult?.total ?? 0;
 
   // Apply optimistic toggle overrides
   const displayedClubs = useMemo(
@@ -105,7 +57,7 @@ export default function AdminClubsPage() {
     [clubs, toggleOverrides]
   );
 
-  const loading = USE_DUMMY_DATA ? false : isLoading;
+  const loading = isLoading;
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
   const openEdit = (club: AdminClub) => {
@@ -121,18 +73,14 @@ export default function AdminClubsPage() {
   const handleSave = async () => {
     if (!editClub) return;
     try {
-      if (USE_DUMMY_DATA) {
-        await new Promise((r) => setTimeout(r, 300));
-      } else {
-        await updateClubMutation.mutateAsync({
-          clubId: editClub.id,
-          updates: {
-            name: editForm.name,
-            is_active: editForm.is_active,
-            owner_user_id: editForm.owner_user_id,
-          },
-        });
-      }
+      await updateClubMutation.mutateAsync({
+        clubId: editClub.id,
+        updates: {
+          name: editForm.name,
+          is_active: editForm.is_active,
+          owner_user_id: editForm.owner_user_id,
+        },
+      });
       toast.success('Club updated successfully');
       setEditModalOpen(false);
     } catch {
@@ -158,12 +106,10 @@ export default function AdminClubsPage() {
     toast.undo(`Club ${wasActive ? 'deactivated' : 'activated'}`, revert);
 
     try {
-      if (!USE_DUMMY_DATA) {
-        await updateClubMutation.mutateAsync({
-          clubId: club.id,
-          updates: { is_active: newActive },
-        });
-      }
+      await updateClubMutation.mutateAsync({
+        clubId: club.id,
+        updates: { is_active: newActive },
+      });
       // Clear override after successful save (query will refetch with correct data)
       setToggleOverrides((prev) => {
         const next = { ...prev };
@@ -178,8 +124,12 @@ export default function AdminClubsPage() {
 
   return (
     <div className="h-full overflow-auto">
-      <header className="h-16 bg-white border-b border-border px-6 flex items-center">
+      <header className="h-16 bg-white border-b border-border px-6 flex items-center justify-between">
         <h1 className="text-xl font-semibold text-text">Clubs</h1>
+        <Button onClick={() => navigate('/invite-club')}>
+          <Plus className="w-4 h-4 mr-2" />
+          Invite Club
+        </Button>
       </header>
 
       <div className="p-6 max-w-7xl">

@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
-import { Phone, Clock, MapPin, FileText, Users, UserPlus } from 'lucide-react';
+import { Phone, Clock, MapPin, FileText, Users, UserPlus, CheckCircle } from 'lucide-react';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
 import PlayerPickerModal from '../players/PlayerPickerModal';
 import { formatTime } from '../../utils/date';
 import { getEventDetails } from '../../api/players';
+import { useCheckInBooking } from '../../hooks/mutations';
+import { toast } from '../../store/toast';
 import type { CalendarBooking, EventDetails } from '../../types';
 
 interface BookingPopupProps {
@@ -27,12 +29,31 @@ export default function BookingPopup({ booking, onClose, onCancel, courtName, cl
   const [loadingEvent, setLoadingEvent] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
 
+  // Local state for optimistic UI updates
+  const [isCheckedIn, setIsCheckedIn] = useState(!!booking?.checked_in_at);
+
+  // Check-in mutation
+  const checkInMutation = useCheckInBooking();
+
+  const handleCheckIn = async () => {
+    if (!booking) return;
+    try {
+      const result = await checkInMutation.mutateAsync(booking.id);
+      setIsCheckedIn(result.checked_in);
+      toast.success(result.checked_in ? 'Checked in!' : 'Check-in removed');
+      onBookingUpdated?.();
+    } catch {
+      toast.error('Failed to update check-in');
+    }
+  };
+
   // Reset state when booking changes
   useEffect(() => {
     setConfirmingCancel(false);
     setCancelling(false);
     setEventDetails(null);
     setPickerOpen(false);
+    setIsCheckedIn(!!booking?.checked_in_at);
     return () => {
       if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
     };
@@ -181,7 +202,29 @@ export default function BookingPopup({ booking, onClose, onCancel, courtName, cl
                   <span>{booking.notes}</span>
                 </div>
               )}
+
+              {/* Player count */}
+              <div className="flex items-center gap-3 text-text-secondary">
+                <Users className="w-4 h-4" />
+                <span>{booking.players_count} player{booking.players_count !== 1 ? 's' : ''}</span>
+              </div>
             </div>
+
+            {/* Check-in Action */}
+            {booking.status !== 'CANCELLED' && (
+              <div className="pt-3 border-t border-border">
+                <Button
+                  size="sm"
+                  variant={isCheckedIn ? 'primary' : 'outline'}
+                  onClick={handleCheckIn}
+                  loading={checkInMutation.isPending}
+                  className="w-full"
+                >
+                  <CheckCircle className="w-4 h-4 mr-1" />
+                  {isCheckedIn ? 'Checked In' : 'Check In'}
+                </Button>
+              </div>
+            )}
 
             {/* Event Participants Section */}
             {booking.booking_source === 'PENDING' && (
