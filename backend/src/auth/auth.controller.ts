@@ -1,11 +1,30 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
+import rateLimit from 'express-rate-limit';
 import { asyncHandler } from '../utils/errors';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { sanitizeUser } from '../utils/sanitize';
 import * as authService from './auth.service';
 import * as clubOwnerService from '../club-owner/club-owner.service';
 
 const router = Router();
+
+// Rate limiters — protect against brute-force and abuse
+const strictLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 10,                   // 10 attempts per window
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: { message: 'Too many attempts. Please try again in 15 minutes.', statusCode: 429 } },
+});
+
+const moderateLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: { message: 'Too many requests. Please try again later.', statusCode: 429 } },
+});
 
 // Validation schemas
 const phoneStartSchema = z.object({
@@ -36,7 +55,7 @@ const googleSignInSchema = z.object({
  * POST /auth/phone/start
  * Initiate phone verification by sending OTP
  */
-router.post('/phone/start', asyncHandler(async (req, res) => {
+router.post('/phone/start', moderateLimiter, asyncHandler(async (req, res) => {
     const { phone_number } = phoneStartSchema.parse(req.body);
 
     await authService.sendPhoneOTP(phone_number);
@@ -51,14 +70,14 @@ router.post('/phone/start', asyncHandler(async (req, res) => {
  * POST /auth/phone/verify
  * Verify OTP and create/login user
  */
-router.post('/phone/verify', asyncHandler(async (req, res) => {
+router.post('/phone/verify', strictLimiter, asyncHandler(async (req, res) => {
     const data = phoneVerifySchema.parse(req.body);
 
     const result = await authService.verifyPhoneOTP(data);
 
     res.json({
         success: true,
-        user: result.user,
+        user: sanitizeUser(result.user),
         token: result.token,
         is_new_user: result.isNewUser
     });
@@ -68,14 +87,14 @@ router.post('/phone/verify', asyncHandler(async (req, res) => {
  * POST /auth/apple
  * Sign in with Apple
  */
-router.post('/apple', asyncHandler(async (req, res) => {
+router.post('/apple', strictLimiter, asyncHandler(async (req, res) => {
     const data = appleSignInSchema.parse(req.body);
 
     const result = await authService.signInWithApple(data);
 
     res.json({
         success: true,
-        user: result.user,
+        user: result.user ? sanitizeUser(result.user) : null,
         token: result.token,
         is_new_user: result.isNewUser,
         requires_phone: result.requiresPhone
@@ -86,14 +105,14 @@ router.post('/apple', asyncHandler(async (req, res) => {
  * POST /auth/google
  * Sign in with Google
  */
-router.post('/google', asyncHandler(async (req, res) => {
+router.post('/google', strictLimiter, asyncHandler(async (req, res) => {
     const data = googleSignInSchema.parse(req.body);
 
     const result = await authService.signInWithGoogle(data);
 
     res.json({
         success: true,
-        user: result.user || null,
+        user: result.user ? sanitizeUser(result.user) : null,
         token: result.token || null,
         is_new_user: result.isNewUser,
         requires_phone: result.requiresPhone
@@ -126,14 +145,14 @@ const emailLoginSchema = z.object({
  * POST /auth/google/complete
  * Complete Google sign up after phone verification
  */
-router.post('/google/complete', asyncHandler(async (req, res) => {
+router.post('/google/complete', strictLimiter, asyncHandler(async (req, res) => {
     const data = completeGoogleSignUpSchema.parse(req.body);
 
     const result = await authService.completeGoogleSignUp(data);
 
     res.json({
         success: true,
-        user: result.user,
+        user: sanitizeUser(result.user),
         token: result.token,
         is_new_user: result.isNewUser
     });
@@ -143,14 +162,14 @@ router.post('/google/complete', asyncHandler(async (req, res) => {
  * POST /auth/email/signup
  * Sign up with email and password
  */
-router.post('/email/signup', asyncHandler(async (req, res) => {
+router.post('/email/signup', moderateLimiter, asyncHandler(async (req, res) => {
     const data = emailSignUpSchema.parse(req.body);
 
     const result = await authService.signUpWithEmail(data);
 
     res.json({
         success: true,
-        user: result.user,
+        user: sanitizeUser(result.user),
         token: result.token,
         is_new_user: result.isNewUser
     });
@@ -160,14 +179,14 @@ router.post('/email/signup', asyncHandler(async (req, res) => {
  * POST /auth/email/login
  * Login with email and password
  */
-router.post('/email/login', asyncHandler(async (req, res) => {
+router.post('/email/login', strictLimiter, asyncHandler(async (req, res) => {
     const data = emailLoginSchema.parse(req.body);
 
     const result = await authService.loginWithEmail(data);
 
     res.json({
         success: true,
-        user: result.user,
+        user: sanitizeUser(result.user),
         token: result.token,
         is_new_user: result.isNewUser
     });
@@ -190,7 +209,7 @@ router.post('/phone/link', authenticate, asyncHandler(async (req: AuthRequest, r
 
     res.json({
         success: true,
-        user,
+        user: sanitizeUser(user),
         message: 'Phone number verified and linked successfully'
     });
 }));
@@ -222,14 +241,14 @@ const acceptInviteSchema = z.object({
  * POST /auth/invite/accept
  * Accept an invite and set up club owner account (public endpoint)
  */
-router.post('/invite/accept', asyncHandler(async (req, res) => {
+router.post('/invite/accept', strictLimiter, asyncHandler(async (req, res) => {
     const data = acceptInviteSchema.parse(req.body);
 
     const result = await authService.acceptInvite(data);
 
     res.json({
         success: true,
-        user: result.user,
+        user: sanitizeUser(result.user),
         token: result.token,
         message: 'Account created successfully. Please complete your club setup.'
     });
@@ -250,23 +269,33 @@ router.get('/staff-invite/:token', asyncHandler(async (req, res) => {
 
 const acceptStaffInviteSchema = z.object({
     token: z.string().uuid(),
-    password: z.string().min(8).optional(),
+    password: z.string().min(8).max(128).optional(),
     first_name: z.string().min(1).max(100).optional(),
     last_name: z.string().min(1).max(100).optional(),
-});
+}).refine(data => {
+    // password, first_name, last_name are required together (for new users)
+    // or all absent (for existing users). The PG function enforces this too,
+    // but we validate early for a better error message.
+    const hasPassword = !!data.password;
+    const hasName = !!data.first_name && !!data.last_name;
+    if (hasPassword !== hasName) {
+        return false;
+    }
+    return true;
+}, { message: 'Password, first name, and last name must all be provided for new accounts' });
 
 /**
  * POST /auth/staff-invite/accept
  * Accept a staff invite (public endpoint)
  */
-router.post('/staff-invite/accept', asyncHandler(async (req, res) => {
+router.post('/staff-invite/accept', strictLimiter, asyncHandler(async (req, res) => {
     const data = acceptStaffInviteSchema.parse(req.body);
 
     const result = await clubOwnerService.acceptStaffInvite(data);
 
     res.json({
         success: true,
-        user: result.user,
+        user: sanitizeUser(result.user),
         token: result.token,
         club: result.club,
         isNewUser: result.isNewUser,

@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../utils/errors';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { sanitizeUser } from '../utils/sanitize';
 import * as userService from './users.service';
 
 const router = Router();
@@ -34,7 +35,7 @@ const leaderboardQuerySchema = z.object({
 router.get('/me', asyncHandler(async (req: AuthRequest, res: Response) => {
     const user = await userService.getProfile(req.userId!);
 
-    res.json(user);
+    res.json(sanitizeUser(user));
 }));
 
 /**
@@ -45,7 +46,7 @@ router.patch('/me', asyncHandler(async (req: AuthRequest, res: Response) => {
     const data = updateProfileSchema.parse(req.body);
     const user = await userService.updateProfile(req.userId!, data);
 
-    res.json(user);
+    res.json(sanitizeUser(user));
 }));
 
 /**
@@ -92,7 +93,7 @@ router.get('/:id', asyncHandler(async (req: AuthRequest, res: Response) => {
     const userId = req.params.id;
     const user = await userService.getUserProfile(userId);
 
-    res.json(user);
+    res.json(sanitizeUser(user));
 }));
 
 /**

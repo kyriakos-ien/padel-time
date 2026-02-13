@@ -30,7 +30,12 @@ const PORT = process.env.PORT || 3000;
 
 // Middleware
 app.use(helmet());
-app.use(cors());
+app.use(cors({
+    origin: (process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:8081')
+        .split(',')
+        .map(o => o.trim()),
+    credentials: true,
+}));
 
 // Webhook routes need raw body for Stripe signature verification
 app.use('/webhooks', express.raw({ type: 'application/json' }), webhookRoutes);

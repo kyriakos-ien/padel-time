@@ -11,16 +11,9 @@ import Input from '../components/ui/Input';
 import Card from '../components/ui/Card';
 import { Loader2, CheckCircle, Building2 } from 'lucide-react';
 import type { Club, Court, OnboardingHours, OnboardingPricing, CourtType } from '../types';
+import { DEFAULT_ONBOARDING_HOURS } from '../constants/defaults';
 
 const STEP_LABELS = ['Hours', 'Courts', 'Pricing', 'Done'];
-
-// Default operating hours (9am-11pm for all days)
-const DEFAULT_HOURS: OnboardingHours[] = Array.from({ length: 7 }, (_, i) => ({
-  weekday: i,
-  open_time: '09:00:00',
-  close_time: '23:00:00',
-  is_closed: false,
-}));
 
 export default function SetupPage() {
   const navigate = useNavigate();
@@ -35,16 +28,19 @@ export default function SetupPage() {
   const [currentStep, setCurrentStep] = useState(1);
 
   // Step data
-  const [operatingHours, setOperatingHours] = useState<OnboardingHours[]>(DEFAULT_HOURS);
+  const [operatingHours, setOperatingHours] = useState<OnboardingHours[]>(DEFAULT_ONBOARDING_HOURS);
   const [courtEdits, setCourtEdits] = useState<{ [id: string]: { name: string; type: CourtType } }>({});
   const [pricing, setPricing] = useState<OnboardingPricing>({ slot_durations: [90], type: 'fixed', fixed_price: 3000 });
 
   // Load club and courts data
   useEffect(() => {
+    let cancelled = false;
+
     const loadData = async () => {
       try {
         // Get clubs for this user
         const clubs = await getClubs();
+        if (cancelled) return;
 
         // Find the club that needs setup (setup_completed = false)
         const pendingClub = clubs.find(c => !c.setup_completed);
@@ -63,10 +59,11 @@ export default function SetupPage() {
         // Load existing hours if any
         try {
           const existingHours = await getClubHours(pendingClub.id);
+          if (cancelled) return;
           if (existingHours.length > 0) {
             // Convert to OnboardingHours format
             const hoursMap = new Map(existingHours.map(h => [h.weekday, h]));
-            setOperatingHours(DEFAULT_HOURS.map(dh => {
+            setOperatingHours(DEFAULT_ONBOARDING_HOURS.map(dh => {
               const existing = hoursMap.get(dh.weekday);
               return existing
                 ? { ...dh, open_time: existing.open_time, close_time: existing.close_time, is_closed: false }
@@ -79,6 +76,7 @@ export default function SetupPage() {
 
         // Load courts
         const clubCourts = await getCourts(pendingClub.id);
+        if (cancelled) return;
         setCourts(clubCourts);
 
         // Initialize court edits with current names
@@ -88,13 +86,18 @@ export default function SetupPage() {
         });
         setCourtEdits(edits);
       } catch {
-        setError('Failed to load your club data. Please try refreshing.');
+        if (!cancelled) {
+          setError('Failed to load your club data. Please try refreshing.');
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
     loadData();
+    return () => { cancelled = true; };
   }, [navigate, setClub]);
 
   const handleCourtChange = (courtId: string, field: 'name' | 'type', value: string) => {
@@ -127,7 +130,7 @@ export default function SetupPage() {
       for (const court of courts) {
         const edits = courtEdits[court.id];
         if (edits && (edits.name !== court.name || edits.type !== court.type)) {
-          await updateCourt(court.id, { name: edits.name, type: edits.type });
+          await updateCourt(club.id, court.id, { name: edits.name, type: edits.type });
         }
       }
 

@@ -19,8 +19,8 @@ export default function CourtsPage() {
   const { club } = useAuthStore();
   const { data: courts = [], isLoading: loading } = useClubCourts(club?.id);
   const createCourtMutation = useCreateCourt(club?.id);
-  const updateCourtMutation = useUpdateCourt();
-  const deleteCourtMutation = useDeleteCourt();
+  const updateCourtMutation = useUpdateCourt(club?.id);
+  const deleteCourtMutation = useDeleteCourt(club?.id);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingCourt, setEditingCourt] = useState<Court | null>(null);

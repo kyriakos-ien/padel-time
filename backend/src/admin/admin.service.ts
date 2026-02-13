@@ -8,6 +8,15 @@ import { logger } from '../utils/logger';
 import { randomUUID } from 'crypto';
 
 // ============================================
+// Helpers
+// ============================================
+
+/** Strip characters that have special meaning in PostgREST filter strings (.,()") */
+function sanitizeSearch(raw: string): string {
+    return raw.replace(/[.,()"%\\]/g, '').trim();
+}
+
+// ============================================
 // User Management
 // ============================================
 
@@ -34,7 +43,10 @@ export async function getAllUsers(
     }
 
     if (options.search) {
-        query = query.or(`first_name.ilike.%${options.search}%,last_name.ilike.%${options.search}%,email.ilike.%${options.search}%`);
+        const s = sanitizeSearch(options.search);
+        if (s) {
+            query = query.or(`first_name.ilike.%${s}%,last_name.ilike.%${s}%,email.ilike.%${s}%`);
+        }
     }
 
     const { data: users, error, count } = await query;
@@ -171,11 +183,17 @@ export async function getAllClubs(
         .range(offset, offset + limit - 1);
 
     if (options.city) {
-        query = query.ilike('city', `%${options.city}%`);
+        const c = sanitizeSearch(options.city);
+        if (c) {
+            query = query.ilike('city', `%${c}%`);
+        }
     }
 
     if (options.search) {
-        query = query.or(`name.ilike.%${options.search}%,city.ilike.%${options.search}%`);
+        const s = sanitizeSearch(options.search);
+        if (s) {
+            query = query.or(`name.ilike.%${s}%,city.ilike.%${s}%`);
+        }
     }
 
     const { data: clubs, error, count } = await query;
@@ -471,49 +489,81 @@ export async function inviteClubOwner(
 ): Promise<ClubOwnerInviteResult> {
     const email = params.email.toLowerCase();
 
-    // Check if email already exists
+    // Check if email already exists (including soft-deleted users)
     const { data: existingUser } = await supabase
         .from('users')
-        .select('id, invite_accepted_at')
+        .select('id, invite_accepted_at, deleted_at')
         .eq('email', email)
-        .is('deleted_at', null)
         .single();
-
-    if (existingUser) {
-        if (existingUser.invite_accepted_at) {
-            throw new BadRequestError('A user with this email already exists');
-        }
-        // Pending invite exists - could resend, but for now error
-        throw new BadRequestError('An invite is already pending for this email');
-    }
 
     // Generate invite token and expiry
     const inviteToken = randomUUID();
     const inviteExpiresAt = new Date();
     inviteExpiresAt.setDate(inviteExpiresAt.getDate() + INVITE_EXPIRY_DAYS);
 
-    // Create placeholder user with invite token
-    const { data: newUser, error: userError } = await supabase
-        .from('users')
-        .insert({
-            first_name: 'Pending',
-            last_name: 'Owner',
-            email,
-            gender: 'MALE', // Default, will be updated
-            role: 'CLUB_OWNER',
-            level: 1,
-            points: 0,
-            trust_score: 5.0,
-            invite_token: inviteToken,
-            invite_token_expires_at: inviteExpiresAt.toISOString(),
-            invited_at: new Date().toISOString()
-        })
-        .select()
-        .single();
+    let newUser: any;
 
-    if (userError || !newUser) {
-        logger.error('Failed to create user for invite', userError);
-        throw new BadRequestError('Failed to create invitation');
+    if (existingUser) {
+        if (!existingUser.deleted_at) {
+            // Active user
+            if (existingUser.invite_accepted_at) {
+                throw new BadRequestError('A user with this email already exists');
+            }
+            throw new BadRequestError('An invite is already pending for this email');
+        }
+
+        // Soft-deleted user — recycle the row as a fresh invite
+        const { data: restoredUser, error: restoreError } = await supabase
+            .from('users')
+            .update({
+                first_name: 'Pending',
+                last_name: 'Owner',
+                gender: 'MALE',
+                role: 'CLUB_OWNER',
+                password_hash: null,
+                phone_number: null,
+                invite_token: inviteToken,
+                invite_token_expires_at: inviteExpiresAt.toISOString(),
+                invited_at: new Date().toISOString(),
+                invite_accepted_at: null,
+                deleted_at: null,
+            })
+            .eq('id', existingUser.id)
+            .select()
+            .single();
+
+        if (restoreError || !restoredUser) {
+            logger.error('Failed to restore deleted user for invite', restoreError);
+            throw new BadRequestError('Failed to create invitation');
+        }
+
+        newUser = restoredUser;
+    } else {
+        // No existing user — create new placeholder
+        const { data: createdUser, error: userError } = await supabase
+            .from('users')
+            .insert({
+                first_name: 'Pending',
+                last_name: 'Owner',
+                email,
+                gender: 'MALE',
+                role: 'CLUB_OWNER',
+                level: 1,
+                points: 0,
+                trust_score: 5.0,
+                invite_token: inviteToken,
+                invite_token_expires_at: inviteExpiresAt.toISOString(),
+                invited_at: new Date().toISOString()
+            })
+            .select()
+            .single();
+
+        if (userError || !createdUser) {
+            logger.error('Failed to create user for invite', userError);
+            throw new BadRequestError('Failed to create invitation');
+        }
+
+        newUser = createdUser;
     }
 
     // Create audit log

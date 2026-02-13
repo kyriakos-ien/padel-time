@@ -32,27 +32,6 @@ export async function getPricingRules(clubId: string): Promise<PricingRule[]> {
   return data || [];
 }
 
-export async function createPricingRule(
-  clubId: string,
-  rule: {
-    weekday?: number;
-    start_time: string;
-    end_time: string;
-    price_total: number;
-    currency?: string;
-  }
-): Promise<PricingRule> {
-  const { data } = await api.post<PricingRule>(`/club-owner/clubs/${clubId}/pricing`, {
-    ...rule,
-    currency: rule.currency || 'EUR',
-  });
-  return data;
-}
-
-export async function deletePricingRule(ruleId: string): Promise<void> {
-  await api.delete(`/club-owner/pricing/${ruleId}`);
-}
-
 export async function replacePricingRules(
   clubId: string,
   rules: Array<{

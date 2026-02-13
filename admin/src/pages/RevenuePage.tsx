@@ -7,10 +7,7 @@ import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
 import { usePayouts } from '../hooks/queries';
 import { formatShortDate } from '../utils/date';
-
-function formatCurrency(amount: number, currency: string = 'EUR'): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount / 100);
-}
+import { formatCurrency } from '../utils/format';
 
 export default function RevenuePage() {
   const { club, user } = useAuthStore();
@@ -92,7 +89,7 @@ export default function RevenuePage() {
               <h3 className="text-lg font-semibold text-text">Payout History</h3>
               {pendingPayout > 0 && (
                 <div className="px-3 py-1 bg-warning/10 text-warning rounded-full text-sm font-medium">
-                  Pending: {formatCurrency(pendingPayout * 100, 'EUR')}
+                  Pending: {formatCurrency(pendingPayout, 'EUR')}
                 </div>
               )}
             </div>
@@ -126,13 +123,13 @@ export default function RevenuePage() {
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right text-sm text-text">
-                          {formatCurrency(payout.amount_gross, 'EUR')}
+                          {formatCurrency(payout.amount_gross / 100, 'EUR')}
                         </td>
                         <td className="py-3 px-4 text-right text-sm text-text-secondary">
-                          -{formatCurrency(payout.amount_platform_fee, 'EUR')}
+                          -{formatCurrency(payout.amount_platform_fee / 100, 'EUR')}
                         </td>
                         <td className="py-3 px-4 text-right text-sm font-medium text-text">
-                          {formatCurrency(payout.amount_net, 'EUR')}
+                          {formatCurrency(payout.amount_net / 100, 'EUR')}
                         </td>
                         <td className="py-3 px-4 text-right">
                           <span className={`inline-flex px-2 py-1 rounded text-xs font-medium ${

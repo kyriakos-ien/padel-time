@@ -8,17 +8,10 @@ import SuccessStep from './SuccessStep';
 import { createClub, setClubHours, createPricingRule } from '../../api/clubs';
 import { createCourt } from '../../api/courts';
 import { useAuthStore } from '../../store/auth';
+import { DEFAULT_ONBOARDING_HOURS } from '../../constants/defaults';
 import type { CreateClubData, OnboardingHours, OnboardingCourt, OnboardingPricing } from '../../types';
 
 const STEP_LABELS = ['Club Details', 'Hours', 'Courts', 'Pricing', 'Done'];
-
-// Default operating hours (9am-11pm for all days)
-const DEFAULT_HOURS: OnboardingHours[] = Array.from({ length: 7 }, (_, i) => ({
-  weekday: i,
-  open_time: '09:00:00',
-  close_time: '23:00:00',
-  is_closed: false,
-}));
 
 interface OnboardingWizardProps {
   onComplete: () => void;
@@ -36,7 +29,7 @@ export default function OnboardingWizard({ onComplete }: OnboardingWizardProps) 
     latitude: 41.3851, // Default to Barcelona
     longitude: 2.1734,
   });
-  const [operatingHours, setOperatingHours] = useState<OnboardingHours[]>(DEFAULT_HOURS);
+  const [operatingHours, setOperatingHours] = useState<OnboardingHours[]>(DEFAULT_ONBOARDING_HOURS);
   const [courts, setCourts] = useState<OnboardingCourt[]>([]);
   const [pricing, setPricing] = useState<OnboardingPricing>({ slot_durations: [90], type: 'fixed', fixed_price: 3000 });
 

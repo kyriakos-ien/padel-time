@@ -14,7 +14,10 @@ const twilioClient = new Twilio(
     process.env.TWILIO_AUTH_TOKEN!
 );
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+    throw new Error('FATAL: JWT_SECRET environment variable is required. Server cannot start without it.');
+}
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 
 // Initialize Google OAuth2Client

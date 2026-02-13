@@ -31,7 +31,8 @@ import { useAuthStore } from '../store/auth';
 import { useDashboardStats, usePendingInvites } from '../hooks/queries';
 import { resendInvite } from '../api/admin';
 import { toast } from '../store/toast';
-import { formatShortDate } from '../utils/date';
+import { formatShortDate, formatTime } from '../utils/date';
+import { formatCurrency } from '../utils/format';
 import type { DashboardPeriod } from '../types';
 
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -55,15 +56,6 @@ function getPeriodLabel(period: DashboardPeriod): { bookings: string; revenue: s
     default:
       return { bookings: 'This Month', revenue: 'Monthly Revenue', utilization: 'Monthly Utilization' };
   }
-}
-
-function formatCurrency(amount: number, currency: string = 'EUR'): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount / 100);
-}
-
-function formatTime(isoString: string): string {
-  const date = new Date(isoString);
-  return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 function formatChartDate(dateStr: string): string {
@@ -262,7 +254,7 @@ export default function DashboardPage() {
                 <div>
                   <p className="text-sm text-text-secondary mb-1">{labels.revenue}</p>
                   <p className="text-2xl font-bold text-text">
-                    {formatCurrency(stats?.revenue_month ?? 0, currency)}
+                    {formatCurrency((stats?.revenue_month ?? 0) / 100, currency)}
                   </p>
                   {stats?.revenue_change_percent !== undefined && stats.revenue_change_percent !== 0 && (
                     <p className={`text-sm mt-1 flex items-center gap-1 ${
@@ -336,7 +328,7 @@ export default function DashboardPage() {
                       <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
                       <XAxis dataKey="date" tick={{ fontSize: 12 }} stroke="#6b7280" />
                       <YAxis tick={{ fontSize: 12 }} stroke="#6b7280" tickFormatter={(v) => `${currencySymbol}${v}`} />
-                      <Tooltip formatter={(value) => typeof value === 'number' ? formatCurrency(value * 100, currency) : value} />
+                      <Tooltip formatter={(value) => typeof value === 'number' ? formatCurrency(value, currency) : value} />
                       <Line type="monotone" dataKey="revenue" stroke="#3b82f6" strokeWidth={2} dot={{ fill: '#3b82f6', strokeWidth: 2 }} />
                     </LineChart>
                   </ResponsiveContainer>

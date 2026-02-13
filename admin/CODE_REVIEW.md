@@ -20,43 +20,21 @@ The admin panel is well-architected with React Query, proper error boundaries, a
 
 ## Critical Issues (Fix Before Production)
 
-### C1. Race Condition in Staff Invite Acceptance
-**File:** `backend/src/club-owner/club-owner.service.ts:2169-2303`
-**Issue:** The `acceptStaffInvite()` function is not atomic. Two simultaneous requests could:
-1. Both check if user exists → both return "not found"
-2. Both create users with same email → UNIQUE constraint violation
-3. Staff added but token not cleared if update fails
+### ~~C1. Race Condition in Staff Invite Acceptance~~ FIXED (Feb 13, 2026)
+**File:** `backend/src/club-owner/club-owner.service.ts`
+**Fix applied:** Created atomic PL/pgSQL function `accept_staff_invite()` (migration `017_atomic_accept_staff_invite.sql`) with `SELECT ... FOR UPDATE` row locking. Password hashed in Node.js, everything else (validate invite, find/create user, insert staff, mark accepted) in a single transaction. Service now calls `supabase.rpc('accept_staff_invite')`.
 
-**Fix:** Create a PostgreSQL function with transaction semantics (similar to `replace_club_pricing_rules`).
+### ~~C2. SQL Injection Risk in Admin Search~~ FIXED (Feb 13, 2026)
+**File:** `backend/src/admin/admin.service.ts`
+**Fix applied:** Added `sanitizeSearch()` helper that strips PostgREST-special characters (`. , ( ) " % \`) before interpolation. Applied to all 3 search/filter points: user search, club search, and city filter.
 
-### C2. SQL Injection Risk in Admin Search
-**File:** `backend/src/admin/admin.service.ts:36`
-**Issue:** Search uses string interpolation in `.or()` filter:
-```typescript
-query = query.or(`first_name.ilike.%${options.search}%,...`);
-```
-While Supabase parameterizes this, the pattern is risky if input validation fails.
+### ~~C3. Token Limbo State in Login~~ FIXED (Feb 13, 2026)
+**File:** `admin/src/pages/LoginPage.tsx`
+**Fix applied:** Replaced three sequential Zustand calls (`setClubs`, `setClub`, `setAuth`) with a single atomic `useAuthStore.setState()`. Catch block now fully resets all auth state (not just token). Sentry context set after state is committed.
 
-**Fix:** Validate search string to alphanumeric + spaces only, or use separate `.ilike()` calls.
-
-### C3. Token Limbo State in Login
-**File:** `admin/src/pages/LoginPage.tsx:50`
-**Issue:** If `setClubs()` or `setClub()` fail after `setAuth()` is called, user is authenticated but without club data, causing potential crashes or redirect loops.
-
-**Fix:** Wrap all state updates in try-catch and only call `setAuth()` after clubs are successfully fetched.
-
-### C4. Missing AbortController in SetupPage
-**File:** `admin/src/pages/SetupPage.tsx:43-98`
-**Issue:** The `useEffect` that loads club data doesn't have an AbortController. If user navigates away before async operations complete, state updates will cause React warnings and potential memory leaks.
-
-**Fix:** Add AbortController pattern:
-```typescript
-useEffect(() => {
-  const controller = new AbortController();
-  // ... async operations with signal check
-  return () => controller.abort();
-}, [deps]);
-```
+### ~~C4. Missing AbortController in SetupPage~~ FIXED (Feb 13, 2026)
+**File:** `admin/src/pages/SetupPage.tsx`
+**Fix applied:** Added `cancelled` flag with cleanup return. All state updates (`setClubData`, `setOperatingHours`, `setCourts`, `setCourtEdits`, `setLoading`, `setError`) are guarded by `if (cancelled) return` checks after each async call.
 
 ---
 
@@ -266,17 +244,64 @@ useEffect(() => {
 
 ---
 
+## Security Audit (Feb 13, 2026)
+
+### ~~S1. Horizontal Privilege Escalation: Court PATCH/DELETE~~ FIXED
+**Routes:** `PATCH /courts/:courtId`, `DELETE /courts/:courtId`
+**Issue:** Used `requireRole('CLUB_OWNER', 'ADMIN')` — any CLUB_OWNER could hit another club's court by UUID. Service-layer had ownership check, but route-level auth was insufficient for defense-in-depth.
+**Fix:** Changed routes to `/clubs/:clubId/courts/:courtId` with `requireClubAccess('owner_only')`. Updated frontend API + mutation hooks to pass `clubId`.
+
+### ~~S2. Horizontal Privilege Escalation: Pricing DELETE~~ FIXED
+**Route:** `DELETE /pricing/:ruleId`
+**Issue:** Same pattern as S1 — `requireRole` instead of `requireClubAccess`.
+**Fix:** Changed to `/clubs/:clubId/pricing/:ruleId` with `requireClubAccess('owner_only')`. Updated 3 frontend API files.
+
+### ~~S3. Broken Admin Check in Booking Operations~~ FIXED
+**Routes:** `PATCH /bookings/:bookingId`, `POST /bookings/:bookingId/check-in`, `POST /bookings/:bookingId/send-reminder`
+**Issue:** Used `req.userRole` which doesn't exist on `AuthRequest` — always `undefined`. Admins couldn't manage bookings because the check always returned `false`.
+**Fix:** Changed all 3 occurrences to `req.user?.role === 'ADMIN'`.
+
+### ~~S4. password_hash Exposed in API Responses~~ FIXED (Feb 13, 2026)
+**Issue:** Supabase `.select('*')` returns `password_hash` from DB, and it was serialized to JSON in all user-returning endpoints.
+**Fix applied:** Created `sanitizeUser()`/`sanitizeUsers()` utility (`utils/sanitize.ts`) that strips `password_hash`, `invite_token`, `invite_token_expires_at`. Applied in all 4 controllers: auth, admin, users, club-owner.
+
+### ~~S5. Hardcoded JWT_SECRET Fallback~~ FIXED (Feb 13, 2026)
+**Issue:** `auth.service.ts` had `process.env.JWT_SECRET || 'your-secret-key'` — server would start with a known secret if env var was missing. Same fallback existed in `club-owner.service.ts`.
+**Fix applied:** Removed fallback; server now throws `FATAL: JWT_SECRET environment variable is required` at startup. Club-owner service now uses centralized `generateToken()` from auth service.
+
+### ~~S6. No Rate Limiting on Auth Endpoints~~ FIXED (Feb 13, 2026)
+**Issue:** All auth endpoints had zero rate limiting — OTP brute-force (999,999 attempts), password brute-force, and invite token guessing were all possible.
+**Fix applied:** Added `express-rate-limit` with two tiers:
+- **Strict** (5 req/15min per IP): login, OTP verify, social auth, invite accept
+- **Moderate** (20 req/15min per IP): OTP send, email signup
+
+### ~~S7. CORS Allows All Origins~~ FIXED (Feb 13, 2026)
+**Issue:** `cors()` with no options allowed any website to make authenticated requests.
+**Fix applied:** CORS now reads allowed origins from `CORS_ORIGINS` env var (comma-separated). Defaults to `http://localhost:5173,http://localhost:8081` for development. Set to production domains in deployment.
+
+### ~~S8. Staff Invite Password Optional~~ FIXED (Feb 13, 2026)
+**Issue:** `acceptStaffInviteSchema` had `password: z.string().min(8).optional()` — new users could create accounts with no password.
+**Fix applied:** Added `.refine()` validation: password, first_name, and last_name must all be provided together (new users) or all absent (existing users). Max length 128 added. PG function also enforces this server-side.
+
+### Remaining Security Items
+- **Booking operations**: Use inline access checks instead of `requireClubAccess` middleware (functional but inconsistent; refactor when restructuring routes)
+
 ## Security Checklist
 
 | Check | Status | Notes |
 |-------|--------|-------|
 | XSS protection | OK | React escapes by default |
-| SQL injection | REVIEW | String interpolation in admin search |
+| SQL injection | OK | Admin search sanitized (Feb 13) |
 | JWT storage | OK | Zustand persist (localStorage) |
 | Input validation | OK | Zod on backend |
-| Role-based access | OK | requireClubAccess middleware |
+| Role-based access | OK | requireClubAccess middleware; court/pricing routes fixed (Feb 13) |
+| Horizontal escalation | OK | All resource endpoints scoped to clubId (Feb 13) |
+| Admin privilege check | OK | `req.user?.role` fixed (Feb 13) |
+| Sensitive data in responses | OK | password_hash stripped via sanitizeUser (Feb 13) |
+| JWT secret management | OK | No hardcoded fallback, fails fast (Feb 13) |
 | Error tracking | OK | Sentry configured |
-| Rate limiting | MISSING | No rate limits on sensitive endpoints |
+| Rate limiting | OK | express-rate-limit on all auth endpoints (Feb 13) |
+| CORS | OK | Restricted to CORS_ORIGINS env var (Feb 13) |
 
 ---
 
@@ -292,3 +317,15 @@ useEffect(() => {
 | R-7: BookingPopup uses Modal | Consistent accessibility |
 | R-8: Rate limiting on buttons | All mutations have loading states |
 | R-9: Sentry error tracking | Errors reported with context |
+| C1: Atomic staff invite acceptance | PG function with row locking prevents race conditions |
+| C2: Sanitize admin search input | Strips PostgREST-special chars from search strings |
+| C3: Atomic login state | Single setState prevents auth/club state mismatch |
+| C4: SetupPage cancellation guard | Prevents state updates after navigation away |
+| S1: Court routes scoped to clubId | Prevents cross-club court modification |
+| S2: Pricing delete scoped to clubId | Prevents cross-club pricing rule deletion |
+| S3: Fix `req.userRole` → `req.user?.role` | Admins can now manage bookings correctly |
+| S4: Strip password_hash from responses | sanitizeUser() applied in all 4 controllers |
+| S5: Remove hardcoded JWT_SECRET fallback | Server crashes if env var missing |
+| S6: Rate limiting on auth endpoints | express-rate-limit with strict/moderate tiers |
+| S7: CORS restricted to allowed origins | Reads from CORS_ORIGINS env var |
+| S8: Staff invite password required | Zod refine ensures password+name for new users |

@@ -172,34 +172,42 @@ const updateCourtSchema = z.object({
 });
 
 /**
- * PATCH /club-owner/courts/:courtId
+ * PATCH /club-owner/clubs/:clubId/courts/:courtId
  * Update a court (owner only)
  */
-router.patch('/courts/:courtId', requireRole('CLUB_OWNER', 'ADMIN'), asyncHandler(async (req: AuthRequest, res: Response) => {
-    try {
-        const data = updateCourtSchema.parse(req.body);
-        const court = await clubOwnerService.updateCourt(
-            req.params.courtId,
-            req.userId!,
-            data
-        );
-        res.json(court);
-    } catch (error) {
-        if (error instanceof z.ZodError) {
-            throw new BadRequestError(error.errors[0].message);
+router.patch(
+    '/clubs/:clubId/courts/:courtId',
+    requireClubAccess('owner_only'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        try {
+            const data = updateCourtSchema.parse(req.body);
+            const court = await clubOwnerService.updateCourt(
+                req.params.courtId,
+                req.userId!,
+                data
+            );
+            res.json(court);
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
         }
-        throw error;
-    }
-}));
+    })
+);
 
 /**
- * DELETE /club-owner/courts/:courtId
+ * DELETE /club-owner/clubs/:clubId/courts/:courtId
  * Delete (deactivate) a court (owner only)
  */
-router.delete('/courts/:courtId', requireRole('CLUB_OWNER', 'ADMIN'), asyncHandler(async (req: AuthRequest, res: Response) => {
-    await clubOwnerService.deleteCourt(req.params.courtId, req.userId!);
-    res.status(204).send();
-}));
+router.delete(
+    '/clubs/:clubId/courts/:courtId',
+    requireClubAccess('owner_only'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        await clubOwnerService.deleteCourt(req.params.courtId, req.userId!);
+        res.status(204).send();
+    })
+);
 
 // ============================================
 // Open Hours Management
@@ -343,13 +351,17 @@ router.put(
 );
 
 /**
- * DELETE /club-owner/pricing/:ruleId
+ * DELETE /club-owner/clubs/:clubId/pricing/:ruleId
  * Delete a pricing rule (owner only)
  */
-router.delete('/pricing/:ruleId', requireRole('CLUB_OWNER', 'ADMIN'), asyncHandler(async (req: AuthRequest, res: Response) => {
-    await clubOwnerService.deletePricingRule(req.params.ruleId, req.userId!);
-    res.status(204).send();
-}));
+router.delete(
+    '/clubs/:clubId/pricing/:ruleId',
+    requireClubAccess('owner_only'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        await clubOwnerService.deletePricingRule(req.params.ruleId, req.userId!);
+        res.status(204).send();
+    })
+);
 
 // ============================================
 // Bookings & Revenue
@@ -466,7 +478,7 @@ router.patch(
 
             const isOwner = club?.owner_user_id === req.userId;
             const isStaff = !!staffAccess;
-            const isAdmin = req.userRole === 'ADMIN';
+            const isAdmin = req.user?.role === 'ADMIN';
 
             if (!isOwner && !isStaff && !isAdmin) {
                 throw new BadRequestError('You do not have access to this booking');
@@ -529,7 +541,7 @@ router.post(
 
         const isOwner = club?.owner_user_id === req.userId;
         const isStaff = !!staffAccess;
-        const isAdmin = req.userRole === 'ADMIN';
+        const isAdmin = req.user?.role === 'ADMIN';
 
         if (!isOwner && !isStaff && !isAdmin) {
             throw new BadRequestError('You do not have access to this booking');
@@ -601,7 +613,7 @@ router.post(
 
         const isOwner = club?.owner_user_id === req.userId;
         const isStaff = !!staffAccess;
-        const isAdmin = req.userRole === 'ADMIN';
+        const isAdmin = req.user?.role === 'ADMIN';
 
         if (!isOwner && !isStaff && !isAdmin) {
             throw new BadRequestError('You do not have access to this booking');

@@ -6,6 +6,7 @@ import { createPlayer, updatePlayer, deletePlayer, importPlayers } from '../api/
 import { updateClub as updateClubSettings, updateOperatingHours } from '../api/settings';
 import { updateUser, deleteUser } from '../api/superadmin';
 import { updateClub as adminUpdateClub } from '../api/superadmin';
+import { resendInvite } from '../api/admin';
 import type { SportType } from '../types';
 
 // ============================================
@@ -88,21 +89,21 @@ export function useCreateCourt(clubId: string | undefined) {
   });
 }
 
-export function useUpdateCourt() {
+export function useUpdateCourt(clubId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ courtId, updates }: { courtId: string; updates: { name?: string; type?: 'INDOOR' | 'OUTDOOR'; is_active?: boolean } }) =>
-      updateCourt(courtId, updates),
+      updateCourt(clubId!, courtId, updates),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['courts'] });
     },
   });
 }
 
-export function useDeleteCourt() {
+export function useDeleteCourt(clubId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (courtId: string) => deleteCourt(courtId),
+    mutationFn: (courtId: string) => deleteCourt(clubId!, courtId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['courts'] });
     },
@@ -258,6 +259,16 @@ export function useAdminUpdateClub() {
       adminUpdateClub(clubId, updates as any),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-clubs'] });
+    },
+  });
+}
+
+export function useResendClubOwnerInvite() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => resendInvite(userId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['pending-invites'] });
     },
   });
 }

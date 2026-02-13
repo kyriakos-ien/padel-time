@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { login, getClubs } from '../api/auth';
 import { useAuthStore } from '../store/auth';
+import { setUser, setClubContext } from '../lib/sentry';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import Card from '../components/ui/Card';
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const { setAuth, setClub, setClubs } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -30,27 +30,36 @@ export default function LoginPage() {
       // This returns clubs where user is owner OR staff
       const clubs = await getClubs();
 
-      // Check if user has access to any club (as owner or staff) or is admin
-      if (clubs.length === 0 && user.role !== 'ADMIN') {
+      // Check if user has access to any club (as owner or staff), is admin, or is a club owner who needs onboarding
+      if (clubs.length === 0 && user.role !== 'ADMIN' && user.role !== 'CLUB_OWNER') {
         useAuthStore.setState({ token: null });
         setError('Access denied. You are not a member of any club.');
         setLoading(false);
         return;
       }
 
-      // Now set everything at once — auth state triggers the redirect
-      setClubs(clubs);
+      // Set everything in a single atomic state update to prevent limbo states
+      // (e.g., clubs set but no auth, or auth set but no club)
+      useAuthStore.setState({
+        user,
+        token,
+        clubs,
+        club: clubs.length > 0 ? clubs[0] : null,
+        isAuthenticated: true,
+      });
+
+      // Set Sentry context (non-critical, after auth is committed)
+      setUser({ id: user.id, email: user.email, role: user.role });
       if (clubs.length > 0) {
-        setClub(clubs[0]);
+        setClubContext({ id: clubs[0].id, name: clubs[0].name });
       }
-      setAuth(user, token);
 
       navigate('/');
     } catch (err: unknown) {
-      // Clean up token to prevent limbo state (token set but no auth)
-      useAuthStore.setState({ token: null });
-      const error = err as { response?: { data?: { message?: string } } };
-      setError(error.response?.data?.message || 'Invalid email or password');
+      // Fully reset auth state to prevent any limbo
+      useAuthStore.setState({ token: null, user: null, club: null, clubs: [], isAuthenticated: false });
+      const error = err as { response?: { data?: { error?: { message?: string } } } };
+      setError(error.response?.data?.error?.message || 'Invalid email or password');
     } finally {
       setLoading(false);
     }

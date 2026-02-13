@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Edit2, ChevronLeft, ChevronRight, Power, Building2, Plus } from 'lucide-react';
+import { Search, Edit2, ChevronLeft, ChevronRight, Power, Building2, Plus, Mail, Clock, RefreshCw } from 'lucide-react';
 import { useDebounce } from '../hooks/useDebounce';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
@@ -8,8 +8,8 @@ import Input from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
 import Tooltip from '../components/ui/Tooltip';
 import { toast } from '../store/toast';
-import { useAdminClubs } from '../hooks/queries';
-import { useAdminUpdateClub } from '../hooks/mutations';
+import { useAdminClubs, usePendingInvites } from '../hooks/queries';
+import { useAdminUpdateClub, useResendClubOwnerInvite } from '../hooks/mutations';
 import type { AdminClub } from '../types';
 
 const PAGE_SIZE = 50;
@@ -35,6 +35,8 @@ export default function AdminClubsPage() {
     search: debouncedSearch,
   });
   const updateClubMutation = useAdminUpdateClub();
+  const { data: pendingData, isLoading: pendingLoading } = usePendingInvites(true);
+  const resendInviteMutation = useResendClubOwnerInvite();
 
   // Edit modal
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -47,6 +49,9 @@ export default function AdminClubsPage() {
   // Get clubs from query
   const clubs = queryResult?.data ?? [];
   const total = queryResult?.total ?? 0;
+
+  // Pending invites
+  const pendingInvites = pendingData?.invites ?? [];
 
   // Apply optimistic toggle overrides
   const displayedClubs = useMemo(
@@ -122,6 +127,15 @@ export default function AdminClubsPage() {
     }
   };
 
+  const handleResendInvite = async (userId: string) => {
+    try {
+      await resendInviteMutation.mutateAsync(userId);
+      toast.success('Invite resent successfully');
+    } catch {
+      toast.error('Failed to resend invite');
+    }
+  };
+
   return (
     <div className="h-full overflow-auto">
       <header className="h-16 bg-white border-b border-border px-6 flex items-center justify-between">
@@ -133,6 +147,62 @@ export default function AdminClubsPage() {
       </header>
 
       <div className="p-6 max-w-7xl">
+        {/* Pending Invites */}
+        {!pendingLoading && pendingInvites.length > 0 && (
+          <Card className="mb-6">
+            <div className="flex items-center gap-2 mb-4">
+              <Mail className="w-4 h-4 text-primary" />
+              <h2 className="text-sm font-semibold text-text">Pending Invites</h2>
+              <span className="text-xs text-text-tertiary bg-background-secondary px-2 py-0.5 rounded-full">
+                {pendingInvites.length}
+              </span>
+            </div>
+            <div className="space-y-2">
+              {pendingInvites.map((invite) => (
+                <div
+                  key={invite.id}
+                  className="flex items-center justify-between py-2 px-3 rounded-lg bg-background-secondary"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
+                      <Mail className="w-4 h-4 text-primary" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-text">{invite.email}</p>
+                      <div className="flex items-center gap-2 text-xs text-text-tertiary">
+                        <Clock className="w-3 h-3" />
+                        <span>
+                          Sent {invite.days_since_invite === 0
+                            ? 'today'
+                            : invite.days_since_invite === 1
+                            ? 'yesterday'
+                            : `${invite.days_since_invite} days ago`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {invite.expired && (
+                      <span className="text-xs text-error font-medium">Expired</span>
+                    )}
+                    <Tooltip content="Resend invite">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleResendInvite(invite.id)}
+                        loading={resendInviteMutation.isPending}
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                        Resend
+                      </Button>
+                    </Tooltip>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+
         {/* Filters */}
         <div className="flex items-center gap-4 mb-6">
           <div className="relative flex-1 max-w-md">

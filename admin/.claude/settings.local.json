@@ -7,7 +7,9 @@
       "Bash(npx tsc:*)",
       "Bash(npm run build:*)",
       "WebFetch(domain:localhost)",
-      "Bash(node -e:*)"
+      "Bash(node -e:*)",
+      "Bash(npm ls:*)",
+      "Bash(wc:*)"
     ]
   }
 }

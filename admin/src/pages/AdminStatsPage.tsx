@@ -1,14 +1,7 @@
 import { Users, Building2, Calendar, DollarSign, UserCheck, Shield, TrendingUp } from 'lucide-react';
 import Card from '../components/ui/Card';
 import { useAdminStats } from '../hooks/queries';
-
-function formatCurrency(amount: number, currency: string): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
-}
-
-function formatNumber(n: number): string {
-  return new Intl.NumberFormat('en-US').format(n);
-}
+import { formatCurrency, formatNumber } from '../utils/format';
 
 export default function AdminStatsPage() {
   const { data: stats, isLoading: loading } = useAdminStats();

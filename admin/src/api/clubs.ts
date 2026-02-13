@@ -6,21 +6,8 @@ export async function getClubs(): Promise<Club[]> {
   return data || [];
 }
 
-export async function getClub(clubId: string): Promise<Club> {
-  const { data } = await api.get(`/club-owner/clubs/${clubId}`);
-  return data;
-}
-
 export async function createClub(clubData: CreateClubData): Promise<Club> {
   const { data } = await api.post('/club-owner/clubs', clubData);
-  return data;
-}
-
-export async function updateClub(
-  clubId: string,
-  updates: Partial<CreateClubData>
-): Promise<Club> {
-  const { data } = await api.patch(`/club-owner/clubs/${clubId}`, updates);
   return data;
 }
 
@@ -39,11 +26,6 @@ export async function setClubHours(
 }
 
 // Pricing
-export async function getClubPricing(clubId: string): Promise<PricingRule[]> {
-  const { data } = await api.get(`/club-owner/clubs/${clubId}/pricing`);
-  return data || [];
-}
-
 export async function createPricingRule(
   clubId: string,
   rule: {
@@ -59,10 +41,6 @@ export async function createPricingRule(
     currency: rule.currency || 'EUR',
   });
   return data;
-}
-
-export async function deletePricingRule(ruleId: string): Promise<void> {
-  await api.delete(`/club-owner/pricing/${ruleId}`);
 }
 
 // Complete Setup

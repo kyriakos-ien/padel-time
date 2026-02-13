@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { requireAdmin } from '../middleware/club-access.middleware';
 import { BadRequestError, asyncHandler } from '../utils/errors';
+import { sanitizeUser, sanitizeUsers } from '../utils/sanitize';
 import { logger } from '../utils/logger';
 import * as adminService from './admin.service';
 
@@ -30,7 +31,7 @@ const listUsersSchema = z.object({
 router.get('/users', asyncHandler(async (req: AuthRequest, res: Response) => {
     const params = listUsersSchema.parse(req.query);
     const result = await adminService.getAllUsers(params);
-    res.json(result);
+    res.json({ ...result, users: sanitizeUsers(result.users) });
 }));
 
 /**
@@ -39,7 +40,7 @@ router.get('/users', asyncHandler(async (req: AuthRequest, res: Response) => {
  */
 router.get('/users/:id', asyncHandler(async (req: AuthRequest, res: Response) => {
     const user = await adminService.getUserById(req.params.id);
-    res.json(user);
+    res.json(sanitizeUser(user));
 }));
 
 const updateUserSchema = z.object({
@@ -60,7 +61,7 @@ router.patch('/users/:id', asyncHandler(async (req: AuthRequest, res: Response) 
     try {
         const data = updateUserSchema.parse(req.body);
         const user = await adminService.updateUser(req.params.id, data, req.userId!);
-        res.json(user);
+        res.json(sanitizeUser(user));
     } catch (error) {
         if (error instanceof z.ZodError) {
             throw new BadRequestError(error.errors[0].message);
@@ -196,7 +197,7 @@ router.get('/stats', asyncHandler(async (req: AuthRequest, res: Response) => {
  */
 router.post('/impersonate/:userId', asyncHandler(async (req: AuthRequest, res: Response) => {
     const result = await adminService.impersonateUser(req.params.userId, req.userId!);
-    res.json(result);
+    res.json({ ...result, user: sanitizeUser(result.user) });
 }));
 
 // Error handling wrapper

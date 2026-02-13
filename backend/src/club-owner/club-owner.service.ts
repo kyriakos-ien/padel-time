@@ -2567,6 +2567,7 @@ interface AcceptStaffInviteParams {
 
 /**
  * Accept a staff invite (creates user if needed, adds to club_staff)
+ * Uses atomic PostgreSQL function to prevent race conditions.
  */
 export async function acceptStaffInvite(params: AcceptStaffInviteParams): Promise<{
     user: any;
@@ -2576,131 +2577,80 @@ export async function acceptStaffInvite(params: AcceptStaffInviteParams): Promis
 }> {
     const { token, password, first_name, last_name } = params;
 
-    // Fetch invite with club
-    const { data: invite } = await supabase
-        .from('staff_invites')
-        .select(`
-            *,
-            club:clubs(id, name, owner_user_id)
-        `)
-        .eq('invite_token', token)
-        .single();
-
-    if (!invite) {
-        throw new BadRequestError('Invalid invite token');
-    }
-
-    if (invite.accepted_at) {
-        throw new BadRequestError('This invite has already been accepted');
-    }
-
-    // Check expiry
-    const expiresAt = new Date(invite.invite_token_expires_at);
-    if (expiresAt < new Date()) {
-        throw new BadRequestError('This invite has expired. Please request a new one.');
-    }
-
-    // Check if user with this email already exists
-    const { data: existingUser } = await supabase
-        .from('users')
-        .select('*')
-        .ilike('email', invite.invited_email)
-        .is('deleted_at', null)
-        .single();
-
-    let user = existingUser;
-    let isNewUser = false;
-
-    if (!existingUser) {
-        // Create new user
-        if (!password || !first_name || !last_name) {
-            throw new BadRequestError('Password, first name, and last name are required for new users');
-        }
-
+    // Hash password in Node.js before passing to PG function
+    let passwordHash: string | null = null;
+    if (password) {
         const bcrypt = await import('bcrypt');
-        const passwordHash = await bcrypt.hash(password, 10);
-
-        const { data: newUser, error: userError } = await supabase
-            .from('users')
-            .insert({
-                email: invite.invited_email,
-                first_name,
-                last_name,
-                password_hash: passwordHash,
-                role: 'USER',
-                gender: 'MALE',
-                level: 1,
-                points: 0,
-                trust_score: 5.0,
-            })
-            .select()
-            .single();
-
-        if (userError || !newUser) {
-            throw new BadRequestError(`Failed to create user: ${userError?.message}`);
-        }
-
-        // Create email auth identity
-        await supabase.from('user_auth_identities').insert({
-            user_id: newUser.id,
-            provider: 'EMAIL',
-            provider_subject: invite.invited_email.toLowerCase(),
-        });
-
-        user = newUser;
-        isNewUser = true;
+        passwordHash = await bcrypt.hash(password, 10);
     }
 
-    // Add to club_staff
-    const { error: staffError } = await supabase
-        .from('club_staff')
-        .insert({
-            club_id: invite.club_id,
-            user_id: user.id,
-            invited_by_user_id: invite.invited_by_user_id,
-        });
+    // Call atomic PostgreSQL function — handles locking, validation,
+    // user creation, staff insertion, and invite acceptance in one transaction
+    const { data, error } = await (supabase.rpc as any)('accept_staff_invite', {
+        p_token: token,
+        p_password_hash: passwordHash,
+        p_first_name: first_name || null,
+        p_last_name: last_name || null,
+    });
 
-    if (staffError) {
-        // Check if already staff (race condition)
-        if (staffError.code === '23505') {
+    if (error) {
+        // Map PG errors to application errors
+        const msg = error.message || '';
+        if (msg.includes('already been accepted')) {
+            throw new BadRequestError('This invite has already been accepted');
+        }
+        if (msg.includes('expired')) {
+            throw new BadRequestError('This invite has expired. Please request a new one.');
+        }
+        if (msg.includes('Invalid invite token')) {
+            throw new BadRequestError('Invalid invite token');
+        }
+        if (msg.includes('already staff')) {
             throw new ConflictError('You are already staff at this club');
         }
-        throw new BadRequestError(`Failed to add staff: ${staffError.message}`);
+        if (msg.includes('required for new users')) {
+            throw new BadRequestError('Password, first name, and last name are required for new users');
+        }
+        if (msg.includes('club owner as staff')) {
+            throw new BadRequestError('Cannot add club owner as staff');
+        }
+        throw new BadRequestError(`Failed to accept invite: ${msg}`);
     }
 
-    // Mark invite as accepted
-    await supabase
-        .from('staff_invites')
-        .update({
-            accepted_at: new Date().toISOString(),
-            accepted_by_user_id: user.id,
-            invite_token: null, // Clear token for security
-        })
-        .eq('id', invite.id);
+    // rpc returns an array; take first row
+    const result = Array.isArray(data) ? data[0] : data;
+
+    if (!result) {
+        throw new BadRequestError('Failed to accept invite');
+    }
+
+    const user = {
+        id: result.out_user_id,
+        email: result.out_user_email,
+        role: result.out_user_role,
+        first_name: result.out_user_first_name,
+        last_name: result.out_user_last_name,
+    };
 
     await createAuditLog({
         actor_user_id: user.id,
         action: 'STAFF_INVITE_ACCEPTED',
         entity_type: 'club_staff',
-        entity_id: invite.club_id,
-        metadata: { club_id: invite.club_id, invited_email: invite.invited_email }
+        entity_id: result.out_club_id,
+        metadata: { club_id: result.out_club_id, invited_email: user.email }
     });
 
-    // Generate JWT
-    const jwt = await import('jsonwebtoken');
-    const jwtToken = jwt.sign(
-        { userId: user.id, email: user.email, role: user.role },
-        process.env.JWT_SECRET || 'your-secret-key',
-        { expiresIn: '7d' }
-    );
+    // Generate JWT using centralized token generator
+    const { generateToken } = await import('../auth/auth.service');
+    const jwtToken = generateToken(user as any);
 
-    logger.info(`Staff invite accepted: ${invite.invited_email} joined club ${invite.club.name}`);
+    logger.info(`Staff invite accepted: ${user.email} joined club ${result.out_club_name}`);
 
     return {
         user,
         token: jwtToken,
-        club: { id: invite.club.id, name: invite.club.name },
-        isNewUser,
+        club: { id: result.out_club_id, name: result.out_club_name },
+        isNewUser: result.out_is_new_user,
     };
 }
 
