@@ -9,7 +9,8 @@
       "WebFetch(domain:localhost)",
       "Bash(node -e:*)",
       "Bash(npm ls:*)",
-      "Bash(wc:*)"
+      "Bash(wc:*)",
+      "Bash(git -C /Users/kyriakos/Desktop/PadelTime ls-files:*)"
     ]
   }
 }

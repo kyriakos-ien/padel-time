@@ -29,9 +29,15 @@ This file provides guidance to Claude Code when working with this repository.
 ## Development Commands
 
 ```bash
-# Frontend
+# Mobile App
+cd mobile
 npx expo start           # Start dev server
 npx tsc --noEmit --skipLibCheck  # Type check
+
+# Admin Dashboard
+cd admin
+npm run dev              # Start dev server (http://localhost:5173)
+npm run build            # Production build
 
 # Backend
 cd backend
@@ -44,11 +50,11 @@ npx tsc --noEmit         # Type check
 
 ## Key Patterns
 
-### Frontend
+### Mobile App
 - **Theme**: Always import from `../../constants/theme` (colors, spacing, typography, borderRadius)
 - **Screens**: Use `SafeAreaView` wrapper with consistent header
 - **Modals**: `slide_from_bottom` animation, vertical gesture dismiss
-- **API calls**: Use service functions from `src/services/api/`
+- **API calls**: Use service functions from `mobile/src/services/api/`
 - **State**: Context API (Auth, User, Bookings, Events, Location)
 
 ### Backend
@@ -63,14 +69,22 @@ npx tsc --noEmit         # Type check
 ## File Structure
 
 ```
-src/
-├── components/      # Button, Card, Badge, Input, Avatar, Section
-├── constants/       # theme.ts (colors, spacing, typography)
-├── contexts/        # AuthContext, UserContext, BookingsContext, etc.
-├── navigation/      # AppNavigator, PlayerTabNavigator, CourtOwnerTabNavigator
-├── screens/         # onboarding/, player/, courtOwner/
-├── services/api/    # client.ts, auth.ts, bookings.ts, events.ts, etc.
-└── hooks/           # useApi.ts
+mobile/
+├── src/
+│   ├── components/      # Button, Card, Badge, Input, Avatar, Section
+│   ├── constants/       # theme.ts (colors, spacing, typography)
+│   ├── contexts/        # AuthContext, UserContext, BookingsContext, etc.
+│   ├── navigation/      # AppNavigator, PlayerTabNavigator, CourtOwnerTabNavigator
+│   ├── screens/         # onboarding/, player/, courtOwner/
+│   ├── services/api/    # client.ts, auth.ts, bookings.ts, events.ts, etc.
+│   └── hooks/           # useApi.ts
+├── assets/              # App icons, splash screens
+├── App.tsx              # Entry point
+└── package.json
+
+admin/
+├── src/                 # React 19 + Vite dashboard
+└── package.json
 
 backend/
 ├── src/

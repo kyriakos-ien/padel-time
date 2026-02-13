@@ -507,43 +507,43 @@ Show: "Session expired. Please log in again."
 ### Onboarding Screens
 | Screen | Route | File |
 |--------|-------|------|
-| Splash | Splash | `src/screens/onboarding/SplashScreen.tsx` |
-| Welcome | Welcome | `src/screens/onboarding/WelcomeScreen.tsx` |
-| User Type | UserType | `src/screens/onboarding/UserTypeScreen.tsx` |
-| Skill Level | SkillLevel | `src/screens/onboarding/SkillLevelScreen.tsx` |
-| Location Setup | LocationSetup | `src/screens/onboarding/LocationSetupScreen.tsx` |
-| Phone Verification | PhoneVerification | `src/screens/onboarding/PhoneVerificationScreen.tsx` |
-| Login | Login | `src/screens/onboarding/LoginScreen.tsx` |
-| Create Account | CreateAccount | `src/screens/onboarding/CreateAccountScreen.tsx` |
-| Profile Setup | ProfileSetup | `src/screens/onboarding/ProfileSetupScreen.tsx` |
-| Court Owner Setup | CourtOwnerSetup | `src/screens/onboarding/CourtOwnerSetupScreen.tsx` |
+| Splash | Splash | `mobile/src/screens/onboarding/SplashScreen.tsx` |
+| Welcome | Welcome | `mobile/src/screens/onboarding/WelcomeScreen.tsx` |
+| User Type | UserType | `mobile/src/screens/onboarding/UserTypeScreen.tsx` |
+| Skill Level | SkillLevel | `mobile/src/screens/onboarding/SkillLevelScreen.tsx` |
+| Location Setup | LocationSetup | `mobile/src/screens/onboarding/LocationSetupScreen.tsx` |
+| Phone Verification | PhoneVerification | `mobile/src/screens/onboarding/PhoneVerificationScreen.tsx` |
+| Login | Login | `mobile/src/screens/onboarding/LoginScreen.tsx` |
+| Create Account | CreateAccount | `mobile/src/screens/onboarding/CreateAccountScreen.tsx` |
+| Profile Setup | ProfileSetup | `mobile/src/screens/onboarding/ProfileSetupScreen.tsx` |
+| Court Owner Setup | CourtOwnerSetup | `mobile/src/screens/onboarding/CourtOwnerSetupScreen.tsx` |
 
 ### Player Screens
 | Screen | Route | File |
 |--------|-------|------|
-| Home | Home | `src/screens/player/HomeScreen.tsx` |
-| Find Players | FindPlayers | `src/screens/player/FindPlayersScreen.tsx` |
-| Courts | Courts | `src/screens/player/CourtsScreen.tsx` |
-| Leaderboard | Leaderboard | `src/screens/player/LeaderboardScreen.tsx` |
-| Profile | Profile | `src/screens/player/ProfileScreen.tsx` |
-| Court Detail | CourtDetail | `src/screens/player/CourtDetailScreen.tsx` |
-| Match Detail | MatchDetail | `src/screens/player/MatchDetailScreen.tsx` |
-| Create Game | CreateGame | `src/screens/player/CreateGameScreen.tsx` |
-| Submit Result | SubmitResult | `src/screens/player/SubmitResultScreen.tsx` |
-| Confirm Result | ConfirmResult | `src/screens/player/ConfirmResultScreen.tsx` |
-| Achievements | Achievements | `src/screens/player/AchievementsScreen.tsx` |
-| Friends | Friends | `src/screens/player/FriendsScreen.tsx` |
-| Settings | Settings | `src/screens/player/SettingsScreen.tsx` |
-| Help | Help | `src/screens/player/HelpScreen.tsx` |
-| Contact Support | ContactSupport | `src/screens/player/ContactSupportScreen.tsx` |
+| Home | Home | `mobile/src/screens/player/HomeScreen.tsx` |
+| Find Players | FindPlayers | `mobile/src/screens/player/FindPlayersScreen.tsx` |
+| Courts | Courts | `mobile/src/screens/player/CourtsScreen.tsx` |
+| Leaderboard | Leaderboard | `mobile/src/screens/player/LeaderboardScreen.tsx` |
+| Profile | Profile | `mobile/src/screens/player/ProfileScreen.tsx` |
+| Court Detail | CourtDetail | `mobile/src/screens/player/CourtDetailScreen.tsx` |
+| Match Detail | MatchDetail | `mobile/src/screens/player/MatchDetailScreen.tsx` |
+| Create Game | CreateGame | `mobile/src/screens/player/CreateGameScreen.tsx` |
+| Submit Result | SubmitResult | `mobile/src/screens/player/SubmitResultScreen.tsx` |
+| Confirm Result | ConfirmResult | `mobile/src/screens/player/ConfirmResultScreen.tsx` |
+| Achievements | Achievements | `mobile/src/screens/player/AchievementsScreen.tsx` |
+| Friends | Friends | `mobile/src/screens/player/FriendsScreen.tsx` |
+| Settings | Settings | `mobile/src/screens/player/SettingsScreen.tsx` |
+| Help | Help | `mobile/src/screens/player/HelpScreen.tsx` |
+| Contact Support | ContactSupport | `mobile/src/screens/player/ContactSupportScreen.tsx` |
 
 ### Court Owner Screens
 | Screen | Route | File |
 |--------|-------|------|
-| Dashboard | Dashboard | `src/screens/courtOwner/DashboardScreen.tsx` |
-| Manage Courts | ManageCourts | `src/screens/courtOwner/ManageCourtsScreen.tsx` |
-| Bookings | Bookings | `src/screens/courtOwner/BookingsScreen.tsx` |
-| Settings | Settings | `src/screens/courtOwner/SettingsScreen.tsx` |
+| Dashboard | Dashboard | `mobile/src/screens/courtOwner/DashboardScreen.tsx` |
+| Manage Courts | ManageCourts | `mobile/src/screens/courtOwner/ManageCourtsScreen.tsx` |
+| Bookings | Bookings | `mobile/src/screens/courtOwner/BookingsScreen.tsx` |
+| Settings | Settings | `mobile/src/screens/courtOwner/SettingsScreen.tsx` |
 
 ---
 

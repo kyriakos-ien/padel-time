@@ -139,17 +139,16 @@ curl http://localhost:3000/health
 ### Step 1: Install Dependencies
 
 ```bash
-# From project root
-cd ..  # If you were in backend/
+cd mobile
 npm install
 ```
 
 ### Step 2: Configure API URL
 
-Create a `.env` file in the project root (optional - defaults to `http://localhost:3000`):
+Create a `.env` file in the `mobile/` directory (optional - defaults to `http://localhost:3000`):
 
 ```bash
-# .env (in project root)
+# mobile/.env
 EXPO_PUBLIC_API_URL=http://localhost:3000
 ```
 
@@ -160,6 +159,8 @@ EXPO_PUBLIC_API_URL=http://localhost:3000
 ### Step 3: Start Frontend
 
 ```bash
+cd mobile
+
 # Start Expo development server
 npx expo start
 
@@ -427,7 +428,7 @@ cp .env.example .env
 npm run dev
 
 # Terminal 2: Frontend
-cd ..
+cd mobile
 npm install
 npx expo start
 

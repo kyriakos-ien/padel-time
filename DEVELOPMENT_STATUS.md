@@ -216,15 +216,15 @@ Dependencies:
 - Added `expo-localization` for device locale detection
 
 Files modified:
-- `src/screens/onboarding/WelcomeScreen.tsx`
-- `src/screens/onboarding/PhoneVerificationScreen.tsx`
-- `src/screens/player/CreateGameScreen.tsx`
-- `src/screens/player/MatchDetailScreen.tsx`
-- `src/screens/player/CourtDetailScreen.tsx`
-- `src/screens/player/HomeScreen.tsx`
-- `src/services/api/discovery.ts`
-- `src/services/api/events.ts`
-- `src/services/api/bookings.ts`
+- `mobile/src/screens/onboarding/WelcomeScreen.tsx`
+- `mobile/src/screens/onboarding/PhoneVerificationScreen.tsx`
+- `mobile/src/screens/player/CreateGameScreen.tsx`
+- `mobile/src/screens/player/MatchDetailScreen.tsx`
+- `mobile/src/screens/player/CourtDetailScreen.tsx`
+- `mobile/src/screens/player/HomeScreen.tsx`
+- `mobile/src/services/api/discovery.ts`
+- `mobile/src/services/api/events.ts`
+- `mobile/src/services/api/bookings.ts`
 
 ### 2026-01-23 (Session 13)
 **Help Screen & Contact Support Feature**
@@ -249,7 +249,7 @@ Frontend changes:
 
 - **Updated navigation**:
   - Added `HelpScreen` and `ContactSupportScreen` routes to `AppNavigator.tsx`
-  - Added exports to `src/screens/player/index.ts`
+  - Added exports to `mobile/src/screens/player/index.ts`
 
 - **Connected Help buttons**:
   - `ProfileScreen.tsx` Help quick action now navigates to HelpScreen
@@ -368,7 +368,7 @@ Backend changes:
   - Added `avatar_url` to Zod schema with URL validation (max 2048 chars)
 
 - **Updated frontend API types**:
-  - Added `avatar_url` to `User` interface in `src/services/api/types.ts`
+  - Added `avatar_url` to `User` interface in `mobile/src/services/api/types.ts`
 
 Note: Currently stores local URI for MVP. TODO: Implement Supabase Storage upload for production.
 
@@ -434,8 +434,8 @@ Backend changes:
   - Added `date_of_birth: string | null`
 
 - **Updated frontend API types**:
-  - Added `date_of_birth` to `User` interface in `src/services/api/types.ts`
-  - Updated `UpdateProfileRequest` in `src/services/api/user.ts`
+  - Added `date_of_birth` to `User` interface in `mobile/src/services/api/types.ts`
+  - Updated `UpdateProfileRequest` in `mobile/src/services/api/user.ts`
   - Updated `updateProfile()` signature in `AuthContext.tsx`
 
 ### 2026-01-16 (Session 8)
@@ -491,7 +491,7 @@ Backend changes:
   - Ensures user is added to the match after payment
 
 Frontend changes:
-- **Added `confirmPayment()` method in `src/services/api/events.ts`**:
+- **Added `confirmPayment()` method in `mobile/src/services/api/events.ts`**:
   - Calls new backend endpoint after Stripe payment succeeds
 
 - **Updated `handlePaymentSuccess()` in `MatchDetailScreen.tsx`**:
@@ -547,7 +547,7 @@ Backend changes:
   - Uses `ST_Y()` and `ST_X()` to extract coordinates from geometry
   - Removes `location` blob from response (no longer needed)
 
-- **Updated `Club` type in `src/services/api/types.ts`**:
+- **Updated `Club` type in `mobile/src/services/api/types.ts`**:
   - Added optional `lat` and `lng` fields
 
 Bug fixes:
@@ -682,8 +682,8 @@ Bug fixes:
 
 Frontend changes:
 - Fixed API response format mismatch between backend and frontend:
-  - Updated `src/services/api/bookings.ts` to transform `payment_intent` to `payment.client_secret`
-  - Updated `src/services/api/events.ts` to transform `payment_intent` to `payment.client_secret`
+  - Updated `mobile/src/services/api/bookings.ts` to transform `payment_intent` to `payment.client_secret`
+  - Updated `mobile/src/services/api/events.ts` to transform `payment_intent` to `payment.client_secret`
   - Backend returns `payment_intent` object, frontend now correctly extracts `client_secret`
 
 - Updated `CreateGameScreen.tsx` with complete payment flow:
@@ -797,9 +797,9 @@ Frontend changes:
   - Calls `sendOtp()` to send verification code
   - Calls `linkPhoneNumber()` to verify and link phone
   - Shows loading states and error alerts
-- Updated `src/services/api/auth.ts`:
+- Updated `mobile/src/services/api/auth.ts`:
   - Added `linkPhoneNumber()` API method
-- Updated `src/services/api/user.ts`:
+- Updated `mobile/src/services/api/user.ts`:
   - Added `level` to `UpdateProfileRequest`
 
 Database:

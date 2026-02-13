@@ -9,7 +9,7 @@ This document defines the complete design system and frontend patterns.
 ### Color Palette
 
 ```typescript
-// src/constants/theme.ts
+// mobile/src/constants/theme.ts
 
 colors = {
   // Primary - Brand blue
@@ -148,7 +148,7 @@ typography = {
 
 ### Button
 
-**File**: `src/components/Button.tsx`
+**File**: `mobile/src/components/Button.tsx`
 
 ```typescript
 interface ButtonProps {
@@ -189,7 +189,7 @@ interface ButtonProps {
 
 ### Card
 
-**File**: `src/components/Card.tsx`
+**File**: `mobile/src/components/Card.tsx`
 
 ```typescript
 interface CardProps {
@@ -216,7 +216,7 @@ interface CardProps {
 
 ### Badge
 
-**File**: `src/components/Badge.tsx`
+**File**: `mobile/src/components/Badge.tsx`
 
 ```typescript
 interface BadgeProps {
@@ -249,7 +249,7 @@ interface BadgeProps {
 
 ### Input
 
-**File**: `src/components/Input.tsx`
+**File**: `mobile/src/components/Input.tsx`
 
 ```typescript
 interface InputProps extends TextInputProps {
@@ -273,7 +273,7 @@ interface InputProps extends TextInputProps {
 
 ### Avatar
 
-**File**: `src/components/Avatar.tsx`
+**File**: `mobile/src/components/Avatar.tsx`
 
 ```typescript
 interface AvatarProps {
@@ -301,7 +301,7 @@ interface AvatarProps {
 
 ### Section
 
-**File**: `src/components/Section.tsx`
+**File**: `mobile/src/components/Section.tsx`
 
 ```typescript
 interface SectionProps {
@@ -542,7 +542,7 @@ Use meaningful labels, announce loading states, announce navigation changes.
 ## File Organization
 
 ```
-src/
+mobile/src/
 ├── components/
 │   ├── Button.tsx
 │   ├── Card.tsx
@@ -632,6 +632,6 @@ const styles = StyleSheet.create({
 
 ## Document References
 
-- [theme.ts](src/constants/theme.ts) - Theme source file
+- [theme.ts](mobile/src/constants/theme.ts) - Theme source file
 - [APP_FLOW.md](APP_FLOW.md) - Navigation patterns
 - [TECH_STACK.md](TECH_STACK.md) - Dependencies
