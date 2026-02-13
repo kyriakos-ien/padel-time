@@ -135,7 +135,40 @@ export interface DashboardStats {
   utilization_today: number;
   most_popular_court: { name: string; count: number } | null;
   peak_time: string | null;
+  // Owner-only fields (conditionally returned by API)
+  revenue_today?: number;
+  revenue_month?: number;
+  revenue_change_percent?: number;
+  currency?: string;
+  online_bookings?: number;
+  walkin_bookings?: number;
+  upcoming_bookings?: Array<{
+    id: string;
+    start_at: string;
+    end_at: string;
+    type: string;
+    court_name: string;
+    customer_name: string;
+  }>;
+  // Chart data (owner only)
+  daily_breakdown?: Array<{
+    date: string;
+    revenue: number;
+    bookings: number;
+  }>;
+  weekday_breakdown?: Array<{
+    weekday: number;
+    revenue: number;
+    bookings: number;
+  }>;
+  hourly_breakdown?: Array<{
+    hour: number;
+    revenue: number;
+    bookings: number;
+  }>;
 }
+
+export type DashboardPeriod = 'today' | 'week' | 'month' | 'year';
 
 export interface AuthState {
   user: User | null;

@@ -10,11 +10,14 @@ interface PriceResult {
 /**
  * Calculate price for a court slot
  * Matches pricing rules based on club, court, weekday, and time
+ * Price is prorated by duration (e.g., 90 min = 1.5x hourly rate)
+ * @param durationMinutes - Booking duration in minutes (default: 60)
  */
 export async function calculateSlotPrice(
     clubId: string,
     courtId: string,
-    startTime: Date
+    startTime: Date,
+    durationMinutes: number = 60
 ): Promise<PriceResult> {
     const weekday = startTime.getDay();
     const timeOfDay = startTime.toTimeString().substring(0, 8); // HH:MM:SS format
@@ -57,8 +60,13 @@ export async function calculateSlotPrice(
 
     const selectedRule = sortedRules[0];
 
+    // Calculate price based on duration (hourly rate * hours)
+    // e.g., 30€/hour for 90 min = 30 * 1.5 = 45€
+    const hours = durationMinutes / 60;
+    const amount = Math.round(selectedRule.price_total * hours);
+
     return {
-        amount: selectedRule.price_total,
+        amount,
         currency: selectedRule.currency
     };
 }

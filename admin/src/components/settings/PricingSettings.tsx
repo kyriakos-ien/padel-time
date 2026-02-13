@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Save, Plus, Trash2, Clock, Info, AlertTriangle } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
 import { useAuthStore } from '../../store/auth';
@@ -28,6 +29,7 @@ interface PricingSettingsProps {
 
 export default function PricingSettings({ hours, initialPricingRules, initialSlotDurations }: PricingSettingsProps) {
   const { club, setClub } = useAuthStore();
+  const queryClient = useQueryClient();
   const [savingPricing, setSavingPricing] = useState(false);
 
   // Slot durations state
@@ -268,6 +270,10 @@ export default function PricingSettings({ hours, initialPricingRules, initialSlo
 
       // Atomic bulk replace - backend handles transaction
       await replacePricingRules(club.id, rulesToSave);
+
+      // Invalidate pricing cache so it refetches with new data
+      queryClient.invalidateQueries({ queryKey: ['pricing', club.id] });
+
       toast.success('Pricing settings saved!');
     } catch {
       toast.error('Failed to save pricing settings');

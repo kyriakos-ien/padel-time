@@ -11,7 +11,7 @@ const navItems = [
   { to: '/courts', icon: MapPin, label: 'Courts', ownerOnly: false },
   { to: '/staff', icon: Users, label: 'Staff', ownerOnly: true },
   { to: '/players', icon: ContactRound, label: 'Players', ownerOnly: false },
-  { to: '/revenue', icon: DollarSign, label: 'Revenue', ownerOnly: true },
+  { to: '/revenue', icon: DollarSign, label: 'Payouts', ownerOnly: true },
   { to: '/settings', icon: Settings, label: 'Settings', ownerOnly: false },
 ];
 
@@ -45,10 +45,23 @@ export default function Sidebar() {
   return (
     <aside
       className={cn(
-        'bg-white border-r border-border h-screen flex flex-col transition-all duration-300',
+        'bg-white border-r border-border h-screen flex flex-col transition-all duration-300 relative',
         collapsed ? 'w-16' : 'w-64'
       )}
     >
+      {/* Floating Collapse Toggle */}
+      <button
+        onClick={toggleCollapsed}
+        aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        className="absolute -right-3 top-6 z-10 flex items-center justify-center w-6 h-6 bg-white border border-border rounded-full shadow-sm hover:bg-background-secondary hover:shadow transition-all"
+      >
+        {collapsed ? (
+          <ChevronRight className="w-4 h-4 text-text-secondary" />
+        ) : (
+          <ChevronLeft className="w-4 h-4 text-text-secondary" />
+        )}
+      </button>
+
       {/* Header */}
       <div className={cn(
         'border-b border-border flex items-center',
@@ -146,28 +159,6 @@ export default function Sidebar() {
           >
             <LogOut className="w-5 h-5 flex-shrink-0" />
             <span className="font-medium">Log out</span>
-          </button>
-        )}
-
-        {/* Collapse Toggle */}
-        {collapsed ? (
-          <Tooltip content="Expand sidebar" position="bottom">
-            <button
-              onClick={toggleCollapsed}
-              aria-label="Expand sidebar"
-              className="flex items-center justify-center w-full p-3 rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors mt-1"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-          </Tooltip>
-        ) : (
-          <button
-            onClick={toggleCollapsed}
-            aria-label="Collapse sidebar"
-            className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors mt-1"
-          >
-            <ChevronLeft className="w-5 h-5 flex-shrink-0" />
-            <span className="font-medium">Collapse</span>
           </button>
         )}
       </div>

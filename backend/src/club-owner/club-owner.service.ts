@@ -831,11 +831,11 @@ export async function createManualBooking(params: CreateManualBookingParams): Pr
         slot = newSlot;
     }
 
-    // Calculate price
+    // Calculate price (based on duration)
     let priceTotal = 0;
     let currency = 'EUR';
     try {
-        const price = await calculateSlotPrice(params.clubId, params.courtId, startTime);
+        const price = await calculateSlotPrice(params.clubId, params.courtId, startTime, params.durationMinutes);
         priceTotal = price.amount;
         currency = price.currency;
     } catch {
@@ -894,6 +894,189 @@ export async function createManualBooking(params: CreateManualBookingParams): Pr
     logger.info(`Manual booking created: ${booking.id} for guest ${guest.id} by owner ${params.ownerId}`);
 
     return { booking, guest, slot };
+}
+
+// ============================================
+// Booking Update (Move/Reschedule)
+// ============================================
+
+interface UpdateBookingParams {
+    bookingId: string;
+    clubId: string;
+    actorUserId: string;
+    courtId?: string;
+    startAt?: string;
+    status?: 'CANCELLED';
+}
+
+/**
+ * Update a booking (move to different court/time or cancel)
+ * Used by club owners and staff to reschedule bookings via drag-and-drop
+ */
+export async function updateBookingWithAccess(params: UpdateBookingParams): Promise<Booking> {
+    // Fetch the booking and verify it belongs to this club
+    const { data: booking, error: fetchError } = await supabase
+        .from('bookings')
+        .select('*')
+        .eq('id', params.bookingId)
+        .eq('club_id', params.clubId)
+        .single();
+
+    if (fetchError || !booking) {
+        throw new NotFoundError('Booking not found or does not belong to this club');
+    }
+
+    // Only allow updates to confirmed bookings
+    if (booking.status !== 'CONFIRMED' && params.status !== 'CANCELLED') {
+        throw new BadRequestError(`Cannot update booking with status: ${booking.status}`);
+    }
+
+    // Handle cancellation
+    if (params.status === 'CANCELLED') {
+        const { data: updated, error: updateError } = await supabase
+            .from('bookings')
+            .update({ status: 'CANCELLED', updated_at: new Date().toISOString() })
+            .eq('id', params.bookingId)
+            .select()
+            .single();
+
+        if (updateError) {
+            throw new BadRequestError(`Failed to cancel booking: ${updateError.message}`);
+        }
+
+        // Free up the slot
+        await supabase
+            .from('court_slots')
+            .update({ status: 'AVAILABLE', booking_id: null })
+            .eq('booking_id', params.bookingId);
+
+        await createAuditLog({
+            actor_user_id: params.actorUserId,
+            action: 'BOOKING_CANCELLED',
+            entity_type: 'booking',
+            entity_id: params.bookingId,
+            metadata: { cancelled_by: 'club_staff' }
+        });
+
+        logger.info(`Booking cancelled: ${params.bookingId} by ${params.actorUserId}`);
+        return updated as Booking;
+    }
+
+    // Handle move (court and/or time change)
+    const updates: Record<string, any> = { updated_at: new Date().toISOString() };
+    const oldCourtId = booking.court_id;
+    const oldStartAt = booking.start_at;
+    const oldEndAt = booking.end_at;
+
+    // Calculate booking duration from existing booking
+    const bookingStart = new Date(booking.start_at);
+    const bookingEnd = new Date(booking.end_at);
+    const durationMs = bookingEnd.getTime() - bookingStart.getTime();
+
+    // Determine new values
+    const newCourtId = params.courtId || booking.court_id;
+    let newStartAt: Date;
+    let newEndAt: Date;
+
+    if (params.startAt) {
+        newStartAt = new Date(params.startAt);
+        newEndAt = new Date(newStartAt.getTime() + durationMs);
+        updates.start_at = newStartAt.toISOString();
+        updates.end_at = newEndAt.toISOString();
+    } else {
+        newStartAt = bookingStart;
+        newEndAt = bookingEnd;
+    }
+
+    if (params.courtId && params.courtId !== booking.court_id) {
+        // Verify new court belongs to this club
+        const { data: court, error: courtError } = await supabase
+            .from('courts')
+            .select('id, club_id')
+            .eq('id', params.courtId)
+            .eq('club_id', params.clubId)
+            .single();
+
+        if (courtError || !court) {
+            throw new BadRequestError('Target court not found or does not belong to this club');
+        }
+        updates.court_id = params.courtId;
+    }
+
+    // Check for conflicts on the target court/time (excluding current booking)
+    const { data: conflicts, error: conflictError } = await supabase
+        .from('bookings')
+        .select('id')
+        .eq('court_id', newCourtId)
+        .eq('status', 'CONFIRMED')
+        .neq('id', params.bookingId)
+        .lt('start_at', newEndAt.toISOString())
+        .gt('end_at', newStartAt.toISOString());
+
+    if (conflictError) {
+        throw new BadRequestError(`Failed to check conflicts: ${conflictError.message}`);
+    }
+
+    if (conflicts && conflicts.length > 0) {
+        throw new ConflictError('Time slot is already occupied by another booking');
+    }
+
+    // Update the booking
+    const { data: updated, error: updateError } = await supabase
+        .from('bookings')
+        .update(updates)
+        .eq('id', params.bookingId)
+        .select()
+        .single();
+
+    if (updateError) {
+        throw new BadRequestError(`Failed to update booking: ${updateError.message}`);
+    }
+
+    // Update slot references if court or time changed
+    if (params.courtId !== oldCourtId || params.startAt) {
+        // Free old slot
+        await supabase
+            .from('court_slots')
+            .update({ status: 'AVAILABLE', booking_id: null })
+            .eq('booking_id', params.bookingId);
+
+        // Find or create new slot and mark as booked
+        // First try to find existing slot
+        const { data: existingSlot } = await supabase
+            .from('court_slots')
+            .select('id')
+            .eq('court_id', newCourtId)
+            .eq('start_time', newStartAt.toISOString())
+            .eq('end_time', newEndAt.toISOString())
+            .single();
+
+        if (existingSlot) {
+            await supabase
+                .from('court_slots')
+                .update({ status: 'BOOKED', booking_id: params.bookingId })
+                .eq('id', existingSlot.id);
+        }
+        // If no slot exists, the booking still works - slots are optional for manual bookings
+    }
+
+    await createAuditLog({
+        actor_user_id: params.actorUserId,
+        action: 'BOOKING_UPDATED',
+        entity_type: 'booking',
+        entity_id: params.bookingId,
+        metadata: {
+            old_court_id: oldCourtId,
+            new_court_id: newCourtId,
+            old_start_at: oldStartAt,
+            new_start_at: updates.start_at || oldStartAt,
+            old_end_at: oldEndAt,
+            new_end_at: updates.end_at || oldEndAt
+        }
+    });
+
+    logger.info(`Booking updated: ${params.bookingId} by ${params.actorUserId}`);
+    return updated as Booking;
 }
 
 // ============================================
@@ -1226,26 +1409,73 @@ export async function bulkReplacePricingRules(params: BulkReplacePricingRulesPar
     return data || [];
 }
 
-export async function getClubDashboardStats(clubId: string) {
+export async function getClubDashboardStats(clubId: string, includeRevenue: boolean = false, period: string = 'month') {
     const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
-    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).toISOString();
+
+    // Calculate period boundaries based on selected period
+    let periodStartTs: number;
+    let periodEndTs: number;
+    let prevPeriodStartTs: number;
+    let prevPeriodEndTs: number;
+    let chartDays: number;
+
+    // Common: today boundaries
+    const todayStartTs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const todayEndTs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).getTime();
 
     // Start of week (Monday)
     const dayOfWeek = now.getDay();
     const mondayOffset = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - mondayOffset).toISOString();
+    const weekStartTs = new Date(now.getFullYear(), now.getMonth(), now.getDate() - mondayOffset).getTime();
 
-    // Start of month
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+    switch (period) {
+        case 'today':
+            periodStartTs = todayStartTs;
+            periodEndTs = todayEndTs;
+            // Previous period = yesterday
+            prevPeriodStartTs = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
+            prevPeriodEndTs = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999).getTime();
+            chartDays = 1;
+            break;
+        case 'week':
+            periodStartTs = weekStartTs;
+            periodEndTs = todayEndTs;
+            // Previous period = last week (same weekday range)
+            prevPeriodStartTs = new Date(now.getFullYear(), now.getMonth(), now.getDate() - mondayOffset - 7).getTime();
+            prevPeriodEndTs = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7, 23, 59, 59, 999).getTime();
+            chartDays = 7;
+            break;
+        case 'year':
+            periodStartTs = new Date(now.getFullYear(), 0, 1).getTime();
+            periodEndTs = todayEndTs;
+            // Previous period = last year same range
+            prevPeriodStartTs = new Date(now.getFullYear() - 1, 0, 1).getTime();
+            prevPeriodEndTs = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate(), 23, 59, 59, 999).getTime();
+            chartDays = 30; // Show last 30 days in chart even for year view
+            break;
+        case 'month':
+        default:
+            periodStartTs = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+            periodEndTs = todayEndTs;
+            // Previous period = last month
+            prevPeriodStartTs = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
+            prevPeriodEndTs = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999).getTime();
+            chartDays = 14;
+            break;
+    }
 
-    // Fetch all bookings for this month (covers today, week, and month)
-    const { data: monthBookings, error } = await supabase
+    const periodStart = new Date(periodStartTs).toISOString();
+    const periodEnd = new Date(periodEndTs).toISOString();
+    const prevPeriodStart = new Date(prevPeriodStartTs).toISOString();
+    const prevPeriodEnd = new Date(prevPeriodEndTs).toISOString();
+
+    // Fetch bookings for the selected period (include end_at for duration calculation)
+    const { data: periodBookings, error } = await supabase
         .from('bookings')
-        .select('id, status, start_at, court_id, courts!inner(id, name)')
+        .select('id, status, start_at, end_at, court_id, price_total, currency, type, courts!inner(id, name)')
         .eq('club_id', clubId)
-        .gte('start_at', monthStart)
-        .lte('start_at', todayEnd.replace('T23:59:59.999Z', 'T23:59:59.999Z'))
+        .gte('start_at', periodStart)
+        .lte('start_at', periodEnd)
         .in('status', ['CONFIRMED', 'PENDING_PAYMENT']);
 
     if (error) {
@@ -1256,12 +1486,15 @@ export async function getClubDashboardStats(clubId: string) {
         };
     }
 
-    const bookings = monthBookings || [];
+    const bookings = periodBookings || [];
 
-    const bookingsToday = bookings.filter(b => b.start_at >= todayStart && b.start_at <= todayEnd);
-    const bookingsWeek = bookings.filter(b => b.start_at >= weekStart && b.start_at <= todayEnd);
+    // Filter for today's bookings (always needed for utilization)
+    const bookingsToday = bookings.filter(b => {
+        const ts = new Date(b.start_at).getTime();
+        return ts >= todayStartTs && ts <= todayEndTs;
+    });
 
-    // Court popularity
+    // Court popularity (within selected period)
     const courtCounts: Record<string, { name: string; count: number }> = {};
     for (const b of bookings) {
         const court = b.courts as any;
@@ -1272,46 +1505,200 @@ export async function getClubDashboardStats(clubId: string) {
     }
     const mostPopular = Object.values(courtCounts).sort((a, b) => b.count - a.count)[0] || null;
 
-    // Peak time (most common hour today)
+    // Peak time (most common hour in selected period)
     const hourCounts: Record<number, number> = {};
-    for (const b of bookingsToday) {
+    for (const b of bookings) {
         const hour = new Date(b.start_at).getHours();
         hourCounts[hour] = (hourCounts[hour] || 0) + 1;
     }
     const peakHour = Object.entries(hourCounts).sort(([, a], [, b]) => b - a)[0];
     const peakTime = peakHour ? `${peakHour[0].padStart(2, '0')}:00` : null;
 
-    // Utilization: bookings today / (active courts * operating hours slots)
+    // Utilization: bookings in period / (active courts * operating hours * days in period)
     const { count: activeCourts } = await supabase
         .from('courts')
         .select('*', { count: 'exact', head: true })
         .eq('club_id', clubId)
         .eq('is_active', true);
 
-    const { data: todayHours } = await supabase
-        .from('operating_hours')
-        .select('open_time, close_time')
-        .eq('club_id', clubId)
-        .eq('weekday', now.getDay())
-        .single();
+    // Get all operating hours to calculate average slots per day
+    const { data: allHours } = await supabase
+        .from('club_open_hours')
+        .select('weekday, open_time, close_time')
+        .eq('club_id', clubId);
 
     let utilization = 0;
-    if (activeCourts && activeCourts > 0 && todayHours) {
-        const openHour = parseInt(todayHours.open_time.substring(0, 2));
-        const closeHour = parseInt(todayHours.close_time.substring(0, 2));
-        const totalSlots = activeCourts * (closeHour - openHour);
-        if (totalSlots > 0) {
-            utilization = Math.round((bookingsToday.length / totalSlots) * 100);
+    if (activeCourts && activeCourts > 0 && allHours && allHours.length > 0) {
+        // Calculate days elapsed in period
+        const periodStartDate = new Date(periodStartTs);
+        const periodEndDate = new Date(periodEndTs);
+        const msPerDay = 24 * 60 * 60 * 1000;
+        const daysInPeriod = Math.max(1, Math.ceil((periodEndDate.getTime() - periodStartDate.getTime()) / msPerDay) + 1);
+
+        // Calculate total possible hours in the period
+        // For each day in the period, find the operating hours for that weekday
+        let totalPossibleHours = 0;
+        for (let d = 0; d < daysInPeriod; d++) {
+            const dayDate = new Date(periodStartTs + d * msPerDay);
+            const weekday = dayDate.getDay();
+            const dayHours = allHours.find(h => h.weekday === weekday);
+            if (dayHours) {
+                const openHour = parseInt(dayHours.open_time.substring(0, 2));
+                const closeHour = parseInt(dayHours.close_time.substring(0, 2));
+                totalPossibleHours += activeCourts * Math.max(0, closeHour - openHour);
+            }
+        }
+
+        // Calculate actual hours booked (60min = 1hr, 90min = 1.5hr, 120min = 2hr)
+        let totalBookedHours = 0;
+        for (const b of bookings) {
+            const startMs = new Date(b.start_at).getTime();
+            const endMs = new Date(b.end_at).getTime();
+            const durationHours = (endMs - startMs) / (1000 * 60 * 60);
+            totalBookedHours += durationHours;
+        }
+
+        if (totalPossibleHours > 0) {
+            const rawUtilization = (totalBookedHours / totalPossibleHours) * 100;
+            // Round down to 0 if less than 1%
+            utilization = rawUtilization < 1 ? 0 : Math.round(rawUtilization);
+        }
+    }
+
+    // Base stats (available to all) - using period-filtered data
+    const baseStats = {
+        bookings_today: bookings.length, // This is now "bookings in period"
+        bookings_week: bookings.length,  // Same value for consistency
+        bookings_month: bookings.length, // Same value for consistency
+        utilization_today: utilization,
+        most_popular_court: mostPopular,
+        peak_time: peakTime,
+    };
+
+    // If not including revenue, return base stats
+    if (!includeRevenue) {
+        return baseStats;
+    }
+
+    // Calculate revenue for the selected period (confirmed bookings only)
+    const revenuePeriod = bookings
+        .filter(b => b.status === 'CONFIRMED')
+        .reduce((sum, b) => sum + (b.price_total || 0), 0);
+
+    // Get previous period revenue for comparison
+    const { data: prevPeriodBookings } = await supabase
+        .from('bookings')
+        .select('price_total')
+        .eq('club_id', clubId)
+        .eq('status', 'CONFIRMED')
+        .gte('start_at', prevPeriodStart)
+        .lte('start_at', prevPeriodEnd);
+
+    const revenuePrevPeriod = (prevPeriodBookings || []).reduce((sum, b) => sum + (b.price_total || 0), 0);
+
+    // Calculate percentage change
+    let revenueChangePercent = 0;
+    if (revenuePrevPeriod > 0) {
+        revenueChangePercent = Math.round(((revenuePeriod - revenuePrevPeriod) / revenuePrevPeriod) * 100);
+    } else if (revenuePeriod > 0) {
+        revenueChangePercent = 100;
+    }
+
+    // Get upcoming bookings (next 5)
+    const { data: upcomingBookings } = await supabase
+        .from('bookings')
+        .select(`
+            id, start_at, end_at, type, status,
+            courts!inner(id, name),
+            users(id, first_name, last_name),
+            club_guests(id, name)
+        `)
+        .eq('club_id', clubId)
+        .in('status', ['CONFIRMED', 'PENDING_PAYMENT'])
+        .gt('start_at', now.toISOString())
+        .order('start_at', { ascending: true })
+        .limit(5);
+
+    const upcoming = (upcomingBookings || []).map(b => ({
+        id: b.id,
+        start_at: b.start_at,
+        end_at: b.end_at,
+        type: b.type,
+        court_name: (b.courts as any)?.name || 'Unknown',
+        customer_name: b.users
+            ? `${(b.users as any).first_name} ${(b.users as any).last_name}`
+            : (b.club_guests as any)?.name || 'Guest',
+    }));
+
+    // Get online vs walk-in breakdown for selected period
+    const onlineBookings = bookings.filter(b => b.type === 'PRIVATE' || b.type === 'PUBLIC_EVENT');
+    const manualBookings = bookings.filter(b => b.type === 'MANUAL');
+
+    // Daily breakdown for chart (based on period)
+    const dailyBreakdown: Array<{ date: string; revenue: number; bookings: number }> = [];
+    for (let i = chartDays - 1; i >= 0; i--) {
+        const dayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        const dayStartTs = dayDate.getTime();
+        const dayEndTs = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), 23, 59, 59, 999).getTime();
+
+        const dayBookings = bookings.filter(b => {
+            const ts = new Date(b.start_at).getTime();
+            return ts >= dayStartTs && ts <= dayEndTs && b.status === 'CONFIRMED';
+        });
+
+        dailyBreakdown.push({
+            date: dayDate.toISOString().split('T')[0],
+            revenue: dayBookings.reduce((sum, b) => sum + (b.price_total || 0), 0),
+            bookings: dayBookings.length,
+        });
+    }
+
+    // Weekday breakdown (bookings by day of week for selected period)
+    const weekdayBreakdown: Array<{ weekday: number; revenue: number; bookings: number }> = [];
+    for (let wd = 0; wd < 7; wd++) {
+        const wdBookings = bookings.filter(b => {
+            const d = new Date(b.start_at);
+            return d.getDay() === wd && b.status === 'CONFIRMED';
+        });
+        weekdayBreakdown.push({
+            weekday: wd,
+            revenue: wdBookings.reduce((sum, b) => sum + (b.price_total || 0), 0),
+            bookings: wdBookings.length,
+        });
+    }
+
+    // Hourly breakdown (peak hours analysis for selected period)
+    const hourlyBreakdown: Array<{ hour: number; revenue: number; bookings: number }> = [];
+    for (let h = 0; h < 24; h++) {
+        const hBookings = bookings.filter(b => {
+            const d = new Date(b.start_at);
+            return d.getHours() === h && b.status === 'CONFIRMED';
+        });
+        if (hBookings.length > 0) {
+            hourlyBreakdown.push({
+                hour: h,
+                revenue: hBookings.reduce((sum, b) => sum + (b.price_total || 0), 0),
+                bookings: hBookings.length,
+            });
         }
     }
 
     return {
-        bookings_today: bookingsToday.length,
-        bookings_week: bookingsWeek.length,
-        bookings_month: bookings.length,
-        utilization_today: utilization,
-        most_popular_court: mostPopular,
-        peak_time: peakTime,
+        ...baseStats,
+        // Revenue data (owner only)
+        revenue_today: revenuePeriod,
+        revenue_month: revenuePeriod,
+        revenue_change_percent: revenueChangePercent,
+        currency: bookings[0]?.currency || 'EUR',
+        // Booking type breakdown
+        online_bookings: onlineBookings.length,
+        walkin_bookings: manualBookings.length,
+        // Upcoming bookings
+        upcoming_bookings: upcoming,
+        // Chart data
+        daily_breakdown: dailyBreakdown,
+        weekday_breakdown: weekdayBreakdown,
+        hourly_breakdown: hourlyBreakdown,
     };
 }
 
@@ -1475,7 +1862,7 @@ export async function createManualBookingWithAccess(params: CreateManualBookingW
     let priceTotal = 0;
     let currency = 'EUR';
     try {
-        const price = await calculateSlotPrice(params.clubId, params.courtId, startTime);
+        const price = await calculateSlotPrice(params.clubId, params.courtId, startTime, params.durationMinutes);
         priceTotal = price.amount;
         currency = price.currency;
     } catch {

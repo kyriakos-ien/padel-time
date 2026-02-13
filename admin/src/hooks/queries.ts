@@ -7,7 +7,7 @@ import { getPlayers } from '../api/players';
 import { getRevenue, getPayouts, type RevenueParams } from '../api/revenue';
 import { getPendingInvites } from '../api/admin';
 import { listUsers, listClubs, getPlatformStats } from '../api/superadmin';
-import type { UserRole } from '../types';
+import type { UserRole, DashboardPeriod } from '../types';
 
 // Cache time presets
 const STATIC_CACHE = { staleTime: 5 * 60 * 1000, gcTime: 10 * 60 * 1000 }; // courts, hours
@@ -71,10 +71,10 @@ export function useCalendarBookings(clubId: string | undefined, date: string) {
 // Dashboard
 // ============================================
 
-export function useDashboardStats(clubId: string | undefined) {
+export function useDashboardStats(clubId: string | undefined, period: DashboardPeriod = 'month') {
   return useQuery({
-    queryKey: ['dashboard', clubId],
-    queryFn: () => getDashboardStats(clubId!),
+    queryKey: ['dashboard', clubId, period],
+    queryFn: () => getDashboardStats(clubId!, period),
     enabled: !!clubId,
     ...VOLATILE_CACHE,
   });

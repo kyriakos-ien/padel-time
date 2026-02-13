@@ -123,6 +123,7 @@ export default function SettingsPage() {
 
         {activeTab === 'pricing' && (
           <PricingSettings
+            key={JSON.stringify(pricingRules?.map(r => r.id) || [])}
             hours={hours}
             initialPricingRules={pricingRules || []}
             initialSlotDurations={slotDurations}

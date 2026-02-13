@@ -416,15 +416,92 @@ router.post(
     })
 );
 
+const updateBookingSchema = z.object({
+    court_id: z.string().uuid().optional(),
+    start_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})?$/, 'Invalid datetime format').optional(),
+    status: z.literal('CANCELLED').optional()
+}).refine(data => data.court_id || data.start_at || data.status, {
+    message: 'At least one of court_id, start_at, or status must be provided'
+});
+
+/**
+ * PATCH /club-owner/bookings/:bookingId
+ * Update a booking (move to different court/time or cancel)
+ * Requires club owner or staff access to the booking's club
+ */
+router.patch(
+    '/bookings/:bookingId',
+    requireRole('CLUB_OWNER', 'USER', 'ADMIN'),
+    asyncHandler(async (req: AuthRequest, res: Response) => {
+        try {
+            const { bookingId } = req.params;
+            const data = updateBookingSchema.parse(req.body);
+
+            // First fetch the booking to get its club_id
+            const { data: booking, error: fetchError } = await (await import('../db/client')).default
+                .from('bookings')
+                .select('club_id')
+                .eq('id', bookingId)
+                .single();
+
+            if (fetchError || !booking) {
+                throw new BadRequestError('Booking not found');
+            }
+
+            // Verify the user has access to this club (owner or staff)
+            const { data: staffAccess } = await (await import('../db/client')).default
+                .from('club_staff')
+                .select('id')
+                .eq('club_id', booking.club_id)
+                .eq('user_id', req.userId!)
+                .single();
+
+            const { data: club } = await (await import('../db/client')).default
+                .from('clubs')
+                .select('owner_user_id')
+                .eq('id', booking.club_id)
+                .single();
+
+            const isOwner = club?.owner_user_id === req.userId;
+            const isStaff = !!staffAccess;
+            const isAdmin = req.userRole === 'ADMIN';
+
+            if (!isOwner && !isStaff && !isAdmin) {
+                throw new BadRequestError('You do not have access to this booking');
+            }
+
+            const updated = await clubOwnerService.updateBookingWithAccess({
+                bookingId,
+                clubId: booking.club_id,
+                actorUserId: req.userId!,
+                courtId: data.court_id,
+                startAt: data.start_at,
+                status: data.status
+            });
+
+            res.json(updated);
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
+        }
+    })
+);
+
 /**
  * GET /club-owner/clubs/:clubId/stats
  * Get dashboard stats for a club (owner or staff)
+ * Owners/admins get revenue data, staff only get basic stats
  */
 router.get(
     '/clubs/:clubId/stats',
     requireClubAccess('staff_allowed'),
     asyncHandler(async (req: ClubAccessRequest, res: Response) => {
-        const stats = await clubOwnerService.getClubDashboardStats(req.clubId!);
+        // Check if user is owner or admin - they get revenue data
+        const isOwnerOrAdmin = req.clubAccess?.is_owner || req.clubAccess?.is_admin;
+        const period = (req.query.period as string) || 'month';
+        const stats = await clubOwnerService.getClubDashboardStats(req.clubId!, isOwnerOrAdmin ?? false, period);
         res.json({ stats });
     })
 );

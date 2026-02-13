@@ -40,15 +40,19 @@ export default function CourtColumn({
   const [selectCurrentIndex, setSelectCurrentIndex] = useState<number | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
 
-  const isSlotBooked = (minutes: number): boolean => {
+  const isSlotBooked = useCallback((minutes: number): boolean => {
     return bookings.some((booking) => {
+      // Only consider confirmed or pending bookings as blocking
+      if (booking.status !== 'CONFIRMED' && booking.status !== 'PENDING_PAYMENT') {
+        return false;
+      }
       const bookingStart = new Date(booking.start_at);
       const bookingEnd = new Date(booking.end_at);
       const bookingStartMinutes = bookingStart.getHours() * 60 + bookingStart.getMinutes();
       const bookingEndMinutes = bookingEnd.getHours() * 60 + bookingEnd.getMinutes();
       return minutes >= bookingStartMinutes && minutes < bookingEndMinutes;
     });
-  };
+  }, [bookings]);
 
   // Check if a range of slots is available (not booked)
   const isRangeAvailable = useCallback((startIdx: number, endIdx: number): boolean => {
@@ -58,7 +62,7 @@ export default function CourtColumn({
       }
     }
     return true;
-  }, [timeSlots]);
+  }, [timeSlots, isSlotBooked]);
 
   // Snap duration to nearest valid slot duration
   const snapToValidDuration = useCallback((rawMinutes: number): number => {

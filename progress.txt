@@ -1,7 +1,7 @@
 # PadelTime Progress Tracker
 
-Last Updated: 2026-02-08
-Session: Staff access, email invites, permissions
+Last Updated: 2026-02-13
+Session: Dashboard UI/UX improvements
 
 ---
 
@@ -74,6 +74,9 @@ Overall Completion: ~70%
 [DONE] Staff member login and role-based sidebar (Staff/Revenue hidden for non-owners)
 [DONE] Staff invite emails with Resend (branded HTML templates with logo)
 [DONE] Copy invite link button on Staff page
+[DONE] Dashboard UI/UX overhaul: period selector, unified stat cards, removed quick actions & payouts
+[DONE] Dashboard period filtering (Today/Week/Month/Year) with dynamic labels
+[DONE] Utilization calculation: period-aware, accounts for booking duration (60/90/120 min)
 
 ### Documentation
 [DONE] PRD.md - Product requirements
@@ -155,6 +158,23 @@ Overall Completion: ~70%
 ---
 
 ## SESSION NOTES
+
+2026-02-13: Dashboard UI/UX improvements
+- Removed quick action buttons (View Calendar, Manage Courts, Invite Club) - sidebar is sufficient
+- Removed payouts section from Dashboard - stays on separate Revenue page
+- Added period selector dropdown (Today/Week/Month/Year) for filtering all stats
+- Unified all stat cards to same visual style (icon badge in top-right corner)
+- Dynamic labels based on period ("Monthly Revenue" → "Weekly Revenue", etc.)
+- Backend: getClubDashboardStats now accepts period param, filters all data accordingly
+- Fixed chart blue focus box (CSS outline: none on Recharts elements)
+- Fixed utilization always showing same value - now period-aware calculation
+- Fixed utilization ignoring booking duration - 90min = 1.5hr, 120min = 2hr
+- Fixed small utilization rounding - rounds down to 0% if less than 1%
+- Fixed pricing for variable duration bookings - 90min at €30/hr now correctly charges €45
+  - Updated calculateSlotPrice() to accept duration param and multiply hourly rate
+  - Updated all callers: createManualBooking, createPrivateBooking, createEvent
+- Files changed: DashboardPage.tsx, types/index.ts, queries.ts, api/bookings.ts, index.css
+- Backend files: club-owner.controller.ts, club-owner.service.ts, pricing.service.ts, bookings.service.ts, events.service.ts
 
 2026-02-08: Staff access and email invites
 - Added Resend email service for staff invites (branded HTML templates with logo)

@@ -54,11 +54,16 @@ export async function createPrivateBooking(
         throw new NotFoundError('Court not found');
     }
 
-    // Calculate price
+    // Calculate price (based on slot duration)
+    const slotStartMs = new Date(slot.start_at).getTime();
+    const slotEndMs = new Date(slot.end_at).getTime();
+    const durationMinutes = Math.round((slotEndMs - slotStartMs) / (1000 * 60));
+
     const price = await calculateSlotPrice(
         court.club_id,
         slot.court_id,
-        new Date(slot.start_at)
+        new Date(slot.start_at),
+        durationMinutes
     );
 
     // Set slot to HELD

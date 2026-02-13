@@ -247,16 +247,21 @@ export default function BookingPopup({ booking, onClose, onCancel, courtName, cl
               </div>
             )}
 
-            {booking.booking_source === 'ONLINE' && (
-              <div className="pt-2 border-t border-border">
-                <div className="flex items-center justify-between">
-                  <span className="text-text-secondary">Total</span>
-                  <span className="text-lg font-semibold text-text">
-                    {'\u20AC'}{(booking.price_total / 100).toFixed(2)}
-                  </span>
-                </div>
+            <div className="pt-2 border-t border-border">
+              <div className="flex items-center justify-between">
+                <span className="text-text-secondary">Price</span>
+                <span className="text-lg font-semibold text-text">
+                  {booking.price_total > 0 ? (
+                    <>
+                      {booking.currency === 'EUR' ? '\u20AC' : booking.currency}{' '}
+                      {(booking.price_total / 100).toFixed(2)}
+                    </>
+                  ) : (
+                    <span className="text-text-tertiary">Not set</span>
+                  )}
+                </span>
               </div>
-            )}
+            </div>
           </div>
         )}
       </Modal>

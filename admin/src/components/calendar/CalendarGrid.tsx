@@ -28,7 +28,9 @@ export default function CalendarGrid({
   const [draggingBooking, setDraggingBooking] = useState<CalendarBooking | null>(null);
 
   const getBookingsForCourt = (courtId: string) => {
-    return bookings.filter((b) => b.court_id === courtId);
+    return bookings.filter(
+      (b) => b.court_id === courtId && b.status !== 'CANCELLED' && b.status !== 'EXPIRED'
+    );
   };
 
   const handleDragStart = (booking: CalendarBooking) => {

@@ -73,11 +73,15 @@ export async function createEvent(
         throw new BadRequestError('Cannot create event within 24 hours of start time');
     }
 
-    // Calculate price
+    // Calculate price (based on slot duration)
+    const slotEndTime = new Date(slot.end_at);
+    const durationMinutes = Math.round((slotEndTime.getTime() - startTime.getTime()) / (1000 * 60));
+
     const price = await calculateSlotPrice(
         slot.courts.club_id,
         slot.court_id,
-        startTime
+        startTime,
+        durationMinutes
     );
 
     // Validate price divisible by 4

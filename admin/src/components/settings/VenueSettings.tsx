@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Save } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import Card from '../ui/Card';
 import Input from '../ui/Input';
 import Button from '../ui/Button';
@@ -16,6 +17,7 @@ interface VenueSettingsProps {
 
 export default function VenueSettings({ clubData, onClubDataChange }: VenueSettingsProps) {
   const { club, setClub } = useAuthStore();
+  const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
 
   const handleSaveVenue = async () => {
@@ -48,6 +50,10 @@ export default function VenueSettings({ clubData, onClubDataChange }: VenueSetti
         instagram_url: clubData.instagram_url || null,
       });
       setClub({ ...club, ...updatedClub });
+
+      // Update the React Query cache with new data to prevent stale data overwriting form
+      queryClient.setQueryData(['club-details', club.id], updatedClub);
+
       toast.success('Venue settings saved!');
     } catch {
       toast.error('Error saving venue settings');

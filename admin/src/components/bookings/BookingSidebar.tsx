@@ -158,8 +158,13 @@ export default function BookingSidebar({
               label="Time"
               value={time}
               onChange={(e) => setTime(e.target.value)}
-              options={availableTimeOptions.length > 0 ? availableTimeOptions : [{ value: '', label: 'No slots available' }]}
-              disabled={availableTimeOptions.length === 0}
+              options={!courtId
+                ? [{ value: '', label: 'Select a court first' }]
+                : availableTimeOptions.length > 0
+                  ? availableTimeOptions
+                  : [{ value: '', label: 'No slots available' }]
+              }
+              disabled={!courtId || availableTimeOptions.length === 0}
             />
 
             <Select

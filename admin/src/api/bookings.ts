@@ -1,5 +1,5 @@
 import api from './client';
-import type { CalendarBooking, DashboardStats } from '../types';
+import type { CalendarBooking, DashboardStats, DashboardPeriod } from '../types';
 
 interface BackendBooking {
   id: string;
@@ -64,8 +64,10 @@ export async function getCalendarBookings(clubId: string, date: string): Promise
   return bookings.map(mapBackendBooking);
 }
 
-export async function getDashboardStats(clubId: string): Promise<DashboardStats> {
-  const { data } = await api.get<StatsResponse>(`/club-owner/clubs/${clubId}/stats`);
+export async function getDashboardStats(clubId: string, period?: DashboardPeriod): Promise<DashboardStats> {
+  const { data } = await api.get<StatsResponse>(`/club-owner/clubs/${clubId}/stats`, {
+    params: period ? { period } : undefined,
+  });
   return data.stats;
 }
 

@@ -106,13 +106,23 @@ export default function CalendarPage() {
   }, [createBookingMutation]);
 
   const handleCancelBooking = useCallback(async (bookingId: string) => {
+    // Optimistic update: immediately remove from cache
+    const queryKey = ['bookings', club?.id, dateStr];
+    const previousBookings = queryClient.getQueryData<CalendarBooking[]>(queryKey);
+
+    queryClient.setQueryData<CalendarBooking[]>(queryKey, (old) =>
+      old?.filter((b) => b.id !== bookingId)
+    );
+
     try {
       await cancelBookingMutation.mutateAsync(bookingId);
       toast.success('Booking cancelled');
     } catch {
+      // Rollback on error
+      queryClient.setQueryData(queryKey, previousBookings);
       toast.error('Failed to cancel booking');
     }
-  }, [cancelBookingMutation]);
+  }, [cancelBookingMutation, club?.id, dateStr, queryClient]);
 
   const handleMoveBooking = useCallback(async (bookingId: string, newCourtId: string, newTime: string) => {
     const booking = bookings.find((b) => b.id === bookingId);
@@ -121,10 +131,16 @@ export default function CalendarPage() {
     // Calculate duration from existing booking
     const bookingStart = new Date(booking.start_at);
     const bookingEnd = new Date(booking.end_at);
-    const bookingDuration = (bookingEnd.getTime() - bookingStart.getTime()) / (1000 * 60);
+    const durationMs = bookingEnd.getTime() - bookingStart.getTime();
+    const bookingDuration = durationMs / (1000 * 60);
 
-    // Check for conflicts with other bookings on the target court
-    const targetBookings = bookings.filter((b) => b.court_id === newCourtId && b.id !== bookingId);
+    // Check for conflicts with other active bookings on the target court
+    const targetBookings = bookings.filter(
+      (b) => b.court_id === newCourtId &&
+             b.id !== bookingId &&
+             b.status !== 'CANCELLED' &&
+             b.status !== 'EXPIRED'
+    );
     const newStartMinutes = parseInt(newTime.split(':')[0]) * 60 + parseInt(newTime.split(':')[1]);
     const newEndMinutes = newStartMinutes + bookingDuration;
 
@@ -142,16 +158,32 @@ export default function CalendarPage() {
     }
 
     const newStartAt = `${formatDate(date)}T${newTime}:00`;
+    const newEndAt = new Date(new Date(newStartAt).getTime() + durationMs).toISOString();
+
+    // Optimistic update: immediately update the cache
+    const queryKey = ['bookings', club?.id, dateStr];
+    const previousBookings = queryClient.getQueryData<CalendarBooking[]>(queryKey);
+
+    queryClient.setQueryData<CalendarBooking[]>(queryKey, (old) =>
+      old?.map((b) =>
+        b.id === bookingId
+          ? { ...b, court_id: newCourtId, start_at: newStartAt, end_at: newEndAt }
+          : b
+      )
+    );
 
     try {
       await moveBookingMutation.mutateAsync({
         bookingId,
         updates: { court_id: newCourtId, start_at: newStartAt },
       });
+      toast.success('Booking moved');
     } catch {
+      // Rollback on error
+      queryClient.setQueryData(queryKey, previousBookings);
       toast.error('Failed to move booking');
     }
-  }, [bookings, date, moveBookingMutation]);
+  }, [bookings, date, dateStr, club?.id, queryClient, moveBookingMutation]);
 
   // Keyboard navigation
   const openNewBooking = useCallback(() => {
@@ -245,7 +277,7 @@ export default function CalendarPage() {
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         courts={activeCourts}
-        bookings={bookings}
+        bookings={bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'PENDING_PAYMENT')}
         selectedCourtId={selectedCourtId}
         selectedTime={selectedTime}
         selectedDate={date}
