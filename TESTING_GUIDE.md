@@ -22,7 +22,7 @@ Before testing, ensure you have:
 ### Step 1: Install Dependencies
 
 ```bash
-cd backend
+cd server/backend
 npm install
 ```
 
@@ -76,9 +76,9 @@ SLOT_GENERATION_DAYS_AHEAD=30
 1. Go to your Supabase project dashboard
 2. Navigate to **SQL Editor**
 3. Run migrations in order:
-   - Copy contents of `backend/migrations/001_initial_schema.sql` and run
-   - Copy contents of `backend/migrations/002_helper_functions.sql` and run
-   - Copy contents of `backend/migrations/003_add_team_to_event_participants.sql` and run
+   - Copy contents of `server/backend/migrations/001_initial_schema.sql` and run
+   - Copy contents of `server/backend/migrations/002_helper_functions.sql` and run
+   - Copy contents of `server/backend/migrations/003_add_team_to_event_participants.sql` and run
 
 **Option B: Using psql (if you have direct database access)**
 
@@ -316,7 +316,7 @@ curl "http://localhost:3000/clubs/nearby?lat=40.4168&lng=-3.7038&radius_km=20"
 ### Issue: "Missing Supabase environment variables"
 
 **Solution:**
-- Check that `.env` file exists in `backend/` directory
+- Check that `.env` file exists in `server/backend/` directory
 - Verify all required variables are set
 - Ensure no typos in variable names
 
@@ -330,7 +330,7 @@ curl "http://localhost:3000/clubs/nearby?lat=40.4168&lng=-3.7038&radius_km=20"
 ### Issue: "Slot not found" when booking
 
 **Solution:**
-- Run seed script: `npx tsx backend/scripts/seed-test-data.ts`
+- Run seed script: `npx tsx server/backend/scripts/seed-test-data.ts`
 - Or manually generate slots via background job (runs daily at 2 AM)
 - Or create slots manually in Supabase dashboard
 
@@ -356,7 +356,7 @@ curl "http://localhost:3000/clubs/nearby?lat=40.4168&lng=-3.7038&radius_km=20"
 
 **Solution:**
 - Verify backend CORS configuration allows your frontend origin
-- Check `backend/src/index.ts` CORS settings
+- Check `server/backend/src/index.ts` CORS settings
 - For local testing, CORS should allow `*` or your Expo dev server URL
 
 ### Issue: Background jobs not running
@@ -421,7 +421,7 @@ curl "http://localhost:3000/clubs/nearby?lat=40.4168&lng=-3.7038&radius_km=20"
 
 ```bash
 # Terminal 1: Backend
-cd backend
+cd server/backend
 npm install
 cp .env.example .env
 # Edit .env with your credentials
@@ -433,7 +433,7 @@ npm install
 npx expo start
 
 # Terminal 3: Seed test data (run once)
-cd backend
+cd server/backend
 npx tsx scripts/seed-test-data.ts
 ```
 
@@ -457,4 +457,4 @@ npx tsx scripts/seed-test-data.ts
 4. Test edge cases (cancellations, expirations, etc.)
 5. Test on real devices for mobile-specific issues
 
-For detailed API documentation, see `backend/API_DOCS.md`
+For detailed API documentation, see `server/backend/API_DOCS.md`

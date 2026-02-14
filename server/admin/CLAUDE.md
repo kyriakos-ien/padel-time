@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-PadelTime Admin is a web dashboard for club owners and platform admins to manage padel court venues. It communicates with the same backend as the mobile app (see parent `../CLAUDE.md` for backend details).
+PadelTime Admin is a web dashboard for club owners and platform admins to manage padel court venues. It communicates with the same backend as the mobile app (see `../../CLAUDE.md` for backend details).
 
 ## Development Commands
 
@@ -111,7 +111,7 @@ All API functions in `src/api/` use the shared Axios client (`api/client.ts`). T
 - Adds `Authorization: Bearer <token>` header automatically
 - Handles 401 by clearing storage and redirecting to login
 
-Backend endpoints are documented in the parent `../CLAUDE.md` file under "Club Owner Endpoints" and "Admin Endpoints".
+Backend endpoints are documented in `../../CLAUDE.md` under "Club Owner Endpoints" and "Admin Endpoints".
 
 ## Email Service
 
@@ -123,4 +123,4 @@ FROM_EMAIL=PadelTime <noreply@padeltime.pro>
 EMAIL_LOGO_URL=https://padeltime.pro/images/logo-white.png
 ```
 
-Email templates are in `backend/src/email/email.service.ts`.
+Email templates are in `../backend/src/email/email.service.ts`.

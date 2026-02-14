@@ -78,7 +78,7 @@ PadelTime is a React Native mobile app for padel sports. Players can find matche
 
 ## Database Schema
 
-### SQL Files (in `backend/sql/`)
+### SQL Files (in `server/backend/sql/`)
 
 | File | Description |
 |------|-------------|
@@ -154,11 +154,12 @@ EXPO_PUBLIC_EXPO_USERNAME=your-expo-username (required for Google OAuth redirect
 
 ```bash
 # Backend
-cd backend
+cd server/backend
 npm install
 npm run dev
 
 # Frontend
+cd mobile
 npx expo start
 ```
 

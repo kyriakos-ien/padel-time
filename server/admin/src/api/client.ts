@@ -3,7 +3,9 @@ import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
 import { captureException, addBreadcrumb } from '../lib/sentry';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+// In production, admin is served by the backend (same origin), so use relative URLs.
+// In development (Vite dev server on :5173), point to the backend on :3000.
+const API_URL = import.meta.env.VITE_API_URL || '';
 
 const api = axios.create({
   baseURL: API_URL,

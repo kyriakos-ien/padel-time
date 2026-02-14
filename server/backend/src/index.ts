@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 
+import path from 'path';
 import express, { Express, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -71,14 +72,13 @@ app.use('/', discoveryRoutes); // Also mount discovery routes at root for /clubs
 app.use('/match-results', matchResultRoutes); // Mount match-results routes at /match-results/:id
 app.use('/sms', smsRoutes); // Twilio SMS webhooks
 
-// 404 handler
-app.use((req: Request, res: Response) => {
-    res.status(404).json({
-        error: {
-            message: 'Route not found',
-            statusCode: 404
-        }
-    });
+// Serve admin dashboard static files
+const adminDistPath = path.join(__dirname, '../../admin/dist');
+app.use(express.static(adminDistPath));
+
+// SPA fallback: serve index.html for non-API GET requests (client-side routing)
+app.get('*', (req: Request, res: Response) => {
+    res.sendFile(path.join(adminDistPath, 'index.html'));
 });
 
 // Error handler (must be last)

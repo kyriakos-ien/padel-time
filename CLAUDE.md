@@ -35,12 +35,12 @@ npx expo start           # Start dev server
 npx tsc --noEmit --skipLibCheck  # Type check
 
 # Admin Dashboard
-cd admin
+cd server/admin
 npm run dev              # Start dev server (http://localhost:5173)
 npm run build            # Production build
 
 # Backend
-cd backend
+cd server/backend
 npm run dev              # Start dev server
 npm test                 # Run tests
 npx tsc --noEmit         # Type check
@@ -54,7 +54,7 @@ npx tsc --noEmit         # Type check
 - **Theme**: Always import from `../../constants/theme` (colors, spacing, typography, borderRadius)
 - **Screens**: Use `SafeAreaView` wrapper with consistent header
 - **Modals**: `slide_from_bottom` animation, vertical gesture dismiss
-- **API calls**: Use service functions from `mobile/src/services/api/`
+- **API calls**: Use service functions from `src/services/api/`
 - **State**: Context API (Auth, User, Bookings, Events, Location)
 
 ### Backend
@@ -82,22 +82,24 @@ mobile/
 ├── App.tsx              # Entry point
 └── package.json
 
-admin/
-├── src/                 # React 19 + Vite dashboard
-└── package.json
-
-backend/
-├── src/
-│   ├── admin/       # Superadmin endpoints
-│   ├── auth/        # Phone/Apple/Google/Email auth
-│   ├── bookings/    # Private booking service
-│   ├── club-owner/  # Club management
-│   ├── events/      # Public games
-│   ├── payments/    # Stripe, pricing, webhooks
-│   ├── middleware/  # auth.middleware, club-access.middleware
-│   └── types/       # database.ts (all types and enums)
-├── migrations/      # SQL migrations
-└── sql/             # Core schema
+server/
+├── admin/
+│   ├── src/             # React 19 + Vite dashboard
+│   └── package.json
+├── backend/
+│   ├── src/
+│   │   ├── admin/       # Superadmin endpoints
+│   │   ├── auth/        # Phone/Apple/Google/Email auth
+│   │   ├── bookings/    # Private booking service
+│   │   ├── club-owner/  # Club management
+│   │   ├── events/      # Public games
+│   │   ├── payments/    # Stripe, pricing, webhooks
+│   │   ├── middleware/  # auth.middleware, club-access.middleware
+│   │   └── types/       # database.ts (all types and enums)
+│   ├── migrations/      # SQL migrations
+│   └── sql/             # Core schema
+├── Dockerfile           # Multi-stage build (admin + backend)
+└── fly.toml             # Fly.io deployment config
 ```
 
 ---
