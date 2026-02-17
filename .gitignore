@@ -40,3 +40,4 @@ yarn-error.*
 /mobile/ios
 /mobile/android
 .env
+/journal/
