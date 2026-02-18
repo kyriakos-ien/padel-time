@@ -62,8 +62,8 @@ export default function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
 
       <aside
         className={cn(
-          'bg-white border-r border-border h-screen flex flex-col transition-all duration-300',
-          'fixed inset-y-0 left-0 z-50 md:static md:z-auto',
+          'bg-white border-r border-border flex flex-col transition-all duration-300',
+          'fixed inset-y-0 left-0 z-50 md:static md:h-screen md:z-auto',
           mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0',
           showExpanded ? 'w-64' : 'w-16'
         )}
