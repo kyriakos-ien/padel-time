@@ -52,6 +52,7 @@
 ### Polish
 
 - [x] ~~Add more keyboard shortcuts (Enter to submit)~~ (Done — form wrappers in AdminUsersPage, AdminClubsPage, StaffPage, PlayersPage modals)
+- [x] ~~Make dashboard mobile-friendly~~ (Done — hamburger sidebar, responsive tables/toolbars/filters, 375px min width, iOS Safari viewport fix)
 - [ ] Implement dark mode support
 - [x] ~~Add tooltips for complex UI elements~~ (Done — CSS Tooltip component applied to all icon-only buttons across pages)
 - [x] ~~Add undo functionality for accidental changes~~ (Done — toast.undo() with action button; AdminClubsPage toggle active uses undo toast)

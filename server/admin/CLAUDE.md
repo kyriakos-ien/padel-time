@@ -22,7 +22,7 @@ npm run preview
 npm run lint
 ```
 
-**Environment:** Set `VITE_API_URL` in `.env` file (defaults to `http://localhost:3000`).
+**Environment:** Set `VITE_API_URL` in `.env` file (defaults to `http://localhost:3000`). In production, `.env.production` sets it to empty so the admin uses same-origin relative URLs (served by the backend).
 
 ## Tech Stack
 
@@ -124,3 +124,16 @@ EMAIL_LOGO_URL=https://padeltime.pro/images/logo-white.png
 ```
 
 Email templates are in `../backend/src/email/email.service.ts`.
+
+## Mobile Responsiveness
+
+The dashboard is mobile-friendly (375px minimum width). Key patterns:
+
+- **Sidebar**: Hamburger-toggled overlay on mobile. `Layout.tsx` manages `mobileMenuOpen` state and passes `onMenuClick` via `<Outlet context>` (`LayoutContext`). Sidebar uses `fixed inset-y-0` on mobile, `md:static` on desktop.
+- **Header**: Reads `onMenuClick` from `useOutletContext()`. Shows hamburger button on `md:hidden`. Club switcher text hidden on small screens (`hidden sm:block`).
+- **Admin pages with inline headers**: Import `useOutletContext` + `LayoutContext` and add the hamburger button manually (AdminClubsPage, AdminUsersPage, AdminStatsPage).
+- **Tables**: Wrapped in `overflow-x-auto` with `min-w-[600px]` or `min-w-[700px]` for horizontal scroll.
+- **Toolbars/filters**: Use `flex-col sm:flex-row` to stack on mobile.
+- **Padding**: `p-3 sm:p-6` on all page content areas.
+- **Modal**: `max-h-[90vh] flex flex-col` with scrollable content area.
+- **iOS Safari**: Never use `h-screen` on fixed mobile elements (100vh includes browser chrome). Use `inset-y-0` without explicit height instead.

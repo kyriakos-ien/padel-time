@@ -285,6 +285,8 @@ Acceptance:
 | PostGIS | Geo search | Integrated |
 | Apple Sign-In | Social auth | Integrated |
 | Google Sign-In | Social auth | Integrated |
+| Fly.io | Backend + Admin hosting | Deployed (fra region) |
+| Resend | Email invites | Integrated |
 | Firebase | Push notifications | Planned |
 
 ---

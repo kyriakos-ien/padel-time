@@ -1,7 +1,7 @@
 # PadelTime Progress Tracker
 
-Last Updated: 2026-02-13
-Session: Dashboard UI/UX improvements
+Last Updated: 2026-02-18
+Session: Mobile responsiveness + production deploy fix
 
 ---
 
@@ -9,7 +9,7 @@ Session: Dashboard UI/UX improvements
 
 MVP Phase: In Progress
 Primary Focus: Admin dashboard development
-Overall Completion: ~95% (feature-complete, needs deployment)
+Overall Completion: ~95% (feature-complete, deployed to Fly.io)
 
 ---
 
@@ -77,6 +77,8 @@ Overall Completion: ~95% (feature-complete, needs deployment)
 [DONE] Dashboard UI/UX overhaul: period selector, unified stat cards, removed quick actions & payouts
 [DONE] Dashboard period filtering (Today/Week/Month/Year) with dynamic labels
 [DONE] Utilization calculation: period-aware, accounts for booking duration (60/90/120 min)
+[DONE] Mobile-responsive admin dashboard (375px min width, hamburger sidebar, responsive tables)
+[DONE] Production deploy to Fly.io with .env.production fix (relative API URLs)
 
 ### Documentation
 [DONE] PRD.md - Product requirements
@@ -158,6 +160,20 @@ Overall Completion: ~95% (feature-complete, needs deployment)
 ---
 
 ## SESSION NOTES
+
+2026-02-18: Mobile responsiveness + production deploy
+- Made entire admin dashboard mobile-friendly (375px minimum width)
+- Sidebar: hamburger-toggled overlay on mobile via Outlet context (Layout → Header)
+- All pages: responsive toolbars (flex-col sm:flex-row), tables with overflow-x-auto + min-width
+- BookingSidebar: full-width on mobile (w-full sm:w-96)
+- Modal: max-h-[90vh] with scrollable content
+- DatePicker: compact on mobile, "Jump to" presets hidden
+- Fixed iOS Safari viewport bug: removed h-screen from fixed sidebar, use inset-y-0 instead
+- Fixed production API URL: added .env.production with empty VITE_API_URL (same-origin relative URLs)
+- Deployed to Fly.io (padel-time.fly.dev)
+- Files changed: Layout.tsx, Sidebar.tsx, Header.tsx, Modal.tsx, BookingSidebar.tsx, DatePicker.tsx,
+  CalendarPage, PlayersPage, RevenuePage, AdminClubsPage, AdminUsersPage, AdminStatsPage,
+  StaffPage, CourtsPage, SettingsPage, DashboardPage, .env.production
 
 2026-02-13: Dashboard UI/UX improvements
 - Removed quick action buttons (View Calendar, Manage Courts, Invite Club) - sidebar is sufficient
