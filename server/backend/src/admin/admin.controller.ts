@@ -174,6 +174,15 @@ router.post('/invites/:userId/resend', asyncHandler(async (req: AuthRequest, res
     res.json(result);
 }));
 
+/**
+ * DELETE /admin/invites/:userId
+ * Cancel a pending club owner invite
+ */
+router.delete('/invites/:userId', asyncHandler(async (req: AuthRequest, res: Response) => {
+    await adminService.cancelInvite(req.params.userId, req.userId!);
+    res.status(204).send();
+}));
+
 // ============================================
 // Platform Stats
 // ============================================

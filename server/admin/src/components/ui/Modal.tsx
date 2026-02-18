@@ -94,12 +94,12 @@ export default function Modal({ isOpen, onClose, title, titleExtra, children, fo
         aria-modal="true"
         aria-label={title}
         className={cn(
-          'relative bg-white rounded-lg shadow-xl w-full mx-4',
+          'relative bg-white rounded-lg shadow-xl w-full mx-4 max-h-[90vh] flex flex-col',
           sizes[size]
         )}
       >
         {title && (
-          <div className="flex items-center justify-between px-6 py-4 border-b border-border">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-border flex-shrink-0">
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-semibold text-text">{title}</h2>
               {titleExtra}
@@ -113,7 +113,7 @@ export default function Modal({ isOpen, onClose, title, titleExtra, children, fo
             </button>
           </div>
         )}
-        <div className="p-6">{children}</div>
+        <div className="p-6 overflow-y-auto flex-1">{children}</div>
         {footer && (
           <div className="px-6 py-4 border-t border-border flex gap-3">
             {footer}

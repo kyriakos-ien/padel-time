@@ -163,3 +163,12 @@ After completing any task, update [progress.txt](progress.txt) with:
 - Next steps
 
 This enables session continuity.
+
+This is a PadelTime project: a padel/tennis court booking platform with a React Native (Expo) mobile app frontend (TypeScript) and a Node.js backend with PostgreSQL/PostGIS. The admin dashboard is a separate React/TypeScript web app.
+
+Always check that database migrations are up to date before debugging data-related errors. Run `ls backend/migrations/` and compare against what's been applied. Unapplied migrations are a common root cause of crashes.
+After making multi-file changes, verify the app compiles cleanly before reporting completion. For the admin dashboard: `cd admin && npm run build`. For the backend: `cd backend && npm run build`. For the mobile app: `cd mobile && npx expo export`.
+
+When fixing UI bugs on Safari/iOS, test multiple approaches before reporting success. Safari has unique behavior with safe areas, viewport units, and background colors. Previous fixes required 3 attempts (e.g., safe area white background fix).
+
+When implementing new features, always check for existing patterns in the codebase first. Use named exports consistently (not default exports) to match the existing convention — mixing caused a white-page crash.

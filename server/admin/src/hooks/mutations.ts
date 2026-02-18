@@ -6,7 +6,7 @@ import { createPlayer, updatePlayer, deletePlayer, importPlayers } from '../api/
 import { updateClub as updateClubSettings, updateOperatingHours } from '../api/settings';
 import { updateUser, deleteUser } from '../api/superadmin';
 import { updateClub as adminUpdateClub } from '../api/superadmin';
-import { resendInvite } from '../api/admin';
+import { resendInvite, cancelInvite } from '../api/admin';
 import type { SportType } from '../types';
 
 // ============================================
@@ -267,6 +267,16 @@ export function useResendClubOwnerInvite() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (userId: string) => resendInvite(userId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['pending-invites'] });
+    },
+  });
+}
+
+export function useCancelClubOwnerInvite() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => cancelInvite(userId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['pending-invites'] });
     },

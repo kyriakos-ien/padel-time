@@ -723,3 +723,53 @@ export async function resendInvite(
         email_sent: emailSent
     };
 }
+
+/**
+ * Cancel a pending club owner invite (soft-delete the placeholder user)
+ */
+export async function cancelInvite(
+    userId: string,
+    adminUserId: string
+): Promise<void> {
+    const { data: user, error } = await supabase
+        .from('users')
+        .select('id, email, invited_at, invite_accepted_at')
+        .eq('id', userId)
+        .is('deleted_at', null)
+        .single();
+
+    if (error || !user) {
+        throw new NotFoundError('User not found');
+    }
+
+    if (!user.invited_at) {
+        throw new BadRequestError('This user was not invited');
+    }
+
+    if (user.invite_accepted_at) {
+        throw new BadRequestError('This invite has already been accepted');
+    }
+
+    const { error: updateError } = await supabase
+        .from('users')
+        .update({
+            invite_token: null,
+            invite_token_expires_at: null,
+            deleted_at: new Date().toISOString(),
+        })
+        .eq('id', userId);
+
+    if (updateError) {
+        throw new BadRequestError('Failed to cancel invite');
+    }
+
+    await createAuditLog({
+        actor_user_id: adminUserId,
+        action: 'ADMIN_CLUB_OWNER_INVITE_CANCELLED',
+        entity_type: 'user',
+        entity_id: userId,
+        metadata: { email: user.email }
+    });
+
+    logger.info(`Admin ${adminUserId} cancelled invite for user ${userId} (${user.email})`);
+}

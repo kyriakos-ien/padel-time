@@ -1,7 +1,30 @@
-import { Users, Building2, Calendar, DollarSign, UserCheck, Shield, TrendingUp } from 'lucide-react';
+import { useOutletContext } from 'react-router-dom';
+import { Users, Building2, Calendar, DollarSign, UserCheck, Shield, TrendingUp, Menu } from 'lucide-react';
 import Card from '../components/ui/Card';
 import { useAdminStats } from '../hooks/queries';
 import { formatCurrency, formatNumber } from '../utils/format';
+import type { LayoutContext } from '../components/layout/Layout';
+
+function AdminStatsHeader() {
+  const context = useOutletContext<LayoutContext | undefined>();
+  const onMenuClick = context?.onMenuClick;
+  return (
+    <header className="h-16 bg-white border-b border-border px-4 md:px-6 flex items-center">
+      <div className="flex items-center gap-3">
+        {onMenuClick && (
+          <button
+            onClick={onMenuClick}
+            className="md:hidden p-2 -ml-2 rounded-lg hover:bg-background-secondary transition-colors"
+            aria-label="Open menu"
+          >
+            <Menu className="w-5 h-5 text-text-secondary" />
+          </button>
+        )}
+        <h1 className="text-xl font-semibold text-text">Platform Stats</h1>
+      </div>
+    </header>
+  );
+}
 
 export default function AdminStatsPage() {
   const { data: stats, isLoading: loading } = useAdminStats();
@@ -9,10 +32,8 @@ export default function AdminStatsPage() {
   if (loading) {
     return (
       <div className="h-full overflow-auto">
-        <header className="h-16 bg-white border-b border-border px-6 flex items-center">
-          <h1 className="text-xl font-semibold text-text">Platform Stats</h1>
-        </header>
-        <div className="p-6 text-center py-12 text-text-secondary">Loading stats...</div>
+        <AdminStatsHeader />
+        <div className="p-3 sm:p-6 text-center py-12 text-text-secondary">Loading stats...</div>
       </div>
     );
   }
@@ -20,21 +41,17 @@ export default function AdminStatsPage() {
   if (!stats) {
     return (
       <div className="h-full overflow-auto">
-        <header className="h-16 bg-white border-b border-border px-6 flex items-center">
-          <h1 className="text-xl font-semibold text-text">Platform Stats</h1>
-        </header>
-        <div className="p-6 text-center py-12 text-text-secondary">No data available</div>
+        <AdminStatsHeader />
+        <div className="p-3 sm:p-6 text-center py-12 text-text-secondary">No data available</div>
       </div>
     );
   }
 
   return (
     <div className="h-full overflow-auto">
-      <header className="h-16 bg-white border-b border-border px-6 flex items-center">
-        <h1 className="text-xl font-semibold text-text">Platform Stats</h1>
-      </header>
+      <AdminStatsHeader />
 
-      <div className="p-6 max-w-7xl">
+      <div className="p-3 sm:p-6 max-w-7xl">
         {/* Top-level Stat Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <Card>

@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { Search, Edit2, Trash2, LogIn, ChevronLeft, ChevronRight, Users } from 'lucide-react';
+import { useOutletContext } from 'react-router-dom';
+import { Search, Edit2, Trash2, LogIn, ChevronLeft, ChevronRight, Users, Menu } from 'lucide-react';
 import { useDebounce } from '../hooks/useDebounce';
+import type { LayoutContext } from '../components/layout/Layout';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
@@ -51,6 +53,8 @@ function RoleBadge({ role }: { role: UserRole }) {
 
 export default function AdminUsersPage() {
   const { setAuth } = useAuthStore();
+  const context = useOutletContext<LayoutContext | undefined>();
+  const onMenuClick = context?.onMenuClick;
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 300);
@@ -172,13 +176,24 @@ export default function AdminUsersPage() {
 
   return (
     <div className="h-full overflow-auto">
-      <header className="h-16 bg-white border-b border-border px-6 flex items-center">
-        <h1 className="text-xl font-semibold text-text">Users</h1>
+      <header className="h-16 bg-white border-b border-border px-4 md:px-6 flex items-center">
+        <div className="flex items-center gap-3">
+          {onMenuClick && (
+            <button
+              onClick={onMenuClick}
+              className="md:hidden p-2 -ml-2 rounded-lg hover:bg-background-secondary transition-colors"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5 text-text-secondary" />
+            </button>
+          )}
+          <h1 className="text-xl font-semibold text-text">Users</h1>
+        </div>
       </header>
 
-      <div className="p-6 max-w-7xl">
+      <div className="p-3 sm:p-6 max-w-7xl">
         {/* Filters */}
-        <div className="flex items-center gap-4 mb-6">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 mb-6">
           <div className="relative flex-1 max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-tertiary" />
             <input
@@ -189,14 +204,16 @@ export default function AdminUsersPage() {
               className="w-full pl-10 pr-4 py-2 bg-background-secondary border border-border rounded-md text-text placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
             />
           </div>
-          <div className="w-48">
-            <Select
-              options={ROLE_OPTIONS}
-              value={roleFilter}
-              onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}
-            />
+          <div className="flex items-center gap-3">
+            <div className="w-full sm:w-48">
+              <Select
+                options={ROLE_OPTIONS}
+                value={roleFilter}
+                onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}
+              />
+            </div>
+            <span className="text-sm text-text-secondary whitespace-nowrap">{total} users</span>
           </div>
-          <span className="text-sm text-text-secondary">{total} users</span>
         </div>
 
         {/* Table */}
@@ -211,7 +228,7 @@ export default function AdminUsersPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full min-w-[700px]">
                 <thead>
                   <tr className="border-b border-border bg-background-secondary">
                     <th className="text-left py-3 px-4 text-sm font-medium text-text-secondary">Name</th>

@@ -78,7 +78,7 @@ export default function DatePicker({ date, onDateChange }: DatePickerProps) {
   }, [presetsOpen]);
 
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex items-center gap-1 sm:gap-4 flex-wrap">
       <div className="flex items-center gap-1">
         <Tooltip content="Previous day">
           <button
@@ -103,7 +103,7 @@ export default function DatePicker({ date, onDateChange }: DatePickerProps) {
         className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-background-tertiary transition-colors group"
       >
         <Calendar className="w-5 h-5 text-text-secondary group-hover:text-primary" />
-        <h2 className="text-lg font-semibold text-text">
+        <h2 className="text-base sm:text-lg font-semibold text-text">
           {formatDisplayDate(date)}
         </h2>
       </button>
@@ -125,9 +125,9 @@ export default function DatePicker({ date, onDateChange }: DatePickerProps) {
         </button>
       )}
 
-      {/* Jump-to presets */}
+      {/* Jump-to presets — hidden on mobile */}
       {presets.length > 0 && (
-        <div className="relative" ref={dropdownRef}>
+        <div className="relative hidden sm:block" ref={dropdownRef}>
           <button
             onClick={() => setPresetsOpen(!presetsOpen)}
             className="flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-text-secondary hover:bg-background-tertiary rounded-md transition-colors"

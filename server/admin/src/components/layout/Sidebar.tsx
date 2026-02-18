@@ -23,7 +23,12 @@ const adminNavItems = [
 
 const SIDEBAR_COLLAPSED_KEY = 'sidebar_collapsed';
 
-export default function Sidebar() {
+interface SidebarProps {
+  mobileOpen: boolean;
+  onMobileClose: () => void;
+}
+
+export default function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
   const { club, user, logout } = useAuthStore();
   const isAdmin = user?.role === 'ADMIN';
   const isOwner = isAdmin || club?.owner_user_id === user?.id;
@@ -42,126 +47,143 @@ export default function Sidebar() {
 
   const toggleCollapsed = () => setCollapsed(!collapsed);
 
+  // On mobile overlay, always show expanded sidebar
+  const showExpanded = !collapsed || mobileOpen;
+
   return (
-    <aside
-      className={cn(
-        'bg-white border-r border-border h-screen flex flex-col transition-all duration-300 relative',
-        collapsed ? 'w-16' : 'w-64'
+    <>
+      {/* Mobile backdrop */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 bg-black/40 z-40 md:hidden"
+          onClick={onMobileClose}
+        />
       )}
-    >
-      {/* Floating Collapse Toggle */}
-      <button
-        onClick={toggleCollapsed}
-        aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        className="absolute -right-3 top-6 z-10 flex items-center justify-center w-6 h-6 bg-white border border-border rounded-full shadow-sm hover:bg-background-secondary hover:shadow transition-all"
+
+      <aside
+        className={cn(
+          'bg-white border-r border-border h-screen flex flex-col transition-all duration-300',
+          'fixed inset-y-0 left-0 z-50 md:static md:z-auto',
+          mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0',
+          showExpanded ? 'w-64' : 'w-16'
+        )}
       >
-        {collapsed ? (
-          <ChevronRight className="w-4 h-4 text-text-secondary" />
-        ) : (
-          <ChevronLeft className="w-4 h-4 text-text-secondary" />
-        )}
-      </button>
+        {/* Floating Collapse Toggle — hidden on mobile */}
+        <button
+          onClick={toggleCollapsed}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="hidden md:flex absolute -right-3 top-6 z-10 items-center justify-center w-6 h-6 bg-white border border-border rounded-full shadow-sm hover:bg-background-secondary hover:shadow transition-all"
+        >
+          {collapsed ? (
+            <ChevronRight className="w-4 h-4 text-text-secondary" />
+          ) : (
+            <ChevronLeft className="w-4 h-4 text-text-secondary" />
+          )}
+        </button>
 
-      {/* Header */}
-      <div className={cn(
-        'border-b border-border flex items-center',
-        collapsed ? 'p-4 justify-center' : 'p-6'
-      )}>
-        {collapsed ? (
-          <span className="text-xl font-bold text-primary">P</span>
-        ) : (
-          <div className="flex-1 min-w-0">
-            <h1 className="text-xl font-bold text-primary">PadelTime</h1>
-            {club && (
-              <p className="text-sm text-text-secondary mt-1 truncate">{club.name}</p>
-            )}
-          </div>
-        )}
-      </div>
+        {/* Header */}
+        <div className={cn(
+          'border-b border-border flex items-center',
+          showExpanded ? 'p-6' : 'p-4 justify-center'
+        )}>
+          {showExpanded ? (
+            <div className="flex-1 min-w-0">
+              <img src="/text-logo.svg" alt="PadelTime" className="h-7 w-auto" />
+              {club && (
+                <p className="text-sm text-text-secondary mt-1 truncate">{club.name}</p>
+              )}
+            </div>
+          ) : (
+            <img src="/favicon.svg" alt="PadelTime" className="w-8 h-8" />
+          )}
+        </div>
 
-      {/* Navigation */}
-      <nav className="flex-1 p-2">
-        <ul className="space-y-1">
-          {visibleNavItems.map((item) => (
-            <li key={item.to}>
-              <NavLink
-                to={item.to}
-                title={collapsed ? item.label : undefined}
-                className={({ isActive }) =>
-                  cn(
-                    'flex items-center rounded-lg transition-colors',
-                    collapsed ? 'justify-center p-3' : 'gap-3 px-4 py-3',
-                    isActive
-                      ? 'bg-primary text-white'
-                      : 'text-text-secondary hover:bg-background-secondary hover:text-text'
-                  )
-                }
+        {/* Navigation */}
+        <nav className="flex-1 p-2">
+          <ul className="space-y-1">
+            {visibleNavItems.map((item) => (
+              <li key={item.to}>
+                <NavLink
+                  to={item.to}
+                  onClick={onMobileClose}
+                  title={!showExpanded ? item.label : undefined}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex items-center rounded-lg transition-colors',
+                      showExpanded ? 'gap-3 px-4 py-3' : 'justify-center p-3',
+                      isActive
+                        ? 'bg-primary text-white'
+                        : 'text-text-secondary hover:bg-background-secondary hover:text-text'
+                    )
+                  }
+                >
+                  <item.icon className="w-5 h-5 flex-shrink-0" />
+                  {showExpanded && <span className="font-medium">{item.label}</span>}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+
+          {/* Admin Section */}
+          {isAdmin && (
+            <>
+              <div className={cn('my-3 border-t border-border', showExpanded ? 'mx-3' : 'mx-2')} />
+              {showExpanded && (
+                <p className="px-4 py-1 text-xs font-semibold text-text-tertiary uppercase tracking-wider">
+                  Admin
+                </p>
+              )}
+              <ul className="space-y-1">
+                {adminNavItems.map((item) => (
+                  <li key={item.to}>
+                    <NavLink
+                      to={item.to}
+                      onClick={onMobileClose}
+                      title={!showExpanded ? item.label : undefined}
+                      className={({ isActive }) =>
+                        cn(
+                          'flex items-center rounded-lg transition-colors',
+                          showExpanded ? 'gap-3 px-4 py-3' : 'justify-center p-3',
+                          isActive
+                            ? 'bg-red-600 text-white'
+                            : 'text-text-secondary hover:bg-background-secondary hover:text-text'
+                        )
+                      }
+                    >
+                      <item.icon className="w-5 h-5 flex-shrink-0" />
+                      {showExpanded && <span className="font-medium">{item.label}</span>}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </nav>
+
+        {/* Footer */}
+        <div className="p-2 border-t border-border">
+          {!showExpanded ? (
+            <Tooltip content="Log out" position="bottom">
+              <button
+                onClick={logout}
+                aria-label="Log out"
+                className="flex items-center justify-center w-full p-3 rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors"
               >
-                <item.icon className="w-5 h-5 flex-shrink-0" />
-                {!collapsed && <span className="font-medium">{item.label}</span>}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
-
-        {/* Admin Section */}
-        {isAdmin && (
-          <>
-            <div className={cn('my-3 border-t border-border', collapsed ? 'mx-2' : 'mx-3')} />
-            {!collapsed && (
-              <p className="px-4 py-1 text-xs font-semibold text-text-tertiary uppercase tracking-wider">
-                Admin
-              </p>
-            )}
-            <ul className="space-y-1">
-              {adminNavItems.map((item) => (
-                <li key={item.to}>
-                  <NavLink
-                    to={item.to}
-                    title={collapsed ? item.label : undefined}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex items-center rounded-lg transition-colors',
-                        collapsed ? 'justify-center p-3' : 'gap-3 px-4 py-3',
-                        isActive
-                          ? 'bg-red-600 text-white'
-                          : 'text-text-secondary hover:bg-background-secondary hover:text-text'
-                      )
-                    }
-                  >
-                    <item.icon className="w-5 h-5 flex-shrink-0" />
-                    {!collapsed && <span className="font-medium">{item.label}</span>}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </nav>
-
-      {/* Footer */}
-      <div className="p-2 border-t border-border">
-        {collapsed ? (
-          <Tooltip content="Log out" position="bottom">
+                <LogOut className="w-5 h-5 flex-shrink-0" />
+              </button>
+            </Tooltip>
+          ) : (
             <button
               onClick={logout}
               aria-label="Log out"
-              className="flex items-center justify-center w-full p-3 rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors"
+              className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors"
             >
               <LogOut className="w-5 h-5 flex-shrink-0" />
+              <span className="font-medium">Log out</span>
             </button>
-          </Tooltip>
-        ) : (
-          <button
-            onClick={logout}
-            aria-label="Log out"
-            className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-text-secondary hover:bg-background-secondary hover:text-text transition-colors"
-          >
-            <LogOut className="w-5 h-5 flex-shrink-0" />
-            <span className="font-medium">Log out</span>
-          </button>
-        )}
-      </div>
-    </aside>
+          )}
+        </div>
+      </aside>
+    </>
   );
 }

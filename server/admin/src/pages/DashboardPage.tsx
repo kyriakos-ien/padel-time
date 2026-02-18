@@ -147,7 +147,7 @@ export default function DashboardPage() {
     <div className="h-full overflow-auto">
       <Header title="Dashboard" />
 
-      <div className="p-6">
+      <div className="p-3 sm:p-6">
         {/* Period Selector */}
         <div className="mb-6" ref={dropdownRef}>
           <div className="relative inline-block">
@@ -386,7 +386,7 @@ export default function DashboardPage() {
               {stats.upcoming_bookings.map((booking) => (
                 <div
                   key={booking.id}
-                  className="flex items-center justify-between p-3 bg-background-secondary rounded-lg"
+                  className="flex flex-wrap items-center justify-between gap-2 p-3 bg-background-secondary rounded-lg"
                 >
                   <div className="flex items-center gap-4">
                     <div className="text-center min-w-[60px]">

@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useOutletContext } from 'react-router-dom';
 import { useAuthStore } from '../../store/auth';
-import { Building2, ChevronDown, Plus, Check, Mail } from 'lucide-react';
+import { Building2, ChevronDown, Plus, Check, Mail, Menu } from 'lucide-react';
+import type { LayoutContext } from './Layout';
 
 interface HeaderProps {
   title: string;
@@ -13,6 +14,8 @@ export default function Header({ title }: HeaderProps) {
   const isAdmin = user?.role === 'ADMIN';
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const context = useOutletContext<LayoutContext | undefined>();
+  const onMenuClick = context?.onMenuClick;
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -38,19 +41,30 @@ export default function Header({ title }: HeaderProps) {
   };
 
   return (
-    <header className="h-16 bg-white border-b border-border px-6 flex items-center justify-between">
-      <h1 className="text-xl font-semibold text-text">{title}</h1>
+    <header className="h-16 bg-white border-b border-border px-4 md:px-6 flex items-center justify-between">
+      <div className="flex items-center gap-3">
+        {onMenuClick && (
+          <button
+            onClick={onMenuClick}
+            className="md:hidden p-2 -ml-2 rounded-lg hover:bg-background-secondary transition-colors"
+            aria-label="Open menu"
+          >
+            <Menu className="w-5 h-5 text-text-secondary" />
+          </button>
+        )}
+        <h1 className="text-xl font-semibold text-text">{title}</h1>
+      </div>
 
       <div className="relative" ref={dropdownRef}>
         <button
           onClick={() => setIsOpen(!isOpen)}
           aria-label="Switch club"
-          className="flex items-center gap-3 px-4 py-2 rounded-lg hover:bg-background-secondary transition-colors"
+          className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 rounded-lg hover:bg-background-secondary transition-colors"
         >
           <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
             <Building2 className="w-5 h-5 text-primary" />
           </div>
-          <div className="text-left">
+          <div className="hidden sm:block text-left">
             <p className="text-sm font-medium text-text">{club?.name || 'Select Club'}</p>
             <p className="text-xs text-text-secondary">{club?.city}</p>
           </div>

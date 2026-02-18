@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Search, Edit2, ChevronLeft, ChevronRight, Power, Building2, Plus, Mail, Clock, RefreshCw } from 'lucide-react';
+import { useNavigate, useOutletContext } from 'react-router-dom';
+import { Search, Edit2, ChevronLeft, ChevronRight, Power, Building2, Plus, Mail, Clock, RefreshCw, X, Menu } from 'lucide-react';
+import type { LayoutContext } from '../components/layout/Layout';
 import { useDebounce } from '../hooks/useDebounce';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
@@ -9,7 +10,7 @@ import Modal from '../components/ui/Modal';
 import Tooltip from '../components/ui/Tooltip';
 import { toast } from '../store/toast';
 import { useAdminClubs, usePendingInvites } from '../hooks/queries';
-import { useAdminUpdateClub, useResendClubOwnerInvite } from '../hooks/mutations';
+import { useAdminUpdateClub, useResendClubOwnerInvite, useCancelClubOwnerInvite } from '../hooks/mutations';
 import type { AdminClub } from '../types';
 
 const PAGE_SIZE = 50;
@@ -24,6 +25,8 @@ function StatusBadge({ active }: { active: boolean }) {
 
 export default function AdminClubsPage() {
   const navigate = useNavigate();
+  const context = useOutletContext<LayoutContext | undefined>();
+  const onMenuClick = context?.onMenuClick;
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 300);
@@ -37,6 +40,10 @@ export default function AdminClubsPage() {
   const updateClubMutation = useAdminUpdateClub();
   const { data: pendingData, isLoading: pendingLoading } = usePendingInvites(true);
   const resendInviteMutation = useResendClubOwnerInvite();
+  const cancelInviteMutation = useCancelClubOwnerInvite();
+
+  // Cancel invite confirmation
+  const [cancelInviteId, setCancelInviteId] = useState<string | null>(null);
 
   // Edit modal
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -136,17 +143,39 @@ export default function AdminClubsPage() {
     }
   };
 
+  const handleCancelInvite = async () => {
+    if (!cancelInviteId) return;
+    try {
+      await cancelInviteMutation.mutateAsync(cancelInviteId);
+      toast.success('Invite cancelled');
+      setCancelInviteId(null);
+    } catch {
+      toast.error('Failed to cancel invite');
+    }
+  };
+
   return (
     <div className="h-full overflow-auto">
-      <header className="h-16 bg-white border-b border-border px-6 flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-text">Clubs</h1>
+      <header className="h-16 bg-white border-b border-border px-4 md:px-6 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          {onMenuClick && (
+            <button
+              onClick={onMenuClick}
+              className="md:hidden p-2 -ml-2 rounded-lg hover:bg-background-secondary transition-colors"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5 text-text-secondary" />
+            </button>
+          )}
+          <h1 className="text-xl font-semibold text-text">Clubs</h1>
+        </div>
         <Button onClick={() => navigate('/invite-club')}>
           <Plus className="w-4 h-4 mr-2" />
           Invite Club
         </Button>
       </header>
 
-      <div className="p-6 max-w-7xl">
+      <div className="p-3 sm:p-6 max-w-7xl">
         {/* Pending Invites */}
         {!pendingLoading && pendingInvites.length > 0 && (
           <Card className="mb-6">
@@ -161,7 +190,7 @@ export default function AdminClubsPage() {
               {pendingInvites.map((invite) => (
                 <div
                   key={invite.id}
-                  className="flex items-center justify-between py-2 px-3 rounded-lg bg-background-secondary"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2 px-3 rounded-lg bg-background-secondary"
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
@@ -196,6 +225,17 @@ export default function AdminClubsPage() {
                         Resend
                       </Button>
                     </Tooltip>
+                    <Tooltip content="Cancel invite">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCancelInviteId(invite.id)}
+                        className="hover:bg-error hover:text-white hover:border-error"
+                      >
+                        <X className="w-3.5 h-3.5 mr-1.5" />
+                        Cancel
+                      </Button>
+                    </Tooltip>
                   </div>
                 </div>
               ))}
@@ -204,7 +244,7 @@ export default function AdminClubsPage() {
         )}
 
         {/* Filters */}
-        <div className="flex items-center gap-4 mb-6">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 mb-6">
           <div className="relative flex-1 max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-tertiary" />
             <input
@@ -230,7 +270,7 @@ export default function AdminClubsPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full min-w-[700px]">
                 <thead>
                   <tr className="border-b border-border bg-background-secondary">
                     <th className="text-left py-3 px-4 text-sm font-medium text-text-secondary">Name</th>
@@ -321,6 +361,17 @@ export default function AdminClubsPage() {
           </div>
         )}
       </div>
+
+      {/* Cancel Invite Confirmation */}
+      <Modal isOpen={!!cancelInviteId} onClose={() => setCancelInviteId(null)} title="Cancel Invite">
+        <p className="text-sm text-text-secondary mb-6">
+          Are you sure you want to cancel this invitation? The invite link will be deactivated.
+        </p>
+        <div className="flex justify-end gap-3">
+          <Button variant="ghost" onClick={() => setCancelInviteId(null)}>Keep</Button>
+          <Button variant="danger" onClick={handleCancelInvite} loading={cancelInviteMutation.isPending}>Cancel Invite</Button>
+        </div>
+      </Modal>
 
       {/* Edit Modal */}
       <Modal isOpen={editModalOpen} onClose={() => setEditModalOpen(false)} title="Edit Club">

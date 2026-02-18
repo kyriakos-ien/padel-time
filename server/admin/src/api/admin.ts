@@ -60,6 +60,13 @@ export async function resendInvite(userId: string): Promise<ResendInviteResponse
   return response.data;
 }
 
+/**
+ * Cancel a pending club owner invite (admin only)
+ */
+export async function cancelInvite(userId: string): Promise<void> {
+  await api.delete(`/admin/invites/${userId}`);
+}
+
 // ============================================
 // Public invite validation (no auth required)
 // ============================================

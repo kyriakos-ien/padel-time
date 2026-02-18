@@ -146,13 +146,13 @@ export default function StaffPage() {
     <div className="h-full overflow-auto">
       <Header title="Staff" />
 
-      <div className="p-6 max-w-4xl">
+      <div className="p-3 sm:p-6 max-w-4xl">
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
           <p className="text-text-secondary">
             Manage staff members who can help manage bookings and settings
           </p>
-          <Button onClick={() => setInviteModalOpen(true)}>
+          <Button onClick={() => setInviteModalOpen(true)} className="self-end sm:self-auto">
             <UserPlus className="w-4 h-4 mr-2" />
             Invite Staff
           </Button>
@@ -179,7 +179,7 @@ export default function StaffPage() {
                   {staff.map((member) => (
                     <div
                       key={member.id}
-                      className="flex items-center justify-between p-4 bg-background-secondary rounded-lg"
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-background-secondary rounded-lg"
                     >
                       <div className="flex items-center gap-4">
                         <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center">
@@ -196,7 +196,7 @@ export default function StaffPage() {
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-4">
+                      <div className="flex items-center gap-4 self-end sm:self-auto">
                         <span className="text-xs text-text-tertiary">
                           Joined {formatMediumDate(member.created_at)}
                         </span>
@@ -235,7 +235,7 @@ export default function StaffPage() {
                     return (
                       <div
                         key={invite.id}
-                        className="flex items-center justify-between p-4 bg-background-secondary rounded-lg"
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-background-secondary rounded-lg"
                       >
                         <div>
                           <p className="font-medium text-text">{invite.invited_email}</p>
@@ -253,7 +253,7 @@ export default function StaffPage() {
                             )}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 self-end sm:self-auto">
                           <Tooltip content="Copy invite link">
                             <Button
                               variant="outline"

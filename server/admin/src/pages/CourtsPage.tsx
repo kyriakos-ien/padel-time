@@ -99,12 +99,12 @@ export default function CourtsPage() {
     <div className="h-full">
       <Header title="Courts" />
 
-      <div className="p-6">
-        <div className="flex items-center justify-between mb-6">
+      <div className="p-3 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
           <p className="text-text-secondary">
             Manage your courts
           </p>
-          <Button onClick={() => { setFormKey(k => k + 1); setFormOpen(true); }}>
+          <Button onClick={() => { setFormKey(k => k + 1); setFormOpen(true); }} className="self-end sm:self-auto">
             <Plus className="w-4 h-4 mr-2" />
             Add Court
           </Button>
@@ -112,7 +112,7 @@ export default function CourtsPage() {
 
         {/* Filters */}
         {courts.length > 0 && (
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
             {/* Sport Filter */}
             <div className="flex items-center gap-2">
               <button

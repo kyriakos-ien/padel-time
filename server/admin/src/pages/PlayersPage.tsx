@@ -265,13 +265,13 @@ export default function PlayersPage() {
     <div className="h-full overflow-auto">
       <Header title="Players" />
 
-      <div className="p-6">
+      <div className="p-3 sm:p-6">
         {/* Toolbar */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
           <p className="text-text-secondary">
             Manage your club's player database ({totalPlayers} players)
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 self-end sm:self-auto">
             <Button
               variant="outline"
               onClick={() => {
@@ -291,7 +291,7 @@ export default function PlayersPage() {
         </div>
 
         {/* Filters */}
-        <div className="flex items-center gap-4 mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 mb-4">
           <div className="flex-1 max-w-sm relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-tertiary" />
             <input
@@ -302,19 +302,21 @@ export default function PlayersPage() {
               className="w-full pl-10 pr-4 py-2 bg-background-secondary border border-border rounded-md text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
             />
           </div>
-          <div className="w-36">
-            <Select
-              options={LEVEL_OPTIONS}
-              value={levelFilter}
-              onChange={(e) => setLevelFilter(e.target.value)}
-            />
-          </div>
-          <div className="w-36">
-            <Select
-              options={GENDER_OPTIONS}
-              value={genderFilter}
-              onChange={(e) => setGenderFilter(e.target.value)}
-            />
+          <div className="flex items-center gap-3">
+            <div className="w-full sm:w-36">
+              <Select
+                options={LEVEL_OPTIONS}
+                value={levelFilter}
+                onChange={(e) => setLevelFilter(e.target.value)}
+              />
+            </div>
+            <div className="w-full sm:w-36">
+              <Select
+                options={GENDER_OPTIONS}
+                value={genderFilter}
+                onChange={(e) => setGenderFilter(e.target.value)}
+              />
+            </div>
           </div>
         </div>
 
@@ -337,7 +339,8 @@ export default function PlayersPage() {
             </div>
           ) : (
             <>
-              <table className="w-full">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[600px]">
                 <thead>
                   <tr className="border-b border-border bg-background-secondary">
                     <th className="text-left px-4 py-3 text-sm font-medium text-text-secondary">Name</th>
@@ -388,6 +391,8 @@ export default function PlayersPage() {
                   ))}
                 </tbody>
               </table>
+
+            </div>
 
               {/* Pagination */}
               {totalPages > 1 && (

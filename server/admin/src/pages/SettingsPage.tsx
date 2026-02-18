@@ -94,9 +94,9 @@ export default function SettingsPage() {
     <div className="h-full overflow-auto">
       <Header title="Settings" />
 
-      <div className="p-6 max-w-4xl">
+      <div className="p-3 sm:p-6 max-w-4xl">
         {/* Tabs */}
-        <div className="flex gap-2 mb-6">
+        <div className="flex flex-wrap gap-2 mb-6">
           {(['venue', 'hours', 'pricing'] as const).map((tab) => (
             <button
               key={tab}

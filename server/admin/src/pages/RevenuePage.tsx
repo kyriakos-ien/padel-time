@@ -65,15 +65,15 @@ export default function RevenuePage() {
     <div className="h-full overflow-auto">
       <Header title="Payouts" />
 
-      <div className="p-6 max-w-5xl">
+      <div className="p-3 sm:p-6 max-w-5xl">
         {/* Header with export */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
           <div>
             <p className="text-text-secondary">
               Online booking revenue is transferred weekly after platform fees.
             </p>
           </div>
-          <Button onClick={handleExportCSV} variant="outline" disabled={payouts.length === 0}>
+          <Button onClick={handleExportCSV} variant="outline" disabled={payouts.length === 0} className="self-end sm:self-auto">
             <Download className="w-4 h-4 mr-2" />
             Export CSV
           </Button>
@@ -104,7 +104,7 @@ export default function RevenuePage() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="w-full min-w-[600px]">
                   <thead>
                     <tr className="border-b border-border">
                       <th className="text-left py-3 px-4 text-sm font-medium text-text-secondary">Period</th>
