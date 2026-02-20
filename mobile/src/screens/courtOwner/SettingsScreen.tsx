@@ -7,21 +7,19 @@ import {
   ScrollView,
   TouchableOpacity,
   Switch,
+  Alert,
+  ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, Avatar } from '../../components';
+import { Card } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { useClubOwner } from '../../contexts/ClubOwnerContext';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface SettingsScreenProps {
   navigation: any;
 }
-
-const venueInfo = {
-  name: 'Padel Club Barcelona',
-  email: 'contact@padelclubbarcelona.com',
-  phone: '+34 123 456 789',
-  address: '123 Sports Avenue, Barcelona',
-};
 
 const menuSections = [
   {
@@ -59,23 +57,53 @@ const menuSections = [
 ];
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) => {
+  const { club, loading, refetchClub } = useClubOwner();
+  const { logout } = useAuth();
+
+  const handleLogout = () => {
+    Alert.alert('Log Out', 'Are you sure you want to log out?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Log Out', style: 'destructive', onPress: () => logout() },
+    ]);
+  };
+
+  const handleMenuPress = () => {
+    Alert.alert('Coming Soon', 'This feature is not available yet.');
+  };
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl refreshing={false} onRefresh={refetchClub} />
+        }
+      >
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.title}>Settings</Text>
         </View>
 
         {/* Venue Profile */}
-        <Card style={styles.profileCard} onPress={() => {}}>
+        <Card style={styles.profileCard} onPress={handleMenuPress}>
           <View style={styles.profileRow}>
             <View style={styles.venueAvatar}>
               <Ionicons name="business" size={32} color={colors.primary} />
             </View>
             <View style={styles.profileInfo}>
-              <Text style={styles.venueName}>{venueInfo.name}</Text>
-              <Text style={styles.venueEmail}>{venueInfo.email}</Text>
+              <Text style={styles.venueName}>{club?.name || 'Your Club'}</Text>
+              <Text style={styles.venueEmail}>{club?.email || 'No email set'}</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
           </View>
@@ -135,7 +163,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) =>
                     styles.menuItem,
                     index < section.items.length - 1 && styles.menuItemBorder,
                   ]}
-                  onPress={() => {}}
+                  onPress={handleMenuPress}
                 >
                   <View style={styles.menuItemLeft}>
                     <Ionicons
@@ -157,7 +185,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) =>
         ))}
 
         {/* Logout */}
-        <TouchableOpacity style={styles.logoutButton} onPress={() => {}}>
+        <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
           <Ionicons name="log-out-outline" size={22} color={colors.error} />
           <Text style={styles.logoutText}>Log Out</Text>
         </TouchableOpacity>
@@ -174,6 +202,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  centered: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   header: {
     paddingHorizontal: spacing.lg,

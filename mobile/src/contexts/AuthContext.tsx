@@ -152,15 +152,28 @@ export function AuthProvider({ children }: AuthProviderProps) {
         try {
             const token = await tokenStorage.getToken();
             if (token) {
-                // Token exists, try to fetch user profile
-                // For now, just mark as authenticated
-                // In production, you'd validate the token and fetch user data
-                setState(prev => ({
-                    ...prev,
-                    token,
-                    isAuthenticated: true,
-                    isInitialized: true,
-                }));
+                // Validate token by fetching user profile from server
+                try {
+                    const user = await userApi.getProfile();
+                    setState(prev => ({
+                        ...prev,
+                        user,
+                        token,
+                        isAuthenticated: true,
+                        isInitialized: true,
+                    }));
+                } catch (validationError) {
+                    // Token is invalid/expired — clear it
+                    console.warn('Stored token is invalid, clearing:', validationError);
+                    await tokenStorage.removeToken();
+                    setState(prev => ({
+                        ...prev,
+                        user: null,
+                        token: null,
+                        isAuthenticated: false,
+                        isInitialized: true,
+                    }));
+                }
             } else {
                 setState(prev => ({
                     ...prev,

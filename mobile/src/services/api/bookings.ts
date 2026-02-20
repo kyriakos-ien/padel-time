@@ -2,9 +2,9 @@ import apiClient from './client';
 import { Booking, BookingStatus } from './types';
 
 // Request types
-interface CreatePrivateBookingRequest {
-    slot_id: string;
-}
+type CreatePrivateBookingRequest =
+    | { slot_id: string }
+    | { court_id: string; start_at: string; end_at: string };
 
 interface GetBookingsParams {
     status?: BookingStatus;
@@ -37,13 +37,16 @@ interface CancelBookingResponse {
 export const bookingsApi = {
     /**
      * Create a private booking (full court for 4 players)
-     * Returns a Stripe PaymentIntent client_secret for payment
+     * Accepts either a slot_id string OR { court_id, start_at, end_at } for just-in-time slot creation.
+     * Returns a Stripe PaymentIntent client_secret for payment.
      */
-    async createPrivateBooking(slotId: string): Promise<{ success: boolean; booking: Booking; payment: { client_secret: string; payment_intent_id: string } }> {
-        const response = await apiClient.post<CreateBookingResponse>('/bookings/private', {
-            slot_id: slotId,
-        } as CreatePrivateBookingRequest);
-        // Transform backend response to frontend expected format
+    async createPrivateBooking(
+        params: string | { court_id: string; start_at: string; end_at: string }
+    ): Promise<{ success: boolean; booking: Booking; payment: { client_secret: string; payment_intent_id: string } }> {
+        const body: CreatePrivateBookingRequest = typeof params === 'string'
+            ? { slot_id: params }
+            : params;
+        const response = await apiClient.post<CreateBookingResponse>('/bookings/private', body);
         return {
             success: response.data.success,
             booking: response.data.booking,
@@ -80,10 +83,10 @@ export const bookingsApi = {
      * Get a specific booking
      */
     async getBooking(bookingId: string, options?: ApiOptions): Promise<Booking> {
-        const response = await apiClient.get<Booking>(`/bookings/${bookingId}`, {
+        const response = await apiClient.get<{ success: boolean; booking: Booking }>(`/bookings/${bookingId}`, {
             signal: options?.signal,
         });
-        return response.data;
+        return response.data.booking;
     },
 
     /**

@@ -1,41 +1,40 @@
 # PadelTime - MVP Launch Checklist
 
-> **Last Updated:** 2026-02-13
-> **Target:** Launch admin dashboard for club owner onboarding
+> **Last Updated:** 2026-02-19
+> **Target:** Launch admin dashboard for club owner onboarding + mobile MVP
 > **Status:** 🟢 READY FOR LAUNCH (with pre-launch checklist below)
 
 ---
 
 ## Executive Summary
 
-The PadelTime admin dashboard is **feature-complete and production-ready**. All core functionality has been implemented, tested and verified. The remaining work is primarily **deployment, configuration, and end-to-end testing**.
+The PadelTime admin dashboard is **feature-complete and production-ready**. The mobile app has had all **P0 critical blockers fixed** (auth, location, payment modal, event join, user context). The remaining work is **deployment, configuration, end-to-end payment testing, and wiring court owner mobile screens**.
 
 | Category | Status | Notes |
 |----------|--------|-------|
-| Admin Dashboard | ✅ Complete | All 12 pages functional |
-| Backend API | ✅ Complete | All endpoints implemented |
+| Admin Dashboard | ✅ Complete | All 12 pages functional, mobile-responsive |
+| Backend API | ✅ Complete | All endpoints implemented, trust proxy configured |
 | Database | ✅ Complete | 15 migrations ready |
-| Authentication | ✅ Complete | JWT + email invites |
+| Authentication | ✅ Complete | JWT + email invites + token validation on relaunch |
 | Unit Tests | ✅ Passing | 104 tests |
-| Build | ✅ Success | 0 TypeScript errors |
+| Build | ✅ Success | 0 TypeScript errors (admin + backend) |
+| Mobile App (Player) | 🟡 85% | P0 fixes done, needs e2e payment test |
+| Mobile App (Court Owner) | ⚪ Deferred | Admin web dashboard covers this for MVP |
 
-**Estimated time to launch:** 1-2 days (deployment + testing)
+**Estimated time to launch admin:** 1-2 days (deployment + testing)
+**Estimated time for mobile MVP:** Stripe e2e test + court owner wiring remaining
 
 ---
 
 ## Pre-Launch Checklist
 
 ### 1. Infrastructure Setup
-- [ ] **Deploy Backend**
-  - [ ] Choose hosting (Railway, Render, AWS, etc.)
-  - [ ] Set up Node.js 20+ environment
+- [ ] **Deploy Backend + Admin Dashboard**
+  - [ ] Fly.io configured (`server/fly.toml`, region: fra)
+  - [ ] Multi-stage Dockerfile builds admin + backend together
+  - [ ] Backend serves admin static files from `../../admin/dist`
   - [ ] Configure environment variables (see below)
-  - [ ] Enable HTTPS with SSL certificate
-
-- [ ] **Deploy Admin Dashboard**
-  - [ ] Build: `npm run build` in `/admin`
-  - [ ] Deploy to Vercel/Netlify/Cloudflare Pages
-  - [ ] Set `VITE_API_URL` to production backend URL
+  - [ ] Admin `.env.production` has `VITE_API_URL=` (empty) for same-origin relative URLs
   - [ ] Set `VITE_SENTRY_DSN` for error tracking (optional but recommended)
 
 - [ ] **Database (Supabase)**
@@ -100,7 +99,7 @@ VITE_SENTRY_DSN=https://...@sentry.io/...  # Optional
 
 ### 4. End-to-End Testing
 
-**Critical Flows to Test:**
+**Admin Dashboard Flows:**
 - [ ] **Club Owner Onboarding**
   - [ ] Admin invites new club via `/admin/invite-club`
   - [ ] Club owner receives email with invite link
@@ -124,6 +123,23 @@ VITE_SENTRY_DSN=https://...@sentry.io/...  # Optional
   - [ ] Set fixed pricing and verify bookings use it
   - [ ] Set dynamic pricing (different rates by time/day)
   - [ ] Verify most-specific-rule-wins logic
+
+**Mobile App Flows:**
+- [ ] **Auth Flow**
+  - [ ] Create account via phone OTP
+  - [ ] Close app and reopen — should auto-login (token validation)
+  - [ ] Logout and verify redirect to Welcome screen
+
+- [ ] **Stripe Payment (P0 — never tested end-to-end)**
+  - [ ] Select court slot → PaymentIntent created
+  - [ ] WebView payment with test card → webhook fires
+  - [ ] Booking confirmed → success modal shown
+  - [ ] Booking appears in user's upcoming matches
+
+- [ ] **Public Game (Event)**
+  - [ ] Create public game → payment → event created
+  - [ ] Second user joins event → event updates correctly
+  - [ ] Event fills (4 players) → status changes to FULL
 
 ### 5. Data Setup
 
@@ -155,6 +171,15 @@ These are documented, understood, and not blocking launch:
 
 ---
 
+## Next Up (Pre-MVP)
+
+| Task | Priority | Notes |
+|------|----------|-------|
+| End-to-end Stripe payment test | P0 | WebView flow never tested with real Stripe test keys |
+| Apple Sign-In | ✅ Done | Native SDK wired up (expo-apple-authentication) |
+| BookingDetail screen | P2 | Users can't tap bookings to view/cancel details |
+| Private booking from CourtDetailScreen | P2 | Slots shown but no "Book" action |
+
 ## Post-MVP Roadmap
 
 These features are explicitly deferred (per PRD):
@@ -165,12 +190,12 @@ These features are explicitly deferred (per PRD):
 | SMS Booking Reminders | High | Twilio integration ready (`src/sms/`), reply YES to confirm |
 | Dark Mode | Medium | User preference |
 | Multi-language (i18n) | Medium | Start with English, add Greek/Spanish |
-| Mobile App Polish | Medium | Complete booking flow with Stripe sheet |
 | Advanced Analytics | Low | Court utilization reports, revenue forecasts |
-| Rankings/Leaderboard | Low | Needs design work |
+| Rankings/Leaderboard | Low | "Coming Soon" placeholder on mobile, needs design |
 | Chat/Messaging | Low | Player-to-player communication |
 | Tournaments | Low | Tournament bracket system |
 | Push Notifications | Low | Booking reminders, game invites |
+| Phone-Based Account Linking | Low | When Apple "Hide My Email" user has existing email account, link via phone number match during signup instead of creating duplicate. Also useful for manual "Link Accounts" in profile settings |
 
 ---
 
@@ -224,6 +249,15 @@ cd backend && npm run build
 
 ## Changelog
 
+**2026-02-19:**
+- Mobile P0 fixes (6 issues): token validation, splash auto-login, location, mock user, joinEvent, success modal
+- BookingSuccessModal component (CreateGameScreen + MatchDetailScreen)
+- LeaderboardScreen "Coming Soon" with feature preview cards
+- Athens coordinates hardcoded for testing
+- Backend: trust proxy for ngrok/reverse proxy compatibility
+- Type fixes: AuthProvider + BookingType alignment with DB schema
+- Admin dashboard: mobile-friendly (375px min), sidebar hamburger overlay
+
 **2026-02-13:**
 - Dashboard UI/UX improvements (period selector, unified cards)
 - Fixed pricing calculation for variable duration bookings
@@ -243,4 +277,4 @@ cd backend && npm run build
 
 ---
 
-**Ready to launch!** 🚀
+**Admin dashboard ready to launch! Mobile app P0 fixes done, needs e2e payment test.**

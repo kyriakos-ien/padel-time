@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { createManualBooking, cancelBooking, updateBooking, checkInBooking, sendBookingReminder } from '../api/bookings';
+import { createManualBooking, cancelBooking, updateBooking, checkInBooking, sendBookingReminder, dismissCancellationAlert } from '../api/bookings';
 import { createCourt, updateCourt, deleteCourt } from '../api/courts';
 import { removeStaff, createStaffInvite, cancelStaffInvite, resendStaffInvite } from '../api/staff';
 import { createPlayer, updatePlayer, deletePlayer, importPlayers } from '../api/players';
@@ -279,6 +279,16 @@ export function useCancelClubOwnerInvite() {
     mutationFn: (userId: string) => cancelInvite(userId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['pending-invites'] });
+    },
+  });
+}
+
+export function useDismissCancellationAlert(clubId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (bookingId: string) => dismissCancellationAlert(clubId!, bookingId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cancellation-alerts', clubId] });
     },
   });
 }

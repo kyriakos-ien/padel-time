@@ -9,6 +9,7 @@ export { bookingsApi } from './bookings';
 export { eventsApi } from './events';
 export { userApi } from './user';
 export { matchResultsApi } from './matchResults';
+export { clubOwnerApi } from './clubOwner';
 
 // Types
 export * from './types';
@@ -20,6 +21,7 @@ import { bookingsApi } from './bookings';
 import { eventsApi } from './events';
 import { userApi } from './user';
 import { matchResultsApi } from './matchResults';
+import { clubOwnerApi } from './clubOwner';
 
 const api = {
     auth: authApi,
@@ -28,6 +30,7 @@ const api = {
     events: eventsApi,
     user: userApi,
     matchResults: matchResultsApi,
+    clubOwner: clubOwnerApi,
 };
 
 export default api;

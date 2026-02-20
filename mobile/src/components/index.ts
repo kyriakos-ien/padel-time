@@ -5,6 +5,7 @@ export { Avatar } from './Avatar';
 export { Badge, SkillBadge } from './Badge';
 export { Section } from './Section';
 export { PaymentCheckout } from './PaymentCheckout';
+export { BookingSuccessModal } from './BookingSuccessModal';
 export { CourtTeamSelector } from './CourtTeamSelector';
 export { SubmitScoreModal } from './SubmitScoreModal';
 export type { Team, Player, TeamSlot } from './CourtTeamSelector';

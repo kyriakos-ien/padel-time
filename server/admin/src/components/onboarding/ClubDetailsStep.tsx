@@ -4,7 +4,7 @@ import Button from '../ui/Button';
 import CountrySelect from '../ui/CountrySelect';
 import PhoneInput from '../ui/PhoneInput';
 import { useAuthStore } from '../../store/auth';
-import { isValidEmail, getPhoneError, isValidLatitude, isValidLongitude } from '../../utils/validation';
+import { isValidEmail, getPhoneError } from '../../utils/validation';
 import type { CreateClubData } from '../../types';
 import type { Country } from '../../utils/countries';
 
@@ -58,12 +58,6 @@ export default function ClubDetailsStep({ data, onUpdate, onNext }: ClubDetailsS
     if (!data.city?.trim()) newErrors.city = 'City is required';
     if (!data.postal_code?.trim()) newErrors.postal_code = 'Postal code is required';
     if (!data.country?.trim()) newErrors.country = 'Country is required';
-    if (data.latitude != null && !isValidLatitude(data.latitude)) {
-      newErrors.latitude = 'Latitude must be between -90 and 90';
-    }
-    if (data.longitude != null && !isValidLongitude(data.longitude)) {
-      newErrors.longitude = 'Longitude must be between -180 and 180';
-    }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;

@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, SafeAreaView, Pressable, Alert, Platform, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Constants from 'expo-constants';
-import * as AuthSession from 'expo-auth-session';
-import * as Crypto from 'expo-crypto';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import {
+  GoogleSignin,
+  isErrorWithCode,
+  statusCodes,
+} from '@react-native-google-signin/google-signin';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -20,8 +23,9 @@ interface WelcomeScreenProps {
 }
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
-  const { signInWithGoogle } = useAuth();
+  const { signInWithGoogle, signInWithApple } = useAuth();
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [isAppleLoading, setIsAppleLoading] = useState(false);
   const logoScale = useSharedValue(0.8);
   const logoOpacity = useSharedValue(0);
 
@@ -39,233 +43,125 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
   }));
 
   const handleAppleLogin = async () => {
-    // TODO: Implement Apple Sign In
-    Alert.alert('Coming Soon', 'Apple Sign-In will be available soon.');
+    if (Platform.OS !== 'ios') {
+      Alert.alert('Not Available', 'Apple Sign-In is only available on iOS devices.');
+      return;
+    }
+
+    try {
+      setIsAppleLoading(true);
+
+      const credential = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+      });
+
+      if (!credential.identityToken) {
+        Alert.alert('Sign In Error', 'No identity token received from Apple. Please try again.');
+        return;
+      }
+
+      // Apple only provides name on first sign-in, so capture it now
+      const userData = {
+        first_name: credential.fullName?.givenName || undefined,
+        last_name: credential.fullName?.familyName || undefined,
+      };
+
+      const result = await signInWithApple(credential.identityToken, userData);
+
+      if (!result.success) {
+        Alert.alert('Sign In Failed', result.error || 'Failed to sign in with Apple');
+        return;
+      }
+
+      if (result.requiresPhone) {
+        navigation.navigate('PhoneVerification', {
+          source: 'apple',
+          appleIdToken: credential.identityToken,
+          firstName: userData.first_name,
+          lastName: userData.last_name,
+        });
+        return;
+      }
+
+      // Existing user — go to main app
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'MainApp' }],
+      });
+    } catch (e: any) {
+      if (e.code === 'ERR_REQUEST_CANCELED') {
+        // User cancelled — no action needed
+        return;
+      }
+      console.error('Apple Sign-In error:', e);
+      Alert.alert('Sign In Error', e.message || 'An error occurred during Apple sign-in.');
+    } finally {
+      setIsAppleLoading(false);
+    }
   };
 
   const handleGoogleLogin = async () => {
     try {
       setIsGoogleLoading(true);
 
-      // NOTE: iOS OAuth clients don't support implicit flow (response_type=id_token)
-      // They require authorization code flow with PKCE, which needs backend changes
-      // For now, use Web client ID on all platforms (it works with implicit flow)
-      // TODO: Implement authorization code flow with PKCE for iOS/Android native clients
-      const clientId = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
-      
-      if (!clientId) {
-        Alert.alert(
-          'Configuration Error',
-          'Google Client ID is not configured. Please add EXPO_PUBLIC_GOOGLE_CLIENT_ID to your .env file.'
-        );
-        return; // finally block handles loading reset
-      }
-
-      const isExpoGo = Constants.appOwnership === 'expo';
-
-      // Configure redirect URI based on platform and environment
-      // For development builds, use localhost (Google Web client accepts this)
-      let redirectUri: string;
-      
-      // Get Expo username from environment variable or app config
-      const expoUsername = process.env.EXPO_PUBLIC_EXPO_USERNAME || Constants.expoConfig?.owner;
-      const appSlug = Constants.expoConfig?.slug || 'PadelTime';
-
-      if (!expoUsername) {
-        console.error('Missing EXPO_PUBLIC_EXPO_USERNAME environment variable');
-        Alert.alert('Configuration Error', 'Google Sign-In is not properly configured. Please contact support.');
-        return; // finally block handles loading reset
-      }
-
-      // Build redirect URI dynamically
-      redirectUri = `https://auth.expo.io/@${expoUsername}/${appSlug}`;
-
-      if (isExpoGo) {
-        console.log('Using Expo proxy URL for Expo Go');
-      } else {
-        console.log('Using Expo proxy URL for development build');
-        console.log('⚠️ Note: Make sure this URL is in Google Console');
-      }
-
-      console.log('=== Google OAuth Configuration ===');
-      console.log('Platform:', Platform.OS);
-      console.log('Redirect URI:', redirectUri);
-      console.log('Client ID:', clientId?.substring(0, 20) + '...');
-      console.log('Is Expo Go:', isExpoGo);
-      console.log('');
-      console.log('⚠️ IMPORTANT: Add this EXACT redirect URI to Google Console:');
-      console.log('   ', redirectUri);
-      console.log('⚠️ Using Web client ID (iOS/Android clients require authorization code flow)');
-      
-      // Generate nonce for OpenID Connect implicit flow (required by Google for security)
-      // The nonce prevents replay attacks and must be included in the ID token
-      const randomBytes = await Crypto.getRandomBytesAsync(32);
-      const nonce = Array.from(randomBytes)
-        .map(byte => byte.toString(16).padStart(2, '0'))
-        .join('');
-      
-      console.log('Generated nonce for OAuth request');
-
-      // Google OAuth2 discovery endpoints
-      const discovery: AuthSession.DiscoveryDocument = {
-        authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
-        tokenEndpoint: 'https://oauth2.googleapis.com/token',
-        revocationEndpoint: 'https://oauth2.googleapis.com/revoke',
-      };
-
-      // Create the auth request with nonce (required for id_token response type)
-      const request = new AuthSession.AuthRequest({
-        clientId: clientId,
-        scopes: ['openid', 'profile', 'email'],
-        responseType: AuthSession.ResponseType.IdToken,
-        redirectUri,
-        extraParams: {
-          nonce: nonce, // Required for implicit flow security
-        },
-        usePKCE: false, // Not compatible with implicit flow
+      // Configure GoogleSignin (safe to call multiple times, idempotent)
+      GoogleSignin.configure({
+        webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+        iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
+        scopes: ['profile', 'email'],
       });
 
-      // Prompt the user for authentication
-      console.log('Starting OAuth flow...');
-      console.log('OAuth Request Config:', {
-        clientId: clientId?.substring(0, 30) + '...',
-        redirectUri,
-        responseType: 'id_token',
-        hasNonce: true,
-        platform: Platform.OS,
+      await GoogleSignin.hasPlayServices();
+      const response = await GoogleSignin.signIn();
+
+      if (!response.data?.idToken) {
+        Alert.alert('Sign In Error', 'No ID token received from Google. Please try again.');
+        return;
+      }
+
+      const idToken = response.data.idToken;
+
+      // Send to backend for verification
+      const authResult = await signInWithGoogle(idToken);
+
+      if (!authResult.success) {
+        Alert.alert('Sign In Failed', authResult.error || 'Failed to sign in with Google');
+        return;
+      }
+
+      if (authResult.requiresPhone) {
+        navigation.navigate('PhoneVerification', {
+          source: 'google',
+          googleIdToken: idToken,
+          firstName: response.data?.user.givenName || undefined,
+          lastName: response.data?.user.familyName || undefined,
+        });
+        return;
+      }
+
+      // Existing user — go to main app
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'MainApp' }],
       });
-      
-      const result = await request.promptAsync(discovery);
-
-      console.log('Google Sign-In Result Type:', result.type);
-      
-      // Log full result for debugging
-      if (result.type === 'error') {
-        console.error('=== OAuth Error Details ===');
-        console.error('Error:', result.error);
-        console.error('Error Code:', result.error?.code);
-        console.error('Error Message:', result.error?.message);
-        console.error('Error Params:', result.params);
-        
-        // Check for specific Google OAuth errors
-        const errorParam = result.params?.error;
-        const errorDescription = result.params?.error_description;
-        
-        if (errorParam) {
-          console.error('Google OAuth Error Param:', errorParam);
-          console.error('Google OAuth Error Description:', errorDescription);
-        }
-      }
-
-      if (result.type === 'success') {
-        const { id_token, error, error_description } = result.params;
-
-        // Check for errors in the response params (some errors come in success response)
-        if (error) {
-          console.error('OAuth error in response:', error, error_description);
-          Alert.alert(
-            'Sign In Error',
-            error_description || error || 'An error occurred during Google sign-in'
-          );
-          return; // finally block handles loading reset
-        }
-
-        if (!id_token) {
-          console.error('No ID token in response. Params:', result.params);
-          Alert.alert(
-            'Sign In Error',
-            'No ID token received from Google. Please try again.'
-          );
-          return; // finally block handles loading reset
-        }
-
-        console.log('✅ Google ID Token received, length:', id_token.length);
-        
-        // Verify nonce in the ID token (security check)
-        try {
-          const tokenParts = id_token.split('.');
-          if (tokenParts.length === 3) {
-            const base64Url = tokenParts[1];
-            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-            const payload = JSON.parse(
-              decodeURIComponent(
-                atob(base64)
-                  .split('')
-                  .map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-                  .join('')
-              )
-            );
-            
-            // Verify nonce matches (security check)
-            if (payload.nonce !== nonce) {
-              console.error('⚠️ Nonce mismatch! Security check failed');
-              throw new Error('Security check failed: nonce mismatch');
-            }
-            
-            console.log('✅ Nonce verification passed');
-            console.log('Token payload:', {
-              sub: payload.sub,
-              email: payload.email,
-              aud: payload.aud?.substring(0, 20) + '...',
-            });
-          }
-        } catch (decodeError: any) {
-          console.warn('Could not verify nonce (continuing anyway):', decodeError?.message);
-          // Continue - backend will verify the token properly
-        }
-
-        // Send to backend for verification
-        console.log('Sending ID token to backend for verification...');
-        const authResult = await signInWithGoogle(id_token);
-
-        if (!authResult.success) {
-          console.error('❌ Authentication failed:', authResult.error);
-          Alert.alert('Sign In Failed', authResult.error || 'Failed to sign in with Google');
-          return; // finally block handles loading reset
-        }
-
-        // Handle new users who need phone verification
-        if (authResult.requiresPhone) {
-          console.log('✅ New user detected - navigating to phone verification');
-          try {
-            navigation.navigate('PhoneVerification', {
-              source: 'google',
-              googleIdToken: id_token,
-            });
-            console.log('✅ Successfully navigated to PhoneVerification');
-          } catch (navError) {
-            console.error('❌ Navigation error:', navError);
-            Alert.alert('Navigation Error', 'Failed to navigate. Please try again.');
-          }
-          return; // finally block handles loading reset
-        }
-
-        console.log('✅ Existing user - navigating to main app');
-        try {
-          // Existing user - navigate to main app
-          navigation.reset({
-            index: 0,
-            routes: [{ name: 'MainApp' }],
-          });
-          console.log('✅ Successfully navigated to MainApp');
-        } catch (navError) {
-          console.error('❌ Navigation error:', navError);
-          Alert.alert('Navigation Error', 'Failed to navigate. Please try again.');
-        }
-      } else if (result.type === 'error') {
-        console.error('❌ Google Sign-In Error:', result.error);
-        const errorParam = result.params?.error;
-        const errorDescription = result.params?.error_description;
-        const errorMessage = errorDescription || errorParam || result.error?.message || 'An error occurred during Google sign-in';
-        Alert.alert('Sign In Error', errorMessage);
-      } else if (result.type === 'dismiss') {
-        console.log('Google Sign-In dismissed by user');
-        // User dismissed the modal - no action needed
-      } else if (result.type === 'locked') {
-        Alert.alert('Sign In Locked', 'Please unlock your device and try again.');
-      }
     } catch (error: any) {
-      console.error('Google Sign-In Exception:', error);
+      if (isErrorWithCode(error)) {
+        switch (error.code) {
+          case statusCodes.SIGN_IN_CANCELLED:
+            // User cancelled — no action needed
+            return;
+          case statusCodes.IN_PROGRESS:
+            // Sign-in already in progress
+            return;
+          case statusCodes.PLAY_SERVICES_NOT_AVAILABLE:
+            Alert.alert('Error', 'Google Play Services is not available on this device.');
+            return;
+        }
+      }
+      console.error('Google Sign-In error:', error);
       Alert.alert(
         'Sign In Error',
         error.message || 'An error occurred during Google sign-in. Please try again.'
@@ -311,10 +207,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
       >
         <LoginButton
           icon="logo-apple"
-          label="Continue with Apple"
+          label={isAppleLoading ? "Signing in..." : "Continue with Apple"}
           onPress={handleAppleLogin}
           variant="dark"
           delay={500}
+          disabled={isAppleLoading}
         />
         <LoginButton
           icon="logo-google"

@@ -17,6 +17,19 @@ const slotsQuerySchema = z.object({
 });
 
 /**
+ * GET /clubs
+ * Get all active clubs (no geo filter)
+ */
+router.get('/clubs', asyncHandler(async (req, res) => {
+    const clubs = await discoveryService.getAllClubs();
+
+    res.json({
+        success: true,
+        clubs
+    });
+}));
+
+/**
  * GET /clubs/nearby
  * Find clubs within radius using PostGIS
  */
@@ -32,6 +45,30 @@ router.get('/clubs/nearby', asyncHandler(async (req, res) => {
     res.json({
         success: true,
         clubs
+    });
+}));
+
+/**
+ * GET /clubs/:id/availability
+ * Get dynamic slot availability for a club
+ */
+router.get('/clubs/:id/availability', asyncHandler(async (req, res) => {
+    const dateSchema = z.object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
+        duration: z.coerce.number().int().min(30).max(180),
+    });
+
+    const { date, duration } = dateSchema.parse(req.query);
+
+    const availability = await discoveryService.getClubAvailability(
+        req.params.id,
+        date,
+        duration
+    );
+
+    res.json({
+        success: true,
+        ...availability,
     });
 }));
 

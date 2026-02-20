@@ -400,8 +400,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerTitle: {
-    ...typography.body,
-    fontWeight: '600',
+    ...typography.h3,
     color: colors.text,
   },
   placeholder: {

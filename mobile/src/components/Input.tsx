@@ -65,15 +65,16 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     borderWidth: 1,
     borderColor: colors.border,
+    paddingVertical: spacing.md,
   },
   inputError: {
     borderColor: colors.error,
   },
   input: {
     flex: 1,
-    ...typography.body,
+    fontSize: 16,
     color: colors.text,
-    paddingVertical: spacing.md,
+    paddingVertical: 0,
     paddingHorizontal: spacing.md,
   },
   inputWithLeftIcon: {

@@ -75,19 +75,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
   const [upcomingMatches, setUpcomingMatches] = useState<UpcomingMatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Ref to store AbortController for cleanup
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const fetchData = useCallback(async (signal?: AbortSignal) => {
     try {
-      // Use default location (Athens center) if no location available
-      const lat = 37.9838;
-      const lng = 23.7275;
-
+      setError(null);
       const [clubs, events, userEvents, userBookings] = await Promise.all([
-        discoveryApi.getNearbyClubs({ lat, lng, radius_km: 20 }, { signal }),
-        eventsApi.getOpenEvents({ lat, lng, radius_km: 20 }, { signal }),
+        discoveryApi.getAllClubs(),
+        eventsApi.getOpenEvents({ }, { signal }),
         eventsApi.getMyEvents({ signal }).catch(() => []),
         bookingsApi.getUpcomingBookings({ signal }).catch(() => []),
       ]);
@@ -104,10 +102,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       const now = new Date();
       const upcoming: UpcomingMatch[] = [];
 
-      // Add private bookings (confirmed or pending payment, future only)
+      // Add private/manual bookings (confirmed or pending payment, future only)
       userBookings
         .filter((b: Booking) =>
-          b.type === 'PRIVATE' &&
+          (b.type === 'PRIVATE' || b.type === 'MANUAL') &&
           (b.status === 'CONFIRMED' || b.status === 'PENDING_PAYMENT') &&
           new Date(b.start_at) > now
         )
@@ -134,12 +132,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       });
 
       setUpcomingMatches(upcoming.slice(0, 5));
-    } catch (error: any) {
+    } catch (err: any) {
       // Ignore abort errors (expected when navigating away)
-      if (error.name === 'AbortError' || error.name === 'CanceledError') {
+      if (err.name === 'AbortError' || err.name === 'CanceledError') {
         return;
       }
-      console.error('Failed to fetch home data:', error);
+      console.error('Failed to fetch home data:', err);
+      setError('Failed to load data. Pull down to retry.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -181,6 +180,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       <SafeAreaView style={styles.container}>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (error && nearbyCourts.length === 0) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.errorContainer}>
+          <Ionicons name="cloud-offline-outline" size={48} color={colors.textTertiary} />
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity style={styles.retryButton} onPress={() => { setLoading(true); fetchData(); }}>
+            <Ionicons name="refresh" size={18} color={colors.primary} />
+            <Text style={styles.retryText}>Retry</Text>
+          </TouchableOpacity>
         </View>
       </SafeAreaView>
     );
@@ -250,8 +264,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
                   >
                     <View style={styles.matchHeader}>
                       <View style={styles.matchInfo}>
-                        <Text style={styles.matchTitle}>{booking.club?.name || 'Club'}</Text>
-                        <Text style={styles.matchSubtitle}>{booking.court?.name || 'Court'}</Text>
+                        <Text style={styles.matchTitle} numberOfLines={1}>{(booking as any).clubs?.name || booking.club?.name || 'Club'}</Text>
+                        <Text style={styles.matchSubtitle}>{(booking as any).courts?.name || booking.court?.name || 'Court'}</Text>
                         <View style={styles.matchTime}>
                           <Ionicons
                             name="time-outline"
@@ -275,7 +289,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
                           <Avatar name={user?.first_name || 'You'} size="small" />
                         </View>
                       </View>
-                      <Text style={styles.playerNames}>You</Text>
+                      <Text style={styles.playerNames} numberOfLines={1}>You</Text>
                     </View>
                   </Card>
                 );
@@ -304,7 +318,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
                   >
                     <View style={styles.matchHeader}>
                       <View style={styles.matchInfo}>
-                        <Text style={styles.matchTitle}>{event.club?.name || 'Club'}</Text>
+                        <Text style={styles.matchTitle} numberOfLines={1}>{event.club?.name || 'Club'}</Text>
                         <Text style={styles.matchSubtitle}>{event.court?.name || 'Court'}</Text>
                         <View style={styles.matchTime}>
                           <Ionicons
@@ -335,7 +349,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
                           </View>
                         ))}
                       </View>
-                      <Text style={styles.playerNames}>{playerNames || '4 players'}</Text>
+                      <Text style={styles.playerNames} numberOfLines={1}>{playerNames || '4 players'}</Text>
                     </View>
                   </Card>
                 );
@@ -349,12 +363,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
           title="Nearby Courts"
           actionLabel="View all"
           onAction={() => navigation.navigate('Courts')}
-          style={styles.section}
+          style={styles.courtsSection}
         >
           {nearbyCourts.length > 0 ? (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
+              style={styles.courtsScrollView}
               contentContainerStyle={styles.courtsScroll}
             >
               {nearbyCourts.map((club, index) => (
@@ -424,7 +439,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
                   {/* Header: Club name + Skill badge */}
                   <View style={styles.openMatchHeader}>
                     <View style={styles.openMatchInfo}>
-                      <Text style={styles.openMatchCourt}>{clubName}</Text>
+                      <Text style={styles.openMatchCourt} numberOfLines={1}>{clubName}</Text>
                       <View style={styles.openMatchMeta}>
                         <Ionicons
                           name="calendar-outline"
@@ -526,6 +541,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  errorContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xl,
+    gap: spacing.md,
+  },
+  errorText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.primaryLight + '20',
+    marginTop: spacing.sm,
+  },
+  retryText: {
+    ...typography.body,
+    color: colors.primary,
+    fontWeight: '600',
+  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -588,7 +630,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   matchCard: {
-    marginBottom: spacing.sm,
+    marginBottom: spacing.md,
   },
   matchHeader: {
     flexDirection: 'row',
@@ -680,12 +722,21 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     flex: 1,
   },
+  courtsSection: {
+    paddingHorizontal: spacing.lg,
+  },
+  courtsScrollView: {
+    marginHorizontal: -spacing.lg,
+  },
   courtsScroll: {
     gap: spacing.md,
+    paddingHorizontal: spacing.lg,
   },
   courtCard: {
     width: 160,
     padding: spacing.sm,
+    shadowOpacity: 0,
+    elevation: 0,
   },
   courtImage: {
     height: 80,

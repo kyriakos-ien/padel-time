@@ -18,8 +18,17 @@ export const colors = {
   borderLight: '#F1F5F9',
 
   success: '#10B981',
+  successLight: '#DCFCE7',
+  successDark: '#166534',
   warning: '#F59E0B',
+  warningLight: '#FEF3C7',
+  warningDark: '#92400E',
   error: '#EF4444',
+  errorLight: '#FEE2E2',
+  errorDark: '#991B1B',
+
+  accent: '#8B5CF6',
+  accentLight: '#8B5CF615',
 
   card: '#FFFFFF',
   shadow: '#000000',

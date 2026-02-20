@@ -397,17 +397,29 @@ export async function getLeaderboard(
 
 /**
  * Soft delete user account
+ * Nullifies email/phone to free up unique constraints for re-registration,
+ * and removes auth identities (Google/Apple) so they can be re-linked.
  */
 export async function deleteAccount(userId: string): Promise<void> {
     const { error } = await supabase
         .from('users')
-        .update({ deleted_at: new Date().toISOString() })
+        .update({
+            deleted_at: new Date().toISOString(),
+            email: null,
+            phone_number: null,
+        })
         .eq('id', userId);
 
     if (error) {
         logger.error('Failed to delete account', error);
         throw new BadRequestError('Failed to delete account');
     }
+
+    // Remove social login identities so they can be re-linked on new signup
+    await supabase
+        .from('user_auth_identities')
+        .delete()
+        .eq('user_id', userId);
 
     // Audit log
     await createAuditLog({

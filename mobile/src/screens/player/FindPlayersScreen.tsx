@@ -138,6 +138,7 @@ export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
   const [openMatches, setOpenMatches] = useState<GameEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const filters: { value: SkillLevel | 'all'; label: string }[] = [
     { value: 'all', label: 'All' },
@@ -150,10 +151,12 @@ export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
   // Fetch open matches from backend
   const fetchOpenMatches = useCallback(async () => {
     try {
+      setError(null);
       const events = await eventsApi.getOpenEvents();
       setOpenMatches(events);
     } catch (err) {
       console.error('Failed to fetch open matches:', err);
+      setError('Failed to load matches. Pull down to retry.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -296,6 +299,11 @@ export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
       </View>
 
       {/* Content */}
+      {loading ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      ) : (
       <ScrollView
         style={styles.content}
         showsVerticalScrollIndicator={false}
@@ -303,11 +311,14 @@ export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
         }
       >
-        {/* Loading State */}
-        {loading ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={colors.primary} />
-            <Text style={styles.loadingText}>Loading matches...</Text>
+        {error && openMatches.length === 0 ? (
+          <View style={styles.errorContainer}>
+            <Ionicons name="cloud-offline-outline" size={48} color={colors.textTertiary} />
+            <Text style={styles.errorText}>{error}</Text>
+            <TouchableOpacity style={styles.retryButton} onPress={() => { setLoading(true); fetchOpenMatches(); }}>
+              <Ionicons name="refresh" size={18} color={colors.primary} />
+              <Text style={styles.retryText}>Retry</Text>
+            </TouchableOpacity>
           </View>
         ) : activeTab === 'matches' ? (
           <>
@@ -342,7 +353,7 @@ export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
                   >
                     <View style={styles.matchHeader}>
                       <View style={styles.matchInfo}>
-                        <Text style={styles.matchCourt}>{clubName}</Text>
+                        <Text style={styles.matchCourt} numberOfLines={1}>{clubName}</Text>
                         <View style={styles.matchMeta}>
                           <Ionicons
                             name="calendar-outline"
@@ -456,6 +467,7 @@ export const FindPlayersScreen: React.FC<FindPlayersScreenProps> = ({
 
         <View style={styles.bottomPadding} />
       </ScrollView>
+      )}
 
       {/* FAB */}
       <TouchableOpacity style={styles.fab} onPress={handleCreateMatch}>
@@ -550,9 +562,36 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
   },
   loadingContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorContainer: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: spacing.xxl,
+    paddingHorizontal: spacing.xl,
+    gap: spacing.md,
+  },
+  errorText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.primaryLight + '20',
+    marginTop: spacing.sm,
+  },
+  retryText: {
+    ...typography.body,
+    color: colors.primary,
+    fontWeight: '600',
   },
   loadingText: {
     ...typography.bodySmall,
@@ -565,8 +604,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xxl,
   },
   emptyStateTitle: {
-    ...typography.body,
-    fontWeight: '600',
+    ...typography.h3,
     color: colors.text,
     marginTop: spacing.md,
   },

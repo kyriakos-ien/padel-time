@@ -6,7 +6,7 @@ export type Gender = 'MALE' | 'FEMALE';
 export type CourtType = 'INDOOR' | 'OUTDOOR';
 export type SportType = 'PADEL' | 'TENNIS';
 export type SlotStatus = 'AVAILABLE' | 'HELD' | 'RESERVED_PUBLIC' | 'BOOKED' | 'BLOCKED';
-export type BookingType = 'PRIVATE' | 'PUBLIC_EVENT';
+export type BookingType = 'PRIVATE' | 'PUBLIC_EVENT' | 'MANUAL';
 export type BookingStatus = 'PENDING_PAYMENT' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED' | 'REFUNDED';
 export type EventStatus = 'OPEN' | 'FULL' | 'CONFIRMED' | 'EXPIRED' | 'CANCELLED';
 export type GenderRule = 'MIXED' | 'SAME_GENDER';
@@ -47,6 +47,7 @@ export interface Club {
     city: string;
     country: string;
     timezone: string;
+    slot_durations?: number[]; // [60, 90, 120]
     is_active: boolean;
     created_at: string;
     updated_at: string;
@@ -196,4 +197,36 @@ export interface PaginatedResponse<T> {
     page: number;
     limit: number;
     hasMore: boolean;
+}
+
+// Club Availability (dynamic slot computation)
+export interface CourtAvailabilityInfo {
+    court_id: string;
+    court_name: string;
+    court_type: string;
+    available: boolean;
+    price_total: number | null;
+    currency: string | null;
+}
+
+export interface AvailabilitySlot {
+    start_at: string;
+    end_at: string;
+    time_label: string;
+    is_available: boolean;
+    available_courts: number;
+    total_courts: number;
+    min_price: number | null;
+    max_price: number | null;
+    currency: string | null;
+    courts: CourtAvailabilityInfo[];
+}
+
+export interface ClubAvailabilityResponse {
+    club_id: string;
+    date: string;
+    duration: number;
+    slot_durations: number[];
+    courts: Array<{ id: string; name: string; type: string }>;
+    slots: AvailabilitySlot[];
 }

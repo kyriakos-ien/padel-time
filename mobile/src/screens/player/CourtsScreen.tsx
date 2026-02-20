@@ -103,13 +103,13 @@ const DateBubble: React.FC<DateBubbleProps> = ({
   );
 };
 
-// Generate next 7 days
+// Generate next 14 days
 const getNextSevenDays = () => {
   const days = [];
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const today = new Date();
 
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 14; i++) {
     const date = new Date(today);
     date.setDate(today.getDate() + i);
     days.push({
@@ -122,13 +122,9 @@ const getNextSevenDays = () => {
   return days;
 };
 
-// Default region (Athens center)
-const DEFAULT_REGION = {
-  latitude: 37.9838,
-  longitude: 23.7275,
-  latitudeDelta: 0.15,
-  longitudeDelta: 0.15,
-};
+// Default coordinates (Athens center) as fallback
+const DEFAULT_LAT = 37.9838;
+const DEFAULT_LNG = 23.7275;
 
 export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -136,6 +132,7 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
   const [clubs, setClubs] = useState<Club[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [selectedClubId, setSelectedClubId] = useState<string | null>(null);
   const mapRef = useRef<MapView>(null);
@@ -144,14 +141,12 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
 
   const fetchClubs = useCallback(async () => {
     try {
-      // Use default location (Athens center)
-      const lat = 37.9838;
-      const lng = 23.7275;
-
-      const nearbyClubs = await discoveryApi.getNearbyClubs({ lat, lng, radius_km: 50 });
-      setClubs(nearbyClubs);
-    } catch (error) {
-      console.error('Failed to fetch clubs:', error);
+      setError(null);
+      const allClubs = await discoveryApi.getAllClubs();
+      setClubs(allClubs);
+    } catch (err) {
+      console.error('Failed to fetch clubs:', err);
+      setError('Failed to load courts. Pull down to retry.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -184,6 +179,24 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
       <SafeAreaView style={styles.container}>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (error && clubs.length === 0) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.header}>
+          <Text style={styles.title}>Find Courts</Text>
+        </View>
+        <View style={styles.errorContainer}>
+          <Ionicons name="cloud-offline-outline" size={48} color={colors.textTertiary} />
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity style={styles.retryButton} onPress={() => { setLoading(true); fetchClubs(); }}>
+            <Ionicons name="refresh" size={18} color={colors.primary} />
+            <Text style={styles.retryText}>Retry</Text>
+          </TouchableOpacity>
         </View>
       </SafeAreaView>
     );
@@ -270,7 +283,7 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
               <Card
                 key={club.id}
                 style={styles.courtCard}
-                onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
+                onPress={() => navigation.navigate('CourtDetail', { clubId: club.id, selectedDateIndex: selectedDateId })}
               >
                 {/* Court Image */}
                 <Image
@@ -328,7 +341,7 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
                     </View>
                     <TouchableOpacity
                       style={styles.viewButton}
-                      onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
+                      onPress={() => navigation.navigate('CourtDetail', { clubId: club.id, selectedDateIndex: selectedDateId })}
                     >
                       <Text style={styles.viewButtonText}>View Courts</Text>
                       <Ionicons name="chevron-forward" size={16} color={colors.primary} />
@@ -339,7 +352,7 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
             ))
           ) : (
             <View style={styles.emptyState}>
-              <Ionicons name="tennisball-outline" size={64} color={colors.textTertiary} />
+              <Ionicons name="tennisball-outline" size={48} color={colors.textTertiary} />
               <Text style={styles.emptyStateTitle}>No courts found</Text>
               <Text style={styles.emptyStateText}>
                 {searchQuery ? 'Try a different search term' : 'No courts available in your area'}
@@ -356,7 +369,12 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
             ref={mapRef}
             style={styles.map}
             provider={PROVIDER_DEFAULT}
-            initialRegion={DEFAULT_REGION}
+            initialRegion={{
+              latitude: DEFAULT_LAT,
+              longitude: DEFAULT_LNG,
+              latitudeDelta: 0.15,
+              longitudeDelta: 0.15,
+            }}
             showsUserLocation
             showsMyLocationButton
           >
@@ -382,7 +400,7 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
                   </View>
                   <Callout
                     tooltip
-                    onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
+                    onPress={() => navigation.navigate('CourtDetail', { clubId: club.id, selectedDateIndex: selectedDateId })}
                   >
                     <View style={styles.calloutContainer}>
                       <Text style={styles.calloutTitle}>{club.name}</Text>
@@ -417,7 +435,7 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
                 return (
                   <Card
                     style={styles.selectedClubCard}
-                    onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
+                    onPress={() => navigation.navigate('CourtDetail', { clubId: club.id, selectedDateIndex: selectedDateId })}
                   >
                     <View style={styles.selectedClubContent}>
                       <View style={styles.selectedClubInfo}>
@@ -445,7 +463,7 @@ export const CourtsScreen: React.FC<CourtsScreenProps> = ({ navigation }) => {
                       </View>
                       <TouchableOpacity
                         style={styles.selectedClubButton}
-                        onPress={() => navigation.navigate('CourtDetail', { clubId: club.id })}
+                        onPress={() => navigation.navigate('CourtDetail', { clubId: club.id, selectedDateIndex: selectedDateId })}
                       >
                         <Ionicons name="chevron-forward" size={24} color={colors.primary} />
                       </TouchableOpacity>
@@ -476,6 +494,33 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  errorContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xl,
+    gap: spacing.md,
+  },
+  errorText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.primaryLight + '20',
+    marginTop: spacing.sm,
+  },
+  retryText: {
+    ...typography.body,
+    color: colors.primary,
+    fontWeight: '600',
   },
   header: {
     flexDirection: 'row',
@@ -542,18 +587,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   dateCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.backgroundSecondary,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: 'transparent',
   },
   dateCircleActive: {
     backgroundColor: colors.primary,
-    borderColor: colors.primary,
   },
   dateDayNumber: {
     ...typography.body,
@@ -577,6 +618,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
     padding: 0,
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   courtImage: {
     height: 120,

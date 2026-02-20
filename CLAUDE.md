@@ -164,6 +164,8 @@ After completing any task, update [progress.txt](progress.txt) with:
 
 This enables session continuity.
 
+Always use Context7 MCP when I need library/API documentation, code generation, setup or configuration steps without me having to explicitly ask.
+
 This is a PadelTime project: a padel/tennis court booking platform with a React Native (Expo) mobile app frontend (TypeScript) and a Node.js backend with PostgreSQL/PostGIS. The admin dashboard is a separate React/TypeScript web app.
 
 Always check that database migrations are up to date before debugging data-related errors. Run `ls backend/migrations/` and compare against what's been applied. Unapplied migrations are a common root cause of crashes.

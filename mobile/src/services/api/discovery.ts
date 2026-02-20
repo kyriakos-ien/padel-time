@@ -1,5 +1,5 @@
 import apiClient from './client';
-import { Club, Court, CourtSlot } from './types';
+import { Club, Court, CourtSlot, ClubAvailabilityResponse } from './types';
 
 // Request types
 interface NearbyClubsParams {
@@ -20,6 +20,14 @@ interface ApiOptions {
 
 // Discovery API Service
 export const discoveryApi = {
+    /**
+     * Get all active clubs
+     */
+    async getAllClubs(): Promise<Club[]> {
+        const response = await apiClient.get<{ success: boolean; clubs: Club[] }>('/clubs');
+        return response.data.clubs || [];
+    },
+
     /**
      * Get nearby clubs using PostGIS geo search
      */
@@ -62,6 +70,21 @@ export const discoveryApi = {
             },
         });
         return response.data.slots || [];
+    },
+
+    /**
+     * Get dynamic slot availability for a club
+     */
+    async getClubAvailability(
+        clubId: string,
+        date: string,      // YYYY-MM-DD
+        duration: number    // minutes
+    ): Promise<ClubAvailabilityResponse> {
+        const response = await apiClient.get<{ success: boolean } & ClubAvailabilityResponse>(
+            `/clubs/${clubId}/availability`,
+            { params: { date, duration } }
+        );
+        return response.data;
     },
 
     /**

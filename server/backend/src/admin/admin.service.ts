@@ -131,15 +131,25 @@ export async function updateUser(
 }
 
 export async function deleteUser(userId: string, adminUserId: string): Promise<void> {
-    // Soft delete
+    // Soft delete — nullify email/phone to free unique constraints for re-registration
     const { error } = await supabase
         .from('users')
-        .update({ deleted_at: new Date().toISOString() })
+        .update({
+            deleted_at: new Date().toISOString(),
+            email: null,
+            phone_number: null,
+        })
         .eq('id', userId);
 
     if (error) {
         throw new BadRequestError(`Failed to delete user: ${error.message}`);
     }
+
+    // Remove social login identities so they can be re-linked on new signup
+    await supabase
+        .from('user_auth_identities')
+        .delete()
+        .eq('user_id', userId);
 
     await createAuditLog({
         actor_user_id: adminUserId,
