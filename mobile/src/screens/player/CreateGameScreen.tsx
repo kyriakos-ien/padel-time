@@ -15,8 +15,9 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
-import { Button, PaymentCheckout } from '../../components';
+import { Button, PaymentCheckout, BookingSuccessModal } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { useAuth } from '../../contexts/AuthContext';
 import { useBookings } from '../../contexts/BookingsContext';
 import { useEvents } from '../../contexts/EventsContext';
 
@@ -42,19 +43,12 @@ type MatchType = 'competitive' | 'friendly';
 type GenderOption = 'all' | 'mixed' | 'same';
 type GameVisibility = 'private' | 'open';
 
-// Mock user data - in real app this would come from user context/store
-const currentUser = {
-  id: 'current-user-id',
-  gender: 'male' as 'male' | 'female',
-  skillLevel: 'intermediate',
-  firstName: 'John',
-  lastName: 'Doe',
-};
-
 // Types for available slots passed from CourtDetailScreen
 interface AvailableSlotInfo {
-  slotId: string;
+  slotId?: string;
   courtId: string;
+  startAt?: string;
+  endAt?: string;
   price: number;
 }
 
@@ -79,11 +73,17 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
     time = '18:00',
     startAt,
     endAt,
+    duration = 90,
+    bookingType,
+    preselectedCourtId,
     availableSlots = [] as AvailableSlotInfo[],
     courts = [] as CourtInfo[],
     price = 24,
   } = route.params || {};
 
+  const isPrivateMode = bookingType === 'private';
+
+  const { user } = useAuth();
   const { createBooking } = useBookings();
   const { createEvent } = useEvents();
 
@@ -96,16 +96,25 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
       type: court.type === 'INDOOR' ? 'Indoor' : 'Outdoor',
       available: !!slotInfo,
       slotId: slotInfo?.slotId || null,
+      startAt: slotInfo?.startAt || startAt || null,
+      endAt: slotInfo?.endAt || endAt || null,
       price: slotInfo?.price || price,
     };
   });
 
-  // Find first available court
-  const firstAvailableCourt = courtOptions.find((c: { available: boolean }) => c.available) || courtOptions[0];
+  // Find first available court (prefer preselected)
+  const preselectedCourt = preselectedCourtId
+    ? courtOptions.find((c: { id: string; available: boolean }) => c.id === preselectedCourtId && c.available)
+    : undefined;
+  const firstAvailableCourt = preselectedCourt || courtOptions.find((c: { available: boolean }) => c.available) || courtOptions[0];
+
+  // Count available courts to decide whether to show court picker
+  const availableCourtCount = courtOptions.filter((c: { available: boolean }) => c.available).length;
+  const showCourtPicker = !isPrivateMode || availableCourtCount > 1;
 
   const [matchType, setMatchType] = useState<MatchType>('friendly');
   const [genderOption, setGenderOption] = useState<GenderOption>('all');
-  const [gameVisibility, setGameVisibility] = useState<GameVisibility>('open');
+  const [gameVisibility, setGameVisibility] = useState<GameVisibility>(isPrivateMode ? 'private' : 'open');
   const [selectedCourt, setSelectedCourt] = useState(firstAvailableCourt);
   const [racketsNeeded, setRacketsNeeded] = useState(0);
 
@@ -118,6 +127,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethodType | null>(null);
   const [savedCard, setSavedCard] = useState<SavedCard | null>(null);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
 
   // Ref to prevent duplicate payment requests (state updates are async, refs are immediate)
   const isPaymentInFlight = useRef(false);
@@ -181,17 +191,24 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   const getGenderLabel = (option: GenderOption) => {
     if (option === 'all') return 'All Players';
     if (option === 'mixed') return 'Mixed';
-    return currentUser.gender === 'male' ? 'Men Only' : 'Women Only';
+    return user?.gender?.toLowerCase() === 'male' ? 'Men Only' : 'Women Only';
   };
 
   const handleContinueToPayment = () => {
-    // Get the slotId from the selected court
-    const selectedSlotId = selectedCourt?.slotId;
-
-    if (!selectedSlotId) {
+    // Need either a slotId or court + time info
+    if (!selectedCourt?.available) {
       Alert.alert(
         'No Court Selected',
         'Please select an available court to continue.',
+        [{ text: 'OK' }]
+      );
+      return;
+    }
+
+    if (!selectedCourt.slotId && (!selectedCourt.startAt || !selectedCourt.endAt)) {
+      Alert.alert(
+        'Booking Error',
+        'Missing time information. Please go back and select a time slot.',
         [{ text: 'OK' }]
       );
       return;
@@ -221,8 +238,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
 
   // Shared function to create booking or event and get payment intent
   const initiatePayment = useCallback(async (): Promise<boolean> => {
-    const selectedSlotId = selectedCourt?.slotId;
-    if (!selectedSlotId) {
+    if (!selectedCourt?.available) {
       Alert.alert('Error', 'Please select a court first.');
       return false;
     }
@@ -247,20 +263,33 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
       let result;
       const totalAmount = Math.round(total * 100); // Convert to cents (rounded to avoid floating point issues)
 
+      // Build booking params: use slotId if available, otherwise court_id+times
+      const bookingParams: string | { court_id: string; start_at: string; end_at: string } =
+        selectedCourt.slotId
+          ? selectedCourt.slotId
+          : { court_id: selectedCourt.id, start_at: selectedCourt.startAt!, end_at: selectedCourt.endAt! };
+
       if (gameVisibility === 'private') {
         // Create private booking
-        result = await createBooking(selectedSlotId);
+        result = await createBooking(bookingParams);
       } else {
-        // Create public event
-        const genderRule = genderOption === 'same' ? 'SAME_GENDER' : 'MIXED';
-        const apiMatchType = matchType === 'competitive' ? 'COMPETITIVE' : 'FRIENDLY';
+        // Create public event — still needs slot_id for events API
+        const slotId = typeof bookingParams === 'string' ? bookingParams : null;
+        if (!slotId) {
+          // For open matches without a pre-existing slot, create as private for now
+          // TODO: update events API to support court_id+times
+          result = await createBooking(bookingParams);
+        } else {
+          const genderRule = genderOption === 'same' ? 'SAME_GENDER' : 'MIXED';
+          const apiMatchType = matchType === 'competitive' ? 'COMPETITIVE' : 'FRIENDLY';
 
-        result = await createEvent({
-          slot_id: selectedSlotId,
-          gender_rule: genderRule,
-          match_type: apiMatchType,
-          bring_partner: false,
-        });
+          result = await createEvent({
+            slot_id: slotId,
+            gender_rule: genderRule,
+            match_type: apiMatchType,
+            bring_partner: false,
+          });
+        }
       }
 
       if (result.success && result.clientSecret) {
@@ -312,18 +341,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
       setSelectedPaymentMethod('card');
     }
 
-    Alert.alert(
-      'Payment Successful!',
-      'Your booking has been confirmed.',
-      [
-        {
-          text: 'OK',
-          onPress: () => {
-            navigation.navigate('Home');
-          },
-        },
-      ]
-    );
+    setShowSuccessModal(true);
   };
 
   const handlePaymentError = (error: string) => {
@@ -355,7 +373,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
         >
           <Ionicons name="close" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Create Game</Text>
+        <Text style={styles.headerTitle}>{isPrivateMode ? 'Book Court' : 'Create Game'}</Text>
         <View style={styles.placeholder} />
       </View>
 
@@ -366,103 +384,105 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             <Ionicons name="tennisball" size={24} color={colors.primary} />
           </View>
           <View style={styles.summaryInfo}>
-            <Text style={styles.summaryCourtName}>{clubName}</Text>
+            <Text style={styles.summaryCourtName} numberOfLines={1}>{clubName}</Text>
             <Text style={styles.summaryDateTime}>
               {date} at {time}
             </Text>
           </View>
           <View style={styles.summaryPrice}>
             <Text style={styles.priceAmount}>{selectedCourtPrice}€</Text>
-            <Text style={styles.priceLabel}>/90min</Text>
+            <Text style={styles.priceLabel}>/{duration}min</Text>
           </View>
         </View>
 
-        {/* Game Type */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Game Type</Text>
-          <TouchableOpacity
-            style={[
-              styles.visibilityCard,
-              gameVisibility === 'open' && styles.visibilityCardActive,
-            ]}
-            onPress={() => setGameVisibility('open')}
-          >
-            <View style={styles.visibilityCardHeader}>
-              <View style={styles.visibilityIconContainer}>
-                <Ionicons
-                  name="globe-outline"
-                  size={22}
-                  color={gameVisibility === 'open' ? colors.primary : colors.textSecondary}
-                />
+        {/* Game Type — hidden in private mode (always private) */}
+        {!isPrivateMode && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Game Type</Text>
+            <TouchableOpacity
+              style={[
+                styles.visibilityCard,
+                gameVisibility === 'open' && styles.visibilityCardActive,
+              ]}
+              onPress={() => setGameVisibility('open')}
+            >
+              <View style={styles.visibilityCardHeader}>
+                <View style={styles.visibilityIconContainer}>
+                  <Ionicons
+                    name="globe-outline"
+                    size={22}
+                    color={gameVisibility === 'open' ? colors.primary : colors.textSecondary}
+                  />
+                </View>
+                <View style={styles.visibilityCardInfo}>
+                  <Text
+                    style={[
+                      styles.visibilityCardTitle,
+                      gameVisibility === 'open' && styles.visibilityCardTitleActive,
+                    ]}
+                  >
+                    Open Match
+                  </Text>
+                  <Text style={styles.visibilityCardDescription}>
+                    Find players to share the court and split the cost
+                  </Text>
+                </View>
+                <View style={styles.radioOuter}>
+                  {gameVisibility === 'open' && <View style={styles.radioInner} />}
+                </View>
               </View>
-              <View style={styles.visibilityCardInfo}>
-                <Text
-                  style={[
-                    styles.visibilityCardTitle,
-                    gameVisibility === 'open' && styles.visibilityCardTitleActive,
-                  ]}
-                >
-                  Open Match
-                </Text>
-                <Text style={styles.visibilityCardDescription}>
-                  Find players to share the court and split the cost
-                </Text>
-              </View>
-              <View style={styles.radioOuter}>
-                {gameVisibility === 'open' && <View style={styles.radioInner} />}
-              </View>
-            </View>
-            {gameVisibility === 'open' && (
-              <View style={styles.visibilityPriceInfo}>
-                <Text style={styles.visibilityPriceLabel}>Your share:</Text>
-                <Text style={styles.visibilityPriceValue}>{Math.ceil(selectedCourtPrice / 4)}€</Text>
-              </View>
-            )}
-          </TouchableOpacity>
+              {gameVisibility === 'open' && (
+                <View style={styles.visibilityPriceInfo}>
+                  <Text style={styles.visibilityPriceLabel}>Your share:</Text>
+                  <Text style={styles.visibilityPriceValue}>{Math.ceil(selectedCourtPrice / 4)}€</Text>
+                </View>
+              )}
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[
-              styles.visibilityCard,
-              gameVisibility === 'private' && styles.visibilityCardActive,
-            ]}
-            onPress={() => setGameVisibility('private')}
-          >
-            <View style={styles.visibilityCardHeader}>
-              <View style={styles.visibilityIconContainer}>
-                <Ionicons
-                  name="lock-closed-outline"
-                  size={22}
-                  color={gameVisibility === 'private' ? colors.primary : colors.textSecondary}
-                />
+            <TouchableOpacity
+              style={[
+                styles.visibilityCard,
+                gameVisibility === 'private' && styles.visibilityCardActive,
+              ]}
+              onPress={() => setGameVisibility('private')}
+            >
+              <View style={styles.visibilityCardHeader}>
+                <View style={styles.visibilityIconContainer}>
+                  <Ionicons
+                    name="lock-closed-outline"
+                    size={22}
+                    color={gameVisibility === 'private' ? colors.primary : colors.textSecondary}
+                  />
+                </View>
+                <View style={styles.visibilityCardInfo}>
+                  <Text
+                    style={[
+                      styles.visibilityCardTitle,
+                      gameVisibility === 'private' && styles.visibilityCardTitleActive,
+                    ]}
+                  >
+                    Private Booking
+                  </Text>
+                  <Text style={styles.visibilityCardDescription}>
+                    Book the entire court for yourself and invite friends
+                  </Text>
+                </View>
+                <View style={styles.radioOuter}>
+                  {gameVisibility === 'private' && <View style={styles.radioInner} />}
+                </View>
               </View>
-              <View style={styles.visibilityCardInfo}>
-                <Text
-                  style={[
-                    styles.visibilityCardTitle,
-                    gameVisibility === 'private' && styles.visibilityCardTitleActive,
-                  ]}
-                >
-                  Private Booking
-                </Text>
-                <Text style={styles.visibilityCardDescription}>
-                  Book the entire court for yourself and invite friends
-                </Text>
-              </View>
-              <View style={styles.radioOuter}>
-                {gameVisibility === 'private' && <View style={styles.radioInner} />}
-              </View>
-            </View>
-            {gameVisibility === 'private' && (
-              <View style={styles.visibilityPriceInfo}>
-                <Text style={styles.visibilityPriceLabel}>Full court:</Text>
-                <Text style={styles.visibilityPriceValue}>{selectedCourtPrice}€</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        </View>
+              {gameVisibility === 'private' && (
+                <View style={styles.visibilityPriceInfo}>
+                  <Text style={styles.visibilityPriceLabel}>Full court:</Text>
+                  <Text style={styles.visibilityPriceValue}>{selectedCourtPrice}€</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
 
-        {/* Court Selection */}
-        {courtOptions.length > 0 && (
+        {/* Court Selection — hidden in private mode with single court */}
+        {courtOptions.length > 0 && showCourtPicker && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Select Court</Text>
             <ScrollView
@@ -470,7 +490,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.courtScrollContent}
             >
-              {courtOptions.map((court: { id: string; name: string; type: string; available: boolean; slotId: string | null; price: number }) => (
+              {courtOptions.map((court: { id: string; name: string; type: string; available: boolean; slotId: string | null; startAt: string | null; endAt: string | null; price: number }) => (
                 <TouchableOpacity
                   key={court.id}
                   style={[
@@ -578,8 +598,8 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
           </View>
         )} */}
 
-        {/* Gender Selection - Only for Open Matches */}
-        {gameVisibility === 'open' && (
+        {/* Gender Selection - Only for Open Matches (hidden in private mode) */}
+        {gameVisibility === 'open' && !isPrivateMode && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Who Can Join</Text>
             <View style={styles.genderOptions}>
@@ -598,7 +618,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                         ? 'people'
                         : option === 'mixed'
                         ? 'male-female'
-                        : currentUser.gender === 'male'
+                        : user?.gender?.toLowerCase() === 'male'
                         ? 'male'
                         : 'female'
                     }
@@ -1041,6 +1061,20 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
           onError={handlePaymentError}
         />
       )}
+
+      {/* Booking Success Modal */}
+      <BookingSuccessModal
+        visible={showSuccessModal}
+        clubName={clubName}
+        courtName={selectedCourt?.name || 'Court'}
+        date={date}
+        time={time}
+        pricePaid={`${total}\u20AC`}
+        onGoHome={() => {
+          setShowSuccessModal(false);
+          navigation.navigate('Home');
+        }}
+      />
     </SafeAreaView>
   );
 };
@@ -1073,8 +1107,7 @@ const styles = StyleSheet.create({
     marginLeft: -spacing.sm,
   },
   headerTitle: {
-    ...typography.body,
-    fontWeight: '600',
+    ...typography.h3,
     color: colors.text,
   },
   placeholder: {

@@ -29,6 +29,9 @@ import smsRoutes from './sms/sms.controller';
 const app: Express = express();
 const PORT = process.env.PORT || 3000;
 
+// Trust proxies (ngrok, Fly.io, etc.) so express-rate-limit reads X-Forwarded-For correctly
+app.set('trust proxy', 1);
+
 // Middleware
 app.use(helmet());
 app.use(cors({

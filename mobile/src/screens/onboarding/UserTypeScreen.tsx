@@ -204,7 +204,7 @@ const styles = StyleSheet.create({
   option: {
     padding: spacing.lg,
     borderRadius: borderRadius.lg,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: colors.border,
     backgroundColor: colors.background,
   },

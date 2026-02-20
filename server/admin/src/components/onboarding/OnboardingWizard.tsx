@@ -26,8 +26,6 @@ export default function OnboardingWizard({ onComplete }: OnboardingWizardProps) 
   // Step data
   const [clubDetails, setClubDetails] = useState<Partial<CreateClubData>>({
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    latitude: 41.3851, // Default to Barcelona
-    longitude: 2.1734,
   });
   const [operatingHours, setOperatingHours] = useState<OnboardingHours[]>(DEFAULT_ONBOARDING_HOURS);
   const [courts, setCourts] = useState<OnboardingCourt[]>([]);

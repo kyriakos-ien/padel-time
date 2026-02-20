@@ -1,7 +1,7 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../constants/theme';
+import { colors, spacing, typography } from '../constants/theme';
 import {
   HomeScreen,
   FindPlayersScreen,
@@ -47,12 +47,12 @@ export const PlayerTabNavigator = () => {
         tabBarStyle: {
           backgroundColor: colors.background,
           borderTopColor: colors.border,
-          paddingTop: 4,
+          paddingTop: spacing.xs,
           height: 88,
           paddingBottom: 28,
         },
         tabBarLabelStyle: {
-          fontSize: 12,
+          fontSize: typography.caption.fontSize,
           fontWeight: '500',
         },
       })}

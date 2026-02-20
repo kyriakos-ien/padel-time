@@ -190,18 +190,19 @@ export function EventsProvider({ children }: EventsProviderProps) {
         setLoading(true);
         try {
             const response = await eventsApi.joinEvent(eventId, team);
-            // Update the event in local state
+            // Fetch the updated event since join endpoint doesn't return it
+            const updatedEvent = await eventsApi.getEvent(eventId);
             setState(prev => ({
                 ...prev,
-                currentEvent: response.event,
+                currentEvent: updatedEvent,
                 openEvents: prev.openEvents.map(e =>
-                    e.id === eventId ? response.event : e
+                    e.id === eventId ? updatedEvent : e
                 ),
                 isLoading: false,
             }));
             return {
                 success: true,
-                event: response.event,
+                event: updatedEvent,
                 clientSecret: response.payment.client_secret,
             };
         } catch (error: any) {

@@ -11,6 +11,9 @@ import {
   DollarSign,
   ArrowRight,
   ChevronDown,
+  AlertTriangle,
+  Phone,
+  X,
 } from 'lucide-react';
 import {
   BarChart,
@@ -28,8 +31,9 @@ import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import { StatCardSkeleton } from '../components/ui/Skeleton';
 import { useAuthStore } from '../store/auth';
-import { useDashboardStats, usePendingInvites } from '../hooks/queries';
+import { useDashboardStats, usePendingInvites, useCancellationAlerts } from '../hooks/queries';
 import { resendInvite } from '../api/admin';
+import { useDismissCancellationAlert } from '../hooks/mutations';
 import { toast } from '../store/toast';
 import { formatShortDate, formatTime } from '../utils/date';
 import { formatCurrency } from '../utils/format';
@@ -76,6 +80,8 @@ export default function DashboardPage() {
   const { data: stats, isLoading: loading } = useDashboardStats(club?.id, period);
   const { data: pendingData } = usePendingInvites(isAdmin);
   const pendingInvites = pendingData?.invites ?? [];
+  const { data: cancellationAlerts = [] } = useCancellationAlerts(club?.id);
+  const dismissAlertMutation = useDismissCancellationAlert(club?.id);
 
   const [resendingId, setResendingId] = useState<string | null>(null);
 
@@ -148,6 +154,46 @@ export default function DashboardPage() {
       <Header title="Dashboard" />
 
       <div className="p-3 sm:p-6">
+        {/* Cancellation Alerts */}
+        {cancellationAlerts.length > 0 && (
+          <div className="mb-6 space-y-3">
+            {cancellationAlerts.map((alert) => (
+              <div
+                key={alert.id}
+                className="flex items-start gap-3 p-4 bg-yellow-50 border border-yellow-200 rounded-lg"
+              >
+                <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-amber-800">
+                    {alert.customer_name || 'A player'} cancelled their booking
+                    {alert.court_name ? ` on ${alert.court_name}` : ''}
+                    {' '}({formatShortDate(alert.start_at)} at {formatTime(alert.start_at)})
+                  </p>
+                  {alert.customer_phone && (
+                    <div className="flex items-center gap-1.5 mt-1">
+                      <Phone className="w-3.5 h-3.5 text-amber-600" />
+                      <a
+                        href={`tel:${alert.customer_phone}`}
+                        className="text-sm text-amber-700 underline hover:text-amber-900"
+                      >
+                        {alert.customer_phone}
+                      </a>
+                      <span className="text-xs text-amber-600">— call to verify this was intended</span>
+                    </div>
+                  )}
+                </div>
+                <button
+                  onClick={() => dismissAlertMutation.mutate(alert.id)}
+                  className="flex-shrink-0 p-1 rounded hover:bg-yellow-100 transition-colors"
+                  title="Dismiss"
+                >
+                  <X className="w-4 h-4 text-amber-600" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Period Selector */}
         <div className="mb-6" ref={dropdownRef}>
           <div className="relative inline-block">

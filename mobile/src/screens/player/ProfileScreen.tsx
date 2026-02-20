@@ -900,7 +900,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
                   <Ionicons name="camera" size={14} color={colors.textInverse} />
                 </View>
               </TouchableOpacity>
-              <Text style={styles.userName}>
+              <Text style={styles.userName} numberOfLines={1}>
                 {userProfile ? `${userProfile.first_name} ${userProfile.last_name}` : user?.first_name ? `${user.first_name} ${user.last_name}` : 'User'}
               </Text>
               {(city || address) && (
@@ -1303,7 +1303,7 @@ const styles = StyleSheet.create({
   },
   section: {
     paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
+    marginBottom: spacing.lg,
   },
   preferenceGroup: {
     marginBottom: spacing.lg,

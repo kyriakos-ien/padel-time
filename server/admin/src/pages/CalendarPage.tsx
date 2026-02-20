@@ -139,6 +139,7 @@ export default function CalendarPage() {
       (b) => b.court_id === newCourtId &&
              b.id !== bookingId &&
              b.status !== 'CANCELLED' &&
+             b.status !== 'REFUNDED' &&
              b.status !== 'EXPIRED'
     );
     const newStartMinutes = parseInt(newTime.split(':')[0]) * 60 + parseInt(newTime.split(':')[1]);

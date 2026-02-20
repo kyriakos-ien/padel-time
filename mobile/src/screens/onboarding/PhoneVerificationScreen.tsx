@@ -6,8 +6,7 @@ import {
   SafeAreaView,
   TouchableOpacity,
   TextInput,
-  KeyboardAvoidingView,
-  Platform,
+  ScrollView,
   Pressable,
   Alert,
 } from 'react-native';
@@ -23,12 +22,14 @@ import Animated, {
   withSpring,
   Easing,
 } from 'react-native-reanimated';
-import { Button } from '../../components';
+import { Button, Input } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
 import { useAuth } from '../../contexts/AuthContext';
+import { Gender } from '../../services/api/types';
 
 interface PhoneVerificationScreenProps {
   navigation: any;
+  route: any;
 }
 
 type Step = 'phone' | 'otp';
@@ -69,15 +70,28 @@ const getDefaultCountryCode = (): string => {
 
 export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = ({
   navigation,
+  route,
 }) => {
-  const { sendOtp, completeEmailSignUp, pendingSignup, isLoading } = useAuth();
+  const { sendOtp, completeEmailSignUp, completeAppleSignUp, completeGoogleSignUp, pendingSignup, isLoading } = useAuth();
+
+  // Social sign-up params (passed from WelcomeScreen)
+  const source = route?.params?.source as 'apple' | 'google' | undefined;
+  const appleIdToken = route?.params?.appleIdToken as string | undefined;
+  const googleIdToken = route?.params?.googleIdToken as string | undefined;
+  const socialFirstName = route?.params?.firstName as string | undefined;
+  const socialLastName = route?.params?.lastName as string | undefined;
+  const isSocialSignup = source === 'apple' || source === 'google';
   const [step, setStep] = useState<Step>('phone');
+  const [gender, setGender] = useState<Gender | null>(null);
+  const [firstName, setFirstName] = useState(socialFirstName || '');
+  const [lastName, setLastName] = useState(socialLastName || '');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [countryCode, setCountryCode] = useState(() => getDefaultCountryCode());
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [resendTimer, setResendTimer] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const otpInputRefs = useRef<(TextInput | null)[]>([]);
+  const scrollViewRef = useRef<ScrollView>(null);
   const progressWidth = useSharedValue(0);
 
   useEffect(() => {
@@ -139,24 +153,46 @@ export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = (
     const fullPhone = getFullPhoneNumber();
     const otpCode = otp.join('');
 
-    // Check if we have pending signup data (new user flow)
-    if (pendingSignup) {
-      // Complete the email signup with phone verification
-      const result = await completeEmailSignUp({
+    let result: { success: boolean; error?: string };
+
+    if (source === 'apple' && appleIdToken) {
+      result = await completeAppleSignUp({
+        apple_id_token: appleIdToken,
+        phone_number: fullPhone,
+        otp_code: otpCode,
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        gender: gender!,
+      });
+    } else if (source === 'google' && googleIdToken) {
+      result = await completeGoogleSignUp({
+        google_id_token: googleIdToken,
+        phone_number: fullPhone,
+        otp_code: otpCode,
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        gender: gender!,
+      });
+    } else if (pendingSignup) {
+      // Complete email signup with phone verification
+      result = await completeEmailSignUp({
         phone_number: fullPhone,
         code: otpCode,
       });
-
-      if (result.success) {
-        navigation.navigate('MainApp');
-      } else {
-        setError(result.error || 'Failed to create account');
-        Alert.alert('Signup Failed', result.error || 'Failed to create account');
-      }
     } else {
-      // No pending signup - this shouldn't happen in the normal flow
       setError('No signup data found. Please start over.');
       Alert.alert('Error', 'No signup data found. Please start over.');
+      return;
+    }
+
+    if (result.success) {
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'MainApp' }],
+      });
+    } else {
+      setError(result.error || 'Failed to create account');
+      Alert.alert('Signup Failed', result.error || 'Failed to create account');
     }
   };
 
@@ -176,15 +212,12 @@ export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = (
     }
   };
 
-  const isPhoneValid = phoneNumber.length >= 10;
+  const isPhoneValid = phoneNumber.length >= 10
+    && (!isSocialSignup || (gender !== null && firstName.trim().length > 0 && lastName.trim().length > 0));
   const isOtpComplete = otp.every((digit) => digit !== '');
 
   return (
     <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.keyboardView}
-      >
         <Animated.View entering={FadeIn.duration(300)} style={styles.header}>
           <TouchableOpacity
             onPress={() => {
@@ -207,40 +240,123 @@ export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = (
           </View>
         </Animated.View>
 
-        <View style={styles.content}>
+        <ScrollView
+          ref={scrollViewRef}
+          style={styles.content}
+          contentContainerStyle={styles.contentInner}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          automaticallyAdjustKeyboardInsets
+        >
           {step === 'phone' ? (
             <>
               <Animated.Text
                 entering={FadeInDown.delay(100).duration(400).springify()}
                 style={styles.title}
               >
-                What's your phone number?
+                {isSocialSignup ? 'Complete your profile' : "What's your phone number?"}
               </Animated.Text>
               <Animated.Text
                 entering={FadeInDown.delay(200).duration(400).springify()}
                 style={styles.subtitle}
               >
-                We'll send you a verification code
+                {isSocialSignup
+                  ? 'We need a few more details to get you started'
+                  : "We'll send you a verification code"}
               </Animated.Text>
 
+              {isSocialSignup && (
+                <Animated.View
+                  entering={FadeInDown.delay(250).duration(400).springify()}
+                >
+                  <View style={styles.nameRow}>
+                    <View style={styles.nameInputWrapper}>
+                      <Input
+                        label="First Name"
+                        placeholder="First name"
+                        value={firstName}
+                        onChangeText={setFirstName}
+                        autoCapitalize="words"
+                      />
+                    </View>
+                    <View style={styles.nameInputWrapper}>
+                      <Input
+                        label="Last Name"
+                        placeholder="Last name"
+                        value={lastName}
+                        onChangeText={setLastName}
+                        autoCapitalize="words"
+                      />
+                    </View>
+                  </View>
+                  <Text style={styles.genderLabel}>Gender</Text>
+                  <View style={styles.genderButtons}>
+                    <TouchableOpacity
+                      style={[
+                        styles.genderButton,
+                        gender === 'MALE' && styles.genderButtonSelected,
+                      ]}
+                      onPress={() => setGender('MALE')}
+                    >
+                      <Ionicons
+                        name="male"
+                        size={24}
+                        color={gender === 'MALE' ? colors.primary : colors.textSecondary}
+                      />
+                      <Text
+                        style={[
+                          styles.genderButtonText,
+                          gender === 'MALE' && styles.genderButtonTextSelected,
+                        ]}
+                      >
+                        Male
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.genderButton,
+                        gender === 'FEMALE' && styles.genderButtonSelected,
+                      ]}
+                      onPress={() => setGender('FEMALE')}
+                    >
+                      <Ionicons
+                        name="female"
+                        size={24}
+                        color={gender === 'FEMALE' ? colors.primary : colors.textSecondary}
+                      />
+                      <Text
+                        style={[
+                          styles.genderButtonText,
+                          gender === 'FEMALE' && styles.genderButtonTextSelected,
+                        ]}
+                      >
+                        Female
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </Animated.View>
+              )}
+
               <Animated.View
-                entering={FadeInDown.delay(300).duration(400).springify()}
-                style={styles.phoneInputContainer}
+                entering={FadeInDown.delay(isSocialSignup ? 350 : 300).duration(400).springify()}
               >
-                <View style={styles.countryCode}>
-                  <Text style={styles.countryCodeText}>{countryCode}</Text>
-                  <Ionicons name="chevron-down" size={16} color={colors.textSecondary} />
+                {isSocialSignup && <Text style={styles.phoneLabel}>Phone Number</Text>}
+                <View style={styles.phoneInputContainer}>
+                  <View style={styles.countryCode}>
+                    <Text style={styles.countryCodeText}>{countryCode}</Text>
+                    <Ionicons name="chevron-down" size={16} color={colors.textSecondary} />
+                  </View>
+                  <TextInput
+                    style={styles.phoneInput}
+                    placeholder="Phone number"
+                    placeholderTextColor={colors.textTertiary}
+                    keyboardType="number-pad"
+                    value={phoneNumber}
+                    onChangeText={(text) => setPhoneNumber(text.replace(/[^0-9]/g, ''))}
+                    autoFocus={!isSocialSignup}
+                    maxLength={10}
+                  />
                 </View>
-                <TextInput
-                  style={styles.phoneInput}
-                  placeholder="Phone number"
-                  placeholderTextColor={colors.textTertiary}
-                  keyboardType="number-pad"
-                  value={phoneNumber}
-                  onChangeText={(text) => setPhoneNumber(text.replace(/[^0-9]/g, ''))}
-                  autoFocus
-                  maxLength={10}
-                />
               </Animated.View>
             </>
           ) : (
@@ -292,21 +408,21 @@ export const PhoneVerificationScreen: React.FC<PhoneVerificationScreenProps> = (
               </Animated.View>
             </>
           )}
-        </View>
 
-        <Animated.View
-          entering={FadeInUp.delay(500).duration(400).springify()}
-          style={styles.footer}
-        >
-          <Button
-            title={isLoading ? (step === 'phone' ? 'Sending...' : 'Verifying...') : (step === 'phone' ? 'Send Code' : 'Verify')}
-            onPress={step === 'phone' ? handleSendCode : handleVerify}
-            size="large"
-            style={styles.button}
-            disabled={step === 'phone' ? (!isPhoneValid || isLoading) : (!isOtpComplete || isLoading)}
-          />
-        </Animated.View>
-      </KeyboardAvoidingView>
+          <View style={styles.footerSpacer} />
+          <Animated.View
+            entering={FadeInUp.delay(500).duration(400).springify()}
+            style={styles.footer}
+          >
+            <Button
+              title={isLoading ? (step === 'phone' ? 'Sending...' : 'Verifying...') : (step === 'phone' ? 'Continue' : 'Verify')}
+              onPress={step === 'phone' ? handleSendCode : handleVerify}
+              size="large"
+              style={styles.button}
+              disabled={step === 'phone' ? (!isPhoneValid || isLoading) : (!isOtpComplete || isLoading)}
+            />
+          </Animated.View>
+        </ScrollView>
     </SafeAreaView>
   );
 };
@@ -367,7 +483,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  keyboardView: {
+  footerSpacer: {
     flex: 1,
   },
   header: {
@@ -402,6 +518,10 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: spacing.lg,
   },
+  contentInner: {
+    flexGrow: 1,
+    paddingBottom: spacing.xl,
+  },
   title: {
     ...typography.h2,
     color: colors.text,
@@ -411,6 +531,54 @@ const styles = StyleSheet.create({
     ...typography.body,
     color: colors.textSecondary,
     marginBottom: spacing.xl,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  nameInputWrapper: {
+    flex: 1,
+  },
+  genderLabel: {
+    ...typography.body,
+    color: colors.text,
+    fontWeight: '500',
+    marginBottom: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  genderButtons: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    marginBottom: spacing.lg,
+  },
+  genderButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.md,
+    borderRadius: borderRadius.md,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    gap: spacing.sm,
+  },
+  genderButtonSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryLight + '10',
+  },
+  genderButtonText: {
+    ...typography.body,
+    color: colors.textSecondary,
+  },
+  genderButtonTextSelected: {
+    color: colors.primary,
+    fontWeight: '600',
+  },
+  phoneLabel: {
+    ...typography.bodySmall,
+    fontWeight: '500',
+    color: colors.text,
+    marginBottom: spacing.xs,
   },
   phoneInputContainer: {
     flexDirection: 'row',
@@ -423,7 +591,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
     borderRadius: borderRadius.md,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.backgroundSecondary,
     gap: spacing.xs,
@@ -438,10 +606,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
     borderRadius: borderRadius.md,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.background,
-    ...typography.body,
+    backgroundColor: colors.backgroundSecondary,
+    fontSize: 16,
     color: colors.text,
   },
   otpContainer: {
@@ -480,7 +648,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   footer: {
-    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xl,
   },
   button: {

@@ -13,7 +13,7 @@ interface BookingsState {
 interface BookingsActions {
     fetchBookings: () => Promise<void>;
     fetchUpcomingBookings: () => Promise<void>;
-    createBooking: (slotId: string) => Promise<{
+    createBooking: (params: string | { court_id: string; start_at: string; end_at: string }) => Promise<{
         success: boolean;
         booking?: Booking;
         clientSecret?: string;
@@ -91,10 +91,10 @@ export function BookingsProvider({ children }: BookingsProviderProps) {
         }
     }, []);
 
-    const createBooking = useCallback(async (slotId: string) => {
+    const createBooking = useCallback(async (params: string | { court_id: string; start_at: string; end_at: string }) => {
         setLoading(true);
         try {
-            const response = await bookingsApi.createPrivateBooking(slotId);
+            const response = await bookingsApi.createPrivateBooking(params);
             setState(prev => ({
                 ...prev,
                 isLoading: false,

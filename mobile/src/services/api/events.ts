@@ -85,15 +85,13 @@ export const eventsApi = {
      * Join a public game
      * Validates: skill level match, gender rules, available slots
      */
-    async joinEvent(eventId: string, team: ParticipantTeam): Promise<{ success: boolean; event: GameEvent; payment: { client_secret: string; payment_intent_id: string } }> {
+    async joinEvent(eventId: string, team: ParticipantTeam): Promise<{ success: boolean; event: GameEvent | null; payment: { client_secret: string; payment_intent_id: string } }> {
         const response = await apiClient.post<JoinEventResponse>(`/events/${eventId}/join`, {
             team,
         } as JoinEventRequest);
-        // Transform backend response to frontend expected format
-        // Note: joinEvent returns participant, not event - we'll need to fetch the event separately if needed
         return {
             success: response.data.success,
-            event: {} as GameEvent, // Event not returned by join endpoint
+            event: null, // Join endpoint returns participant, not event
             payment: {
                 client_secret: response.data.payment_intent.client_secret,
                 payment_intent_id: response.data.payment_intent.id,

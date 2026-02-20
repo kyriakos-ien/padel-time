@@ -6,6 +6,7 @@ import { createAuditLog } from '../utils/audit';
 import { calculateSlotPrice } from '../payments/pricing.service';
 import { logger } from '../utils/logger';
 import { sendStaffInviteEmail } from '../email/email.service';
+import { geocodeAddress } from '../utils/geocoding';
 
 // ============================================
 // Club Management
@@ -20,8 +21,8 @@ interface CreateClubParams {
     country: string;
     postal_code: string;
     timezone: string;
-    latitude: number;
-    longitude: number;
+    latitude?: number;
+    longitude?: number;
     phone: string;
     email: string;
     website?: string | null;
@@ -31,7 +32,21 @@ interface CreateClubParams {
 }
 
 export async function createClub(params: CreateClubParams): Promise<Club> {
-    const locationWKT = `SRID=4326;POINT(${params.longitude} ${params.latitude})`;
+    let lat = params.latitude;
+    let lng = params.longitude;
+
+    // Auto-geocode from address if coordinates not provided
+    if (lat === undefined || lng === undefined) {
+        const geo = await geocodeAddress(params.address, params.city, params.country);
+        if (geo) {
+            lat = geo.latitude;
+            lng = geo.longitude;
+        } else {
+            throw new BadRequestError('Could not determine location from address. Please check the address or try again.');
+        }
+    }
+
+    const locationWKT = `SRID=4326;POINT(${lng} ${lat})`;
 
     const { data: club, error } = await supabase
         .from('clubs')
@@ -147,6 +162,16 @@ export async function updateClub(
     if (params.is_active !== undefined) updateData.is_active = params.is_active;
     if (params.latitude !== undefined && params.longitude !== undefined) {
         updateData.location = `SRID=4326;POINT(${params.longitude} ${params.latitude})`;
+    } else if (params.address !== undefined || params.city !== undefined || params.country !== undefined) {
+        // Re-geocode when address fields change without explicit coordinates
+        const current = await getClubById(clubId, ownerId);
+        const address = params.address ?? current.address;
+        const city = params.city ?? current.city;
+        const country = params.country ?? current.country;
+        const geo = await geocodeAddress(address, city, country);
+        if (geo) {
+            updateData.location = `SRID=4326;POINT(${geo.longitude} ${geo.latitude})`;
+        }
     }
 
     const { data: club, error } = await supabase
@@ -938,7 +963,7 @@ export async function updateBookingWithAccess(params: UpdateBookingParams): Prom
     if (params.status === 'CANCELLED') {
         const { data: updated, error: updateError } = await supabase
             .from('bookings')
-            .update({ status: 'CANCELLED', updated_at: new Date().toISOString() })
+            .update({ status: 'CANCELLED', cancelled_by: 'ADMIN', updated_at: new Date().toISOString() })
             .eq('id', params.bookingId)
             .select()
             .single();
@@ -1050,8 +1075,8 @@ export async function updateBookingWithAccess(params: UpdateBookingParams): Prom
             .from('court_slots')
             .select('id')
             .eq('court_id', newCourtId)
-            .eq('start_time', newStartAt.toISOString())
-            .eq('end_time', newEndAt.toISOString())
+            .eq('start_at', newStartAt.toISOString())
+            .eq('end_at', newEndAt.toISOString())
             .single();
 
         if (existingSlot) {
@@ -1214,6 +1239,18 @@ export async function updateClubWithAccess(
     if (params.is_active !== undefined) updateData.is_active = params.is_active;
     if (params.latitude !== undefined && params.longitude !== undefined) {
         updateData.location = `SRID=4326;POINT(${params.longitude} ${params.latitude})`;
+    } else if (params.address !== undefined || params.city !== undefined || params.country !== undefined) {
+        // Re-geocode when address fields change without explicit coordinates
+        // Fetch current club data to fill in unchanged fields
+        const current = await getClubByIdWithAccess(clubId);
+        const address = params.address ?? current.address;
+        const city = params.city ?? current.city;
+        const country = params.country ?? current.country;
+        const geo = await geocodeAddress(address, city, country);
+        if (geo) {
+            updateData.location = `SRID=4326;POINT(${geo.longitude} ${geo.latitude})`;
+        }
+        // If geocoding fails on update, we just keep the old coordinates (non-blocking)
     }
 
     const { data: club, error } = await supabase
@@ -3194,4 +3231,78 @@ export async function completeSetup(clubId: string): Promise<Club> {
     logger.info(`Club setup completed: ${club.name} (${clubId})`);
 
     return club;
+}
+
+/**
+ * Get user-initiated cancellation alerts for a club
+ * Returns bookings where cancelled_by='USER' and admin_dismissed_at IS NULL
+ */
+export async function getCancellationAlerts(clubId: string) {
+    const { data: bookings, error } = await supabase
+        .from('bookings')
+        .select(`
+            *,
+            clubs:club_id(name),
+            courts:court_id(name)
+        `)
+        .eq('club_id', clubId)
+        .eq('cancelled_by', 'USER')
+        .is('admin_dismissed_at', null)
+        .in('status', ['CANCELLED', 'REFUNDED'])
+        .order('updated_at', { ascending: false });
+
+    if (error) {
+        logger.error('Failed to fetch cancellation alerts', error);
+        return [];
+    }
+
+    // Enrich with guest phone if available
+    const enriched = await Promise.all((bookings || []).map(async (booking: any) => {
+        let customerPhone: string | null = null;
+        let customerName: string | null = null;
+
+        if (booking.guest_id) {
+            const { data: guest } = await supabase
+                .from('club_guests')
+                .select('name, phone')
+                .eq('id', booking.guest_id)
+                .single();
+            customerPhone = guest?.phone || null;
+            customerName = guest?.name || null;
+        } else if (booking.user_id) {
+            const { data: user } = await supabase
+                .from('users')
+                .select('first_name, last_name, phone_number')
+                .eq('id', booking.user_id)
+                .single();
+            customerPhone = user?.phone_number || null;
+            customerName = user ? `${user.first_name} ${user.last_name}` : null;
+        }
+
+        return {
+            ...booking,
+            customer_name: customerName,
+            customer_phone: customerPhone,
+            court_name: booking.courts?.name || null,
+        };
+    }));
+
+    return enriched;
+}
+
+/**
+ * Dismiss a cancellation alert
+ */
+export async function dismissCancellationAlert(clubId: string, bookingId: string) {
+    const { error } = await supabase
+        .from('bookings')
+        .update({ admin_dismissed_at: new Date().toISOString() })
+        .eq('id', bookingId)
+        .eq('club_id', clubId)
+        .eq('cancelled_by', 'USER');
+
+    if (error) {
+        logger.error('Failed to dismiss cancellation alert', error);
+        throw new BadRequestError('Failed to dismiss alert');
+    }
 }

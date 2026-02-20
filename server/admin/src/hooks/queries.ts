@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { getCourts } from '../api/courts';
 import { getOperatingHours, getClubDetails, getPricingRules } from '../api/settings';
-import { getCalendarBookings, getDashboardStats } from '../api/bookings';
+import { getCalendarBookings, getDashboardStats, getCancellationAlerts } from '../api/bookings';
 import { getStaff, getStaffInvites } from '../api/staff';
 import { getPlayers } from '../api/players';
 import { getRevenue, getPayouts, type RevenueParams } from '../api/revenue';
@@ -192,5 +192,18 @@ export function useAdminStats() {
     queryKey: ['admin-stats'],
     queryFn: () => getPlatformStats(),
     ...ADMIN_CACHE,
+  });
+}
+
+// ============================================
+// Cancellation Alerts
+// ============================================
+
+export function useCancellationAlerts(clubId: string | undefined) {
+  return useQuery({
+    queryKey: ['cancellation-alerts', clubId],
+    queryFn: () => getCancellationAlerts(clubId!),
+    enabled: !!clubId,
+    ...VOLATILE_CACHE,
   });
 }

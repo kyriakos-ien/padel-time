@@ -1,7 +1,8 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../constants/theme';
+import { colors, spacing, typography } from '../constants/theme';
+import { ClubOwnerProvider } from '../contexts/ClubOwnerContext';
 import {
   DashboardScreen,
   ManageCourtsScreen,
@@ -13,6 +14,7 @@ const Tab = createBottomTabNavigator();
 
 export const CourtOwnerTabNavigator = () => {
   return (
+    <ClubOwnerProvider>
     <Tab.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
@@ -43,12 +45,12 @@ export const CourtOwnerTabNavigator = () => {
         tabBarStyle: {
           backgroundColor: colors.background,
           borderTopColor: colors.border,
-          paddingTop: 4,
+          paddingTop: spacing.xs,
           height: 88,
           paddingBottom: 28,
         },
         tabBarLabelStyle: {
-          fontSize: 12,
+          fontSize: typography.caption.fontSize,
           fontWeight: '500',
         },
       })}
@@ -59,14 +61,14 @@ export const CourtOwnerTabNavigator = () => {
         options={{ tabBarLabel: 'Dashboard' }}
       />
       <Tab.Screen
-        name="ManageCourts"
-        component={ManageCourtsScreen}
-        options={{ tabBarLabel: 'Courts' }}
-      />
-      <Tab.Screen
         name="Bookings"
         component={BookingsScreen}
         options={{ tabBarLabel: 'Bookings' }}
+      />
+      <Tab.Screen
+        name="ManageCourts"
+        component={ManageCourtsScreen}
+        options={{ tabBarLabel: 'Courts' }}
       />
       <Tab.Screen
         name="Settings"
@@ -74,5 +76,6 @@ export const CourtOwnerTabNavigator = () => {
         options={{ tabBarLabel: 'Settings' }}
       />
     </Tab.Navigator>
+    </ClubOwnerProvider>
   );
 };

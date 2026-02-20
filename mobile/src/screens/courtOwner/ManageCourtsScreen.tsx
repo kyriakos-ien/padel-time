@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,181 +6,330 @@ import {
   SafeAreaView,
   ScrollView,
   TouchableOpacity,
-  Image,
+  ActivityIndicator,
+  RefreshControl,
+  Alert,
+  Modal,
+  TextInput,
 } from 'react-native';
-
-// Padel court images for display
-const PADEL_COURT_IMAGES = [
-  'https://dynamic-media-cdn.tripadvisor.com/media/photo-o/28/0e/dc/10/padel-courts.jpg?w=900&h=500&s=1',
-  'https://cdn.prod.website-files.com/639778ab6f2e51ed2139df9a/67a332d3e877fbf6f80399c1_6602c529afcd4a8bc0f24bd4_club-de-padel-comprar-pistas-mejorset.webp',
-  'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQSwB1MedNsh4NjgZ8s13EONynmzShnTw75lQ&s',
-];
 import { Ionicons } from '@expo/vector-icons';
-import { Card, Badge, Button } from '../../components';
+import { Card, Badge } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { useClubOwner } from '../../contexts/ClubOwnerContext';
+import { clubOwnerApi, getErrorMessage } from '../../services/api';
+import type { ClubOwnerCourt } from '../../services/api/clubOwner';
 
 interface ManageCourtsScreenProps {
   navigation: any;
 }
 
-// Mock data
-const courts = [
-  {
-    id: '1',
-    name: 'Court 1',
-    type: 'Indoor',
-    sport: 'PADEL' as const,
-    status: 'active',
-    pricePerHour: 24,
-    todayBookings: 8,
-    rating: 4.8,
-  },
-  {
-    id: '2',
-    name: 'Court 2',
-    type: 'Indoor',
-    sport: 'PADEL' as const,
-    status: 'active',
-    pricePerHour: 24,
-    todayBookings: 6,
-    rating: 4.7,
-  },
-  {
-    id: '3',
-    name: 'Court 3',
-    type: 'Outdoor',
-    sport: 'TENNIS' as const,
-    status: 'maintenance',
-    pricePerHour: 20,
-    todayBookings: 0,
-    rating: 4.5,
-  },
-  {
-    id: '4',
-    name: 'Court 4',
-    type: 'Outdoor',
-    sport: 'PADEL' as const,
-    status: 'active',
-    pricePerHour: 20,
-    todayBookings: 5,
-    rating: 4.6,
-  },
-];
-
 export const ManageCourtsScreen: React.FC<ManageCourtsScreenProps> = ({
   navigation,
 }) => {
+  const { clubId, loading: clubLoading } = useClubOwner();
+  const [courts, setCourts] = useState<ClubOwnerCourt[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [newCourtName, setNewCourtName] = useState('');
+  const [newCourtType, setNewCourtType] = useState<'INDOOR' | 'OUTDOOR'>('INDOOR');
+  const [newCourtSport, setNewCourtSport] = useState<'PADEL' | 'TENNIS'>('PADEL');
+  const [creating, setCreating] = useState(false);
+
+  const fetchCourts = useCallback(async (signal?: AbortSignal) => {
+    if (!clubId) return;
+    try {
+      const data = await clubOwnerApi.getCourts(clubId, { signal });
+      setCourts(data);
+      setError(null);
+    } catch (err: any) {
+      if (err?.name === 'CanceledError' || signal?.aborted) return;
+      setError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [clubId]);
+
+  useEffect(() => {
+    if (!clubId) return;
+    const controller = new AbortController();
+    setLoading(true);
+    fetchCourts(controller.signal);
+    return () => controller.abort();
+  }, [clubId, fetchCourts]);
+
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchCourts();
+  }, [fetchCourts]);
+
+  const handleToggleActive = async (court: ClubOwnerCourt) => {
+    if (!clubId) return;
+    const newActive = !court.is_active;
+    try {
+      const updated = await clubOwnerApi.updateCourt(clubId, court.id, { is_active: newActive });
+      setCourts(prev => prev.map(c => c.id === court.id ? updated : c));
+    } catch (err: any) {
+      Alert.alert('Error', getErrorMessage(err));
+    }
+  };
+
+  const handleCreateCourt = async () => {
+    if (!clubId || !newCourtName.trim()) return;
+    setCreating(true);
+    try {
+      const court = await clubOwnerApi.createCourt(clubId, {
+        name: newCourtName.trim(),
+        type: newCourtType,
+        sport: newCourtSport,
+      });
+      setCourts(prev => [...prev, court]);
+      setShowAddModal(false);
+      setNewCourtName('');
+    } catch (err: any) {
+      Alert.alert('Error', getErrorMessage(err));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleDeleteCourt = (court: ClubOwnerCourt) => {
+    if (!clubId) return;
+    Alert.alert(
+      'Delete Court',
+      `Are you sure you want to delete "${court.name}"?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await clubOwnerApi.deleteCourt(clubId, court.id);
+              setCourts(prev => prev.filter(c => c.id !== court.id));
+            } catch (err: any) {
+              Alert.alert('Error', getErrorMessage(err));
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  if (clubLoading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!clubId) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.centered}>
+          <Ionicons name="alert-circle-outline" size={48} color={colors.textTertiary} />
+          <Text style={styles.errorText}>No club found</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const activeCourts = courts.filter(c => c.is_active);
+  const inactiveCourts = courts.filter(c => !c.is_active);
+
   return (
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.title}>Manage Courts</Text>
-        <TouchableOpacity style={styles.addButton}>
+        <TouchableOpacity style={styles.addButton} onPress={() => setShowAddModal(true)}>
           <Ionicons name="add" size={24} color={colors.textInverse} />
         </TouchableOpacity>
       </View>
 
-      {/* Summary */}
-      <View style={styles.summary}>
-        <View style={styles.summaryItem}>
-          <Text style={styles.summaryValue}>{courts.length}</Text>
-          <Text style={styles.summaryLabel}>Total Courts</Text>
+      {loading && !refreshing ? (
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={colors.primary} />
         </View>
-        <View style={styles.summaryDivider} />
-        <View style={styles.summaryItem}>
-          <Text style={styles.summaryValue}>
-            {courts.filter((c) => c.status === 'active').length}
-          </Text>
-          <Text style={styles.summaryLabel}>Active</Text>
+      ) : error && courts.length === 0 ? (
+        <View style={styles.centered}>
+          <Ionicons name="alert-circle-outline" size={48} color={colors.textTertiary} />
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity style={styles.retryButton} onPress={handleRefresh}>
+            <Text style={styles.retryText}>Retry</Text>
+          </TouchableOpacity>
         </View>
-        <View style={styles.summaryDivider} />
-        <View style={styles.summaryItem}>
-          <Text style={styles.summaryValue}>
-            {courts.filter((c) => c.status === 'maintenance').length}
-          </Text>
-          <Text style={styles.summaryLabel}>Maintenance</Text>
-        </View>
-      </View>
-
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        {courts.map((court, index) => (
-          <Card key={court.id} style={styles.courtCard} onPress={() => {}}>
-            <View style={styles.courtHeader}>
-              <Image
-                source={{ uri: PADEL_COURT_IMAGES[index % PADEL_COURT_IMAGES.length] }}
-                style={styles.courtImage}
-                resizeMode="cover"
-              />
-              <View style={styles.courtInfo}>
-                <View style={styles.courtNameRow}>
-                  <Text style={styles.courtName}>{court.name}</Text>
-                  <Badge
-                    label={court.sport === 'PADEL' ? 'Padel' : 'Tennis'}
-                    variant={court.sport === 'PADEL' ? 'success' : 'warning'}
-                    size="small"
-                  />
-                  <Badge
-                    label={court.type}
-                    variant={court.type === 'Indoor' ? 'primary' : 'default'}
-                    size="small"
-                  />
-                </View>
-                <View style={styles.courtMeta}>
-                  <View style={styles.courtRating}>
-                    <Ionicons name="star" size={14} color="#FBBF24" />
-                    <Text style={styles.ratingText}>{court.rating}</Text>
-                  </View>
-                  <Text style={styles.metaDivider}>|</Text>
-                  <Text style={styles.priceText}>{court.pricePerHour}/hr</Text>
-                </View>
-              </View>
-              <View
-                style={[
-                  styles.statusIndicator,
-                  court.status === 'active'
-                    ? styles.statusActive
-                    : styles.statusMaintenance,
-                ]}
-              />
+      ) : (
+        <ScrollView
+          style={styles.content}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+          }
+        >
+          {/* Summary */}
+          <View style={styles.summary}>
+            <View style={styles.summaryItem}>
+              <Text style={styles.summaryValue}>{courts.length}</Text>
+              <Text style={styles.summaryLabel}>Total Courts</Text>
             </View>
-
-            <View style={styles.courtStats}>
-              <View style={styles.statItem}>
-                <Text style={styles.statValue}>{court.todayBookings}</Text>
-                <Text style={styles.statLabel}>Today</Text>
-              </View>
-              <View style={styles.courtActions}>
-                <TouchableOpacity style={styles.actionButton}>
-                  <Ionicons name="create-outline" size={20} color={colors.primary} />
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.actionButton}>
-                  <Ionicons name="time-outline" size={20} color={colors.textSecondary} />
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.actionButton}>
-                  <Ionicons
-                    name="ellipsis-horizontal"
-                    size={20}
-                    color={colors.textSecondary}
-                  />
-                </TouchableOpacity>
-              </View>
+            <View style={styles.summaryDivider} />
+            <View style={styles.summaryItem}>
+              <Text style={styles.summaryValue}>{activeCourts.length}</Text>
+              <Text style={styles.summaryLabel}>Active</Text>
             </View>
-          </Card>
-        ))}
-
-        {/* Add Court Card */}
-        <TouchableOpacity style={styles.addCourtCard}>
-          <View style={styles.addCourtIcon}>
-            <Ionicons name="add" size={32} color={colors.primary} />
+            <View style={styles.summaryDivider} />
+            <View style={styles.summaryItem}>
+              <Text style={styles.summaryValue}>{inactiveCourts.length}</Text>
+              <Text style={styles.summaryLabel}>Inactive</Text>
+            </View>
           </View>
-          <Text style={styles.addCourtText}>Add New Court</Text>
-          <Text style={styles.addCourtSubtext}>
-            Expand your venue with additional courts
-          </Text>
-        </TouchableOpacity>
 
-        <View style={styles.bottomPadding} />
-      </ScrollView>
+          {courts.map((court) => (
+            <Card key={court.id} style={styles.courtCard}>
+              <View style={styles.courtHeader}>
+                <View style={styles.courtIcon}>
+                  <Ionicons
+                    name={court.sport === 'PADEL' ? 'tennisball' : 'tennisball-outline'}
+                    size={24}
+                    color={colors.primary}
+                  />
+                </View>
+                <View style={styles.courtInfo}>
+                  <View style={styles.courtNameRow}>
+                    <Text style={styles.courtName}>{court.name}</Text>
+                    <Badge
+                      label={court.sport === 'PADEL' ? 'Padel' : 'Tennis'}
+                      variant={court.sport === 'PADEL' ? 'success' : 'warning'}
+                      size="small"
+                    />
+                    <Badge
+                      label={court.type === 'INDOOR' ? 'Indoor' : 'Outdoor'}
+                      variant={court.type === 'INDOOR' ? 'primary' : 'default'}
+                      size="small"
+                    />
+                  </View>
+                </View>
+                <View
+                  style={[
+                    styles.statusIndicator,
+                    court.is_active ? styles.statusActive : styles.statusInactive,
+                  ]}
+                />
+              </View>
+
+              <View style={styles.courtActions}>
+                <Text style={[styles.statusLabel, { color: court.is_active ? colors.success : colors.textTertiary }]}>
+                  {court.is_active ? 'Active' : 'Inactive'}
+                </Text>
+                <View style={styles.actionButtons}>
+                  <TouchableOpacity
+                    style={styles.actionButton}
+                    onPress={() => handleToggleActive(court)}
+                  >
+                    <Ionicons
+                      name={court.is_active ? 'pause-outline' : 'play-outline'}
+                      size={20}
+                      color={court.is_active ? colors.warning : colors.success}
+                    />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.actionButton}
+                    onPress={() => handleDeleteCourt(court)}
+                  >
+                    <Ionicons name="trash-outline" size={20} color={colors.error} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </Card>
+          ))}
+
+          {/* Add Court Card */}
+          <TouchableOpacity style={styles.addCourtCard} onPress={() => setShowAddModal(true)}>
+            <View style={styles.addCourtIcon}>
+              <Ionicons name="add" size={32} color={colors.primary} />
+            </View>
+            <Text style={styles.addCourtText}>Add New Court</Text>
+            <Text style={styles.addCourtSubtext}>
+              Expand your venue with additional courts
+            </Text>
+          </TouchableOpacity>
+
+          <View style={styles.bottomPadding} />
+        </ScrollView>
+      )}
+
+      {/* Add Court Modal */}
+      <Modal visible={showAddModal} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Add New Court</Text>
+              <TouchableOpacity onPress={() => setShowAddModal(false)}>
+                <Ionicons name="close" size={24} color={colors.text} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.inputLabel}>Court Name</Text>
+            <TextInput
+              style={styles.input}
+              value={newCourtName}
+              onChangeText={setNewCourtName}
+              placeholder="e.g., Court 5"
+              placeholderTextColor={colors.textTertiary}
+            />
+
+            <Text style={styles.inputLabel}>Type</Text>
+            <View style={styles.toggleRow}>
+              <TouchableOpacity
+                style={[styles.toggleButton, newCourtType === 'INDOOR' && styles.toggleActive]}
+                onPress={() => setNewCourtType('INDOOR')}
+              >
+                <Text style={[styles.toggleText, newCourtType === 'INDOOR' && styles.toggleTextActive]}>Indoor</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.toggleButton, newCourtType === 'OUTDOOR' && styles.toggleActive]}
+                onPress={() => setNewCourtType('OUTDOOR')}
+              >
+                <Text style={[styles.toggleText, newCourtType === 'OUTDOOR' && styles.toggleTextActive]}>Outdoor</Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.inputLabel}>Sport</Text>
+            <View style={styles.toggleRow}>
+              <TouchableOpacity
+                style={[styles.toggleButton, newCourtSport === 'PADEL' && styles.toggleActive]}
+                onPress={() => setNewCourtSport('PADEL')}
+              >
+                <Text style={[styles.toggleText, newCourtSport === 'PADEL' && styles.toggleTextActive]}>Padel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.toggleButton, newCourtSport === 'TENNIS' && styles.toggleActive]}
+                onPress={() => setNewCourtSport('TENNIS')}
+              >
+                <Text style={[styles.toggleText, newCourtSport === 'TENNIS' && styles.toggleTextActive]}>Tennis</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.createButton, (!newCourtName.trim() || creating) && styles.createButtonDisabled]}
+              onPress={handleCreateCourt}
+              disabled={!newCourtName.trim() || creating}
+            >
+              {creating ? (
+                <ActivityIndicator color={colors.textInverse} />
+              ) : (
+                <Text style={styles.createButtonText}>Create Court</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -189,6 +338,30 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  centered: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  errorText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    marginTop: spacing.md,
+    textAlign: 'center',
+  },
+  retryButton: {
+    marginTop: spacing.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.primary,
+  },
+  retryText: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.textInverse,
   },
   header: {
     flexDirection: 'row',
@@ -212,7 +385,6 @@ const styles = StyleSheet.create({
   },
   summary: {
     flexDirection: 'row',
-    marginHorizontal: spacing.lg,
     backgroundColor: colors.backgroundSecondary,
     borderRadius: borderRadius.md,
     padding: spacing.md,
@@ -243,13 +415,16 @@ const styles = StyleSheet.create({
   },
   courtHeader: {
     flexDirection: 'row',
+    alignItems: 'center',
     marginBottom: spacing.md,
   },
-  courtImage: {
-    width: 56,
-    height: 56,
+  courtIcon: {
+    width: 48,
+    height: 48,
     borderRadius: borderRadius.md,
-    backgroundColor: colors.backgroundTertiary,
+    backgroundColor: colors.primaryLight + '15',
+    alignItems: 'center',
+    justifyContent: 'center',
     marginRight: spacing.md,
   },
   courtInfo: {
@@ -260,36 +435,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginBottom: spacing.xs,
+    flexWrap: 'wrap',
   },
   courtName: {
     ...typography.body,
     fontWeight: '600',
     color: colors.text,
-  },
-  courtMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  courtRating: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  ratingText: {
-    ...typography.bodySmall,
-    color: colors.text,
-    fontWeight: '500',
-  },
-  metaDivider: {
-    ...typography.bodySmall,
-    color: colors.textTertiary,
-    marginHorizontal: spacing.sm,
-  },
-  priceText: {
-    ...typography.bodySmall,
-    color: colors.primary,
-    fontWeight: '500',
   },
   statusIndicator: {
     width: 12,
@@ -299,10 +450,10 @@ const styles = StyleSheet.create({
   statusActive: {
     backgroundColor: colors.success,
   },
-  statusMaintenance: {
-    backgroundColor: colors.warning,
+  statusInactive: {
+    backgroundColor: colors.textTertiary,
   },
-  courtStats: {
+  courtActions: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -310,20 +461,11 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.borderLight,
   },
-  statItem: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: spacing.xs,
-  },
-  statValue: {
-    ...typography.h3,
-    color: colors.text,
-  },
-  statLabel: {
+  statusLabel: {
     ...typography.bodySmall,
-    color: colors.textSecondary,
+    fontWeight: '500',
   },
-  courtActions: {
+  actionButtons: {
     flexDirection: 'row',
     gap: spacing.xs,
   },
@@ -367,5 +509,84 @@ const styles = StyleSheet.create({
   },
   bottomPadding: {
     height: spacing.xxl,
+  },
+  // Modal styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: colors.background,
+    borderTopLeftRadius: borderRadius.xl,
+    borderTopRightRadius: borderRadius.xl,
+    padding: spacing.lg,
+    paddingBottom: spacing.xxl,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.lg,
+  },
+  modalTitle: {
+    ...typography.h3,
+    color: colors.text,
+  },
+  inputLabel: {
+    ...typography.bodySmall,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginBottom: spacing.xs,
+    marginTop: spacing.md,
+  },
+  input: {
+    backgroundColor: colors.backgroundSecondary,
+    borderRadius: borderRadius.md,
+    padding: spacing.md,
+    ...typography.body,
+    color: colors.text,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  toggleButton: {
+    flex: 1,
+    paddingVertical: spacing.sm,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.backgroundSecondary,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+  },
+  toggleActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  toggleText: {
+    ...typography.body,
+    fontWeight: '500',
+    color: colors.textSecondary,
+  },
+  toggleTextActive: {
+    color: colors.textInverse,
+  },
+  createButton: {
+    marginTop: spacing.xl,
+    backgroundColor: colors.primary,
+    borderRadius: borderRadius.md,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+  },
+  createButtonDisabled: {
+    opacity: 0.5,
+  },
+  createButtonText: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.textInverse,
   },
 });

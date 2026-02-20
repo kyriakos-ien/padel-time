@@ -129,7 +129,8 @@ export const FriendsScreen: React.FC<FriendsScreenProps> = ({ navigation }) => {
         {filteredFriends.length === 0 && (
           <View style={styles.emptyState}>
             <Ionicons name="people-outline" size={48} color={colors.textTertiary} />
-            <Text style={styles.emptyStateText}>No friends found</Text>
+            <Text style={styles.emptyStateTitle}>No friends found</Text>
+            <Text style={styles.emptyStateText}>Add friends to see them here</Text>
           </View>
         )}
 
@@ -160,8 +161,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerTitle: {
-    ...typography.body,
-    fontWeight: '600',
+    ...typography.h3,
     color: colors.text,
   },
   placeholder: {
@@ -246,10 +246,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: spacing.xxl,
   },
-  emptyStateText: {
-    ...typography.body,
-    color: colors.textSecondary,
+  emptyStateTitle: {
+    ...typography.h3,
+    color: colors.text,
     marginTop: spacing.md,
+  },
+  emptyStateText: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
+    marginTop: spacing.xs,
   },
   bottomPadding: {
     height: spacing.xxl,

@@ -11,11 +11,11 @@ import {
   RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Button, Avatar, SkillBadge, PaymentCheckout } from '../../components';
+import { Button, Avatar, SkillBadge, PaymentCheckout, BookingSuccessModal } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
 import { eventsApi } from '../../services/api/events';
 import { bookingsApi } from '../../services/api/bookings';
-import { GameEvent, Booking, ParticipantTeam } from '../../services/api/types';
+import { GameEvent, Booking, BookingStatus, ParticipantTeam } from '../../services/api/types';
 import { useAuth } from '../../contexts/AuthContext';
 
 interface MatchDetailScreenProps {
@@ -87,6 +87,7 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
   const [paymentIntentId, setPaymentIntentId] = useState<string | null>(null);
   const [paymentAmount, setPaymentAmount] = useState(0);
   const [selectedTeam, setSelectedTeam] = useState<ParticipantTeam | null>(null);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
 
   // Ref to prevent duplicate join requests (state updates are async, refs are immediate)
   const isJoinInFlight = useRef(false);
@@ -241,11 +242,7 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
       }
     }
 
-    Alert.alert(
-      'Success!',
-      'You have joined the match.',
-      [{ text: 'OK', onPress: () => fetchData() }]
-    );
+    setShowSuccessModal(true);
   };
 
   const handlePaymentError = (errorMsg: string) => {
@@ -323,6 +320,53 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
     );
   };
 
+  const headerTitle = isEvent ? 'Match Details' : 'Booking Details';
+
+  // Handle cancel booking (private bookings)
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  const handleCancelBooking = () => {
+    if (!booking) return;
+
+    const startTime = new Date(booking.start_at);
+    const now = new Date();
+    const hoursUntilStart = (startTime.getTime() - now.getTime()) / (1000 * 60 * 60);
+    const refundEligible = hoursUntilStart >= 24;
+
+    Alert.alert(
+      'Cancel Booking',
+      refundEligible
+        ? 'You will receive a full refund since the booking is more than 24 hours away.'
+        : 'No refund will be issued since the booking is less than 24 hours away. Are you sure?',
+      [
+        { text: 'Keep Booking', style: 'cancel' },
+        {
+          text: 'Cancel Booking',
+          style: 'destructive',
+          onPress: async () => {
+            setIsCancelling(true);
+            try {
+              const result = await bookingsApi.cancelBooking(booking.id);
+              if (result.success) {
+                Alert.alert(
+                  'Booking Cancelled',
+                  result.refund_amount
+                    ? `You will be refunded €${(result.refund_amount / 100).toFixed(2)}`
+                    : 'Your booking has been cancelled.',
+                  [{ text: 'OK', onPress: () => navigation.goBack() }]
+                );
+              }
+            } catch (err: any) {
+              Alert.alert('Error', err.response?.data?.error?.message || 'Failed to cancel booking');
+            } finally {
+              setIsCancelling(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   // Loading state
   if (loading) {
     return (
@@ -331,12 +375,12 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
           <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
             <Ionicons name="arrow-back" size={24} color={colors.text} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Match Details</Text>
+          <Text style={styles.headerTitle}>{headerTitle}</Text>
           <View style={styles.placeholder} />
         </View>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.loadingText}>Loading match details...</Text>
+          <Text style={styles.loadingText}>Loading details...</Text>
         </View>
       </SafeAreaView>
     );
@@ -350,7 +394,7 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
           <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
             <Ionicons name="arrow-back" size={24} color={colors.text} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Match Details</Text>
+          <Text style={styles.headerTitle}>{headerTitle}</Text>
           <View style={styles.placeholder} />
         </View>
         <View style={styles.errorContainer}>
@@ -363,8 +407,8 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
   }
 
   // Get display data - handle both 'club'/'court' and 'clubs'/'courts' (Supabase relation aliasing)
-  const club = (event as any)?.clubs || event?.club || booking?.club;
-  const court = (event as any)?.courts || event?.court || booking?.court;
+  const club = (event as any)?.clubs || event?.club || (booking as any)?.clubs || booking?.club;
+  const court = (event as any)?.courts || event?.court || (booking as any)?.courts || booking?.court;
   const clubName = club?.name || 'Club';
   const courtName = court?.name || 'Court';
   const clubAddress = `${club?.address || ''}, ${club?.city || ''}`.replace(/^, |, $/g, '');
@@ -378,6 +422,33 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
   const matchType = event?.match_type === 'COMPETITIVE' ? 'Competitive' : 'Friendly';
   const genderRule = event?.gender_rule === 'MIXED' ? 'Mixed' : 'Same Gender';
 
+  // Booking status helpers
+  const bookingStatus = booking?.status;
+  const canCancelBooking = bookingStatus === 'CONFIRMED' || bookingStatus === 'PENDING_PAYMENT';
+  const isBookingTerminal = bookingStatus === 'CANCELLED' || bookingStatus === 'REFUNDED' || bookingStatus === 'EXPIRED';
+
+  const getStatusColor = (status?: BookingStatus) => {
+    switch (status) {
+      case 'CONFIRMED': return colors.secondary;
+      case 'PENDING_PAYMENT': return colors.warning || '#F59E0B';
+      case 'CANCELLED': return colors.error;
+      case 'REFUNDED': return colors.error;
+      case 'EXPIRED': return colors.textTertiary;
+      default: return colors.textSecondary;
+    }
+  };
+
+  const getStatusLabel = (status?: BookingStatus) => {
+    switch (status) {
+      case 'CONFIRMED': return 'Confirmed';
+      case 'PENDING_PAYMENT': return 'Pending Payment';
+      case 'CANCELLED': return 'Cancelled';
+      case 'REFUNDED': return 'Refunded';
+      case 'EXPIRED': return 'Expired';
+      default: return status || '';
+    }
+  };
+
   return (
     <SafeAreaView style={styles.container}>
       {/* Header */}
@@ -385,7 +456,7 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Match Details</Text>
+        <Text style={styles.headerTitle}>{headerTitle}</Text>
         <TouchableOpacity style={styles.shareButton}>
           <Ionicons name="share-outline" size={24} color={colors.text} />
         </TouchableOpacity>
@@ -407,7 +478,7 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
               </View>
             </View>
             <View style={styles.matchInfo}>
-              <Text style={styles.courtName}>{clubName}</Text>
+              <Text style={styles.courtName} numberOfLines={1}>{clubName}</Text>
               <Text style={styles.courtSubtitle}>{courtName}</Text>
               <View style={styles.locationRow}>
                 <Ionicons name="location-outline" size={14} color={colors.textSecondary} />
@@ -433,8 +504,17 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
           )}
 
           {!isEvent && (
-            <View style={styles.privateTagContainer}>
-              <Text style={styles.privateTagText}>Private Booking</Text>
+            <View style={styles.tagsRow}>
+              <View style={styles.privateTagContainer}>
+                <Text style={styles.privateTagText}>Private Booking</Text>
+              </View>
+              {bookingStatus && (
+                <View style={[styles.statusTag, { backgroundColor: getStatusColor(bookingStatus) + '20' }]}>
+                  <Text style={[styles.statusTagText, { color: getStatusColor(bookingStatus) }]}>
+                    {getStatusLabel(bookingStatus)}
+                  </Text>
+                </View>
+              )}
             </View>
           )}
         </View>
@@ -642,6 +722,18 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
           </View>
         )}
 
+        {/* Cancel option for private bookings */}
+        {!isEvent && booking && canCancelBooking && (
+          <View style={styles.section}>
+            <TouchableOpacity style={styles.cancelLink} onPress={handleCancelBooking} disabled={isCancelling}>
+              <Ionicons name="close-circle-outline" size={20} color={colors.error} />
+              <Text style={styles.cancelLinkText}>
+                {isCancelling ? 'Cancelling...' : 'Cancel this booking'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         <View style={styles.bottomPadding} />
       </ScrollView>
 
@@ -667,6 +759,38 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
           <View style={styles.joinedIndicator}>
             <Ionicons name="checkmark-circle" size={24} color={colors.secondary} />
             <Text style={styles.joinedText}>You're in this match</Text>
+          </View>
+        </View>
+      )}
+
+      {/* Bottom bar for private bookings - active */}
+      {!isEvent && booking && canCancelBooking && (
+        <View style={styles.bottomAction}>
+          <View style={styles.priceInfo}>
+            <Text style={styles.priceAmount}>{(priceTotal / 100).toFixed(0)}€</Text>
+            <Text style={styles.priceLabel}> total</Text>
+          </View>
+          <Button
+            title={isCancelling ? 'Cancelling...' : 'Cancel Booking'}
+            onPress={handleCancelBooking}
+            style={styles.cancelBookingButton}
+            disabled={isCancelling}
+          />
+        </View>
+      )}
+
+      {/* Bottom bar for private bookings - terminal status */}
+      {!isEvent && booking && isBookingTerminal && (
+        <View style={styles.bottomAction}>
+          <View style={styles.joinedIndicator}>
+            <Ionicons
+              name={bookingStatus === 'REFUNDED' ? 'cash-outline' : 'close-circle'}
+              size={24}
+              color={getStatusColor(bookingStatus)}
+            />
+            <Text style={[styles.joinedText, { color: getStatusColor(bookingStatus) }]}>
+              {getStatusLabel(bookingStatus)}
+            </Text>
           </View>
         </View>
       )}
@@ -794,6 +918,24 @@ export const MatchDetailScreen: React.FC<MatchDetailScreenProps> = ({
           onCancel={handlePaymentCancel}
         />
       )}
+
+      {/* Booking Success Modal */}
+      <BookingSuccessModal
+        visible={showSuccessModal}
+        clubName={clubName}
+        courtName={courtName}
+        date={startAt ? formatMatchDate(startAt) : ''}
+        time={startAt ? formatMatchTime(startAt) : ''}
+        pricePaid={`${(paymentAmount / 100).toFixed(2)}\u20AC`}
+        onViewBooking={() => {
+          setShowSuccessModal(false);
+          fetchData();
+        }}
+        onGoHome={() => {
+          setShowSuccessModal(false);
+          navigation.navigate('Home');
+        }}
+      />
     </SafeAreaView>
   );
 };
@@ -819,8 +961,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerTitle: {
-    ...typography.body,
-    fontWeight: '600',
+    ...typography.h3,
     color: colors.text,
   },
   shareButton: {
@@ -956,12 +1097,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
     borderRadius: borderRadius.full,
-    alignSelf: 'flex-start',
   },
   privateTagText: {
     ...typography.caption,
     color: colors.textSecondary,
     fontWeight: '500',
+  },
+  statusTag: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: borderRadius.full,
+  },
+  statusTagText: {
+    ...typography.caption,
+    fontWeight: '600',
   },
   section: {
     paddingHorizontal: spacing.lg,
@@ -1207,6 +1356,10 @@ const styles = StyleSheet.create({
   },
   joinButton: {
     minWidth: 140,
+  },
+  cancelBookingButton: {
+    minWidth: 140,
+    backgroundColor: colors.error,
   },
   joinedIndicator: {
     flex: 1,

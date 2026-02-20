@@ -189,8 +189,8 @@ export interface CreateClubData {
   country: string;
   postal_code: string;
   timezone: string;
-  latitude: number;
-  longitude: number;
+  latitude?: number;
+  longitude?: number;
   phone: string;
   email: string;
   website?: string;

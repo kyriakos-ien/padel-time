@@ -15,7 +15,7 @@ export type ParticipantTeam = 'TEAM1' | 'TEAM2';
 export type MatchType = 'COMPETITIVE' | 'FRIENDLY';
 export type MatchResultStatus = 'DRAFT' | 'SUBMITTED' | 'CONFIRMED' | 'DISPUTED';
 export type PayoutStatus = 'PENDING' | 'PAID' | 'FAILED';
-export type AuthProvider = 'PHONE' | 'APPLE' | 'GOOGLE';
+export type AuthProvider = 'PHONE' | 'APPLE' | 'GOOGLE' | 'EMAIL';
 
 export interface User {
     id: string;

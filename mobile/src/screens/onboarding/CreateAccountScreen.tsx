@@ -71,7 +71,7 @@ export const CreateAccountScreen: React.FC<CreateAccountScreenProps> = ({
         </View>
       </View>
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView style={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Create your account</Text>
         <Text style={styles.subtitle}>
           Join the PadelTime community today

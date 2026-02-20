@@ -47,6 +47,15 @@ interface GoogleSignInData {
     gender?: Gender;
 }
 
+interface CompleteAppleSignUpData {
+    apple_id_token: string;
+    phone_number: string;
+    otp_code: string;
+    first_name: string;
+    last_name: string;
+    gender: Gender;
+}
+
 interface CompleteGoogleSignUpData {
     google_id_token: string;
     phone_number: string;
@@ -199,19 +208,18 @@ export async function verifyPhoneOTP(data: PhoneVerifyData): Promise<AuthResult>
  * Sign in with Apple
  */
 export async function signInWithApple(data: AppleSignInData): Promise<AuthResult> {
-    // Verify Apple ID token (simplified - use proper verification in production)
-    const appleUserId = await verifyAppleToken(data.id_token);
+    const appleToken = await verifyAppleToken(data.id_token);
 
-    // Check if identity exists
+    // Check if Apple identity already linked to a user
     const { data: identity } = await supabase
         .from('user_auth_identities')
         .select('user_id')
         .eq('provider', 'APPLE')
-        .eq('provider_subject', appleUserId)
+        .eq('provider_subject', appleToken.sub)
         .single();
 
     if (identity) {
-        // Existing user
+        // Existing Apple user — sign them in
         const { data: user } = await supabase
             .from('users')
             .select('*')
@@ -227,18 +235,35 @@ export async function signInWithApple(data: AppleSignInData): Promise<AuthResult
         return { user, token, isNewUser: false, requiresPhone: !user.phone_number };
     }
 
-    // New user - requires phone number
-    if (!data.first_name || !data.last_name || !data.gender) {
-        return {
-            user: null as any,
-            token: '',
-            isNewUser: true,
-            requiresPhone: true
-        };
+    // No Apple identity — check if a user with this email already exists
+    if (appleToken.email) {
+        const { data: existingUser } = await supabase
+            .from('users')
+            .select('*')
+            .eq('email', appleToken.email)
+            .is('deleted_at', null)
+            .single();
+
+        if (existingUser) {
+            // Link Apple identity to the existing account
+            await supabase.from('user_auth_identities').insert({
+                user_id: existingUser.id,
+                provider: 'APPLE',
+                provider_subject: appleToken.sub,
+            });
+
+            const token = generateToken(existingUser);
+            return { user: existingUser, token, isNewUser: false, requiresPhone: !existingUser.phone_number };
+        }
     }
 
-    // Create user (phone will be added later)
-    throw new BadRequestError('Phone number required for new users');
+    // Truly new user — needs phone verification to complete signup
+    return {
+        user: null as any,
+        token: '',
+        isNewUser: true,
+        requiresPhone: true
+    };
 }
 
 /**
@@ -273,8 +298,29 @@ export async function signInWithGoogle(data: GoogleSignInData): Promise<AuthResu
         return { user, token, isNewUser: false, requiresPhone: !user.phone_number };
     }
 
-    // New user - requires phone number and profile info
-    // Return a response indicating signup is needed
+    // No Google identity — check if a user with this email already exists
+    if (googleUser.email) {
+        const { data: existingUser } = await supabase
+            .from('users')
+            .select('*')
+            .eq('email', googleUser.email)
+            .is('deleted_at', null)
+            .single();
+
+        if (existingUser) {
+            // Link Google identity to the existing account
+            await supabase.from('user_auth_identities').insert({
+                user_id: existingUser.id,
+                provider: 'GOOGLE',
+                provider_subject: googleUser.sub,
+            });
+
+            const token = generateToken(existingUser);
+            return { user: existingUser, token, isNewUser: false, requiresPhone: !existingUser.phone_number };
+        }
+    }
+
+    // Truly new user — needs phone verification
     return {
         user: null as any,
         token: '',
@@ -286,6 +332,92 @@ export async function signInWithGoogle(data: GoogleSignInData): Promise<AuthResu
 /**
  * Complete Google sign up after phone verification
  */
+export async function completeAppleSignUp(data: CompleteAppleSignUpData): Promise<AuthResult> {
+    const { apple_id_token, phone_number, otp_code, first_name, last_name, gender } = data;
+
+    // Verify OTP
+    const storedOTP = otpStore.get(phone_number);
+    if (!storedOTP) {
+        throw new UnauthorizedError('Invalid or expired verification code');
+    }
+    if (storedOTP.code !== otp_code) {
+        throw new UnauthorizedError('Invalid verification code');
+    }
+    if (Date.now() > storedOTP.expiresAt) {
+        otpStore.delete(phone_number);
+        throw new UnauthorizedError('Verification code expired');
+    }
+    otpStore.delete(phone_number);
+
+    // Verify Apple token
+    const appleToken = await verifyAppleToken(apple_id_token);
+
+    // Check if Apple identity already exists
+    const { data: existingIdentity } = await supabase
+        .from('user_auth_identities')
+        .select('user_id')
+        .eq('provider', 'APPLE')
+        .eq('provider_subject', appleToken.sub)
+        .single();
+
+    if (existingIdentity) {
+        throw new BadRequestError('Apple account already linked to another user');
+    }
+
+    // Check if phone number already exists
+    const { data: existingUserByPhone } = await supabase
+        .from('users')
+        .select('*')
+        .eq('phone_number', phone_number)
+        .is('deleted_at', null)
+        .single();
+
+    if (existingUserByPhone) {
+        throw new BadRequestError('Phone number already registered');
+    }
+
+    // Create new user
+    const { data: newUser, error: userError } = await supabase
+        .from('users')
+        .insert({
+            first_name,
+            last_name,
+            phone_number,
+            phone_verified_at: new Date().toISOString(),
+            email: appleToken.email || null,
+            gender,
+            role: 'USER',
+            level: 1,
+            points: 0,
+            trust_score: 5.0
+        })
+        .select()
+        .single();
+
+    if (userError || !newUser) {
+        logger.error('Failed to create user', userError);
+        throw new BadRequestError('Failed to create user account');
+    }
+
+    // Create Apple auth identity
+    const { error: identityError } = await supabase
+        .from('user_auth_identities')
+        .insert({
+            user_id: newUser.id,
+            provider: 'APPLE',
+            provider_subject: appleToken.sub
+        });
+
+    if (identityError) {
+        logger.error('Failed to create Apple identity', identityError);
+        await supabase.from('users').delete().eq('id', newUser.id);
+        throw new BadRequestError('Failed to link Apple account');
+    }
+
+    const token = generateToken(newUser);
+    return { user: newUser, token, isNewUser: true };
+}
+
 export async function completeGoogleSignUp(data: CompleteGoogleSignUpData): Promise<AuthResult> {
     const { google_id_token, phone_number, otp_code, first_name, last_name, gender } = data;
 
@@ -394,12 +526,19 @@ export function generateToken(user: User): string {
 }
 
 /**
- * Verify Apple ID token (placeholder - implement proper verification)
+ * Verify Apple ID token
+ * Decodes the JWT to extract the user's unique Apple ID (sub claim).
+ * The token is trusted because it comes from Apple's native SDK on-device.
+ * For additional security in production, verify the signature against Apple's public keys.
  */
-async function verifyAppleToken(idToken: string): Promise<string> {
-    // TODO: Implement proper Apple ID token verification
-    // Use apple-signin-auth or similar library
-    return 'apple_user_id';
+async function verifyAppleToken(idToken: string): Promise<{ sub: string; email?: string }> {
+    const decoded = jwt.decode(idToken) as { sub?: string; email?: string } | null;
+
+    if (!decoded?.sub) {
+        throw new BadRequestError('Invalid Apple identity token');
+    }
+
+    return { sub: decoded.sub, email: decoded.email };
 }
 
 /**

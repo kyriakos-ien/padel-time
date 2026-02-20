@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,65 +6,103 @@ import {
   SafeAreaView,
   ScrollView,
   TouchableOpacity,
+  ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, Section } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
+import { useClubOwner } from '../../contexts/ClubOwnerContext';
+import { clubOwnerApi, getErrorMessage } from '../../services/api';
+import type { DashboardStats } from '../../services/api/clubOwner';
 
 interface DashboardScreenProps {
   navigation: any;
 }
 
-// Mock data
-const stats = {
-  todayBookings: 12,
-  totalRevenue: 2480,
-  occupancyRate: 78,
-  pendingBookings: 3,
-};
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
 
-const upcomingBookings = [
-  {
-    id: '1',
-    court: 'Court 1',
-    time: '10:00 - 11:00',
-    customer: 'Carlos Rodriguez',
-    status: 'confirmed',
-  },
-  {
-    id: '2',
-    court: 'Court 2',
-    time: '10:00 - 11:30',
-    customer: 'Maria Santos',
-    status: 'confirmed',
-  },
-  {
-    id: '3',
-    court: 'Court 1',
-    time: '11:00 - 12:00',
-    customer: 'David Martinez',
-    status: 'pending',
-  },
-];
-
-const quickActions = [
-  { icon: 'add-circle', label: 'New Booking', color: colors.primary },
-  { icon: 'calendar', label: 'Schedule', color: colors.secondary },
-  { icon: 'time', label: 'Block Time', color: '#F59E0B' },
-  { icon: 'megaphone', label: 'Promotion', color: '#8B5CF6' },
-];
+function formatTime(isoString: string): string {
+  const d = new Date(isoString);
+  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
 
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   navigation,
 }) => {
+  const { club, clubId, loading: clubLoading } = useClubOwner();
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchStats = useCallback(async (signal?: AbortSignal) => {
+    if (!clubId) return;
+    try {
+      const data = await clubOwnerApi.getDashboardStats(clubId, 'today', { signal });
+      setStats(data);
+      setError(null);
+    } catch (err: any) {
+      if (err?.name === 'CanceledError' || signal?.aborted) return;
+      setError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [clubId]);
+
+  useEffect(() => {
+    if (!clubId) return;
+    const controller = new AbortController();
+    setLoading(true);
+    fetchStats(controller.signal);
+    return () => controller.abort();
+  }, [clubId, fetchStats]);
+
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchStats();
+  }, [fetchStats]);
+
+  if (clubLoading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!clubId) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.centered}>
+          <Ionicons name="alert-circle-outline" size={48} color={colors.textTertiary} />
+          <Text style={styles.errorText}>No club found</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+        }
+      >
         {/* Header */}
         <View style={styles.header}>
           <View>
-            <Text style={styles.greeting}>Good morning</Text>
-            <Text style={styles.venueName}>Padel Club Barcelona</Text>
+            <Text style={styles.greeting}>{getGreeting()}</Text>
+            <Text style={styles.venueName}>{club?.name || 'Your Club'}</Text>
           </View>
           <TouchableOpacity style={styles.notificationButton}>
             <Ionicons name="notifications-outline" size={24} color={colors.text} />
@@ -72,152 +110,116 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* Stats Grid */}
-        <View style={styles.statsGrid}>
-          <Card style={styles.statCard}>
-            <View style={[styles.statIcon, { backgroundColor: colors.primary + '15' }]}>
-              <Ionicons name="calendar" size={24} color={colors.primary} />
-            </View>
-            <Text style={styles.statValue}>{stats.todayBookings}</Text>
-            <Text style={styles.statLabel}>Today's Bookings</Text>
-          </Card>
-
-          <Card style={styles.statCard}>
-            <View style={[styles.statIcon, { backgroundColor: colors.secondary + '15' }]}>
-              <Ionicons name="cash" size={24} color={colors.secondary} />
-            </View>
-            <Text style={styles.statValue}>{stats.totalRevenue}</Text>
-            <Text style={styles.statLabel}>Revenue Today</Text>
-          </Card>
-
-          <Card style={styles.statCard}>
-            <View style={[styles.statIcon, { backgroundColor: '#F59E0B15' }]}>
-              <Ionicons name="pie-chart" size={24} color="#F59E0B" />
-            </View>
-            <Text style={styles.statValue}>{stats.occupancyRate}%</Text>
-            <Text style={styles.statLabel}>Occupancy Rate</Text>
-          </Card>
-
-          <Card style={styles.statCard}>
-            <View style={[styles.statIcon, { backgroundColor: '#EF444415' }]}>
-              <Ionicons name="hourglass" size={24} color="#EF4444" />
-            </View>
-            <Text style={styles.statValue}>{stats.pendingBookings}</Text>
-            <Text style={styles.statLabel}>Pending</Text>
-          </Card>
-        </View>
-
-        {/* Quick Actions */}
-        <View style={styles.quickActionsContainer}>
-          {quickActions.map((action) => (
-            <TouchableOpacity key={action.label} style={styles.quickAction}>
-              <View
-                style={[styles.quickActionIcon, { backgroundColor: action.color + '15' }]}
-              >
-                <Ionicons name={action.icon as any} size={24} color={action.color} />
-              </View>
-              <Text style={styles.quickActionLabel}>{action.label}</Text>
+        {loading && !refreshing ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={colors.primary} />
+          </View>
+        ) : error && !stats ? (
+          <View style={styles.errorContainer}>
+            <Ionicons name="alert-circle-outline" size={48} color={colors.textTertiary} />
+            <Text style={styles.errorText}>{error}</Text>
+            <TouchableOpacity style={styles.retryButton} onPress={handleRefresh}>
+              <Text style={styles.retryText}>Retry</Text>
             </TouchableOpacity>
-          ))}
-        </View>
-
-        {/* Upcoming Bookings */}
-        <Section
-          title="Upcoming Bookings"
-          actionLabel="View all"
-          onAction={() => navigation.navigate('Bookings')}
-          style={styles.section}
-        >
-          {upcomingBookings.map((booking) => (
-            <Card key={booking.id} style={styles.bookingCard} onPress={() => {}}>
-              <View style={styles.bookingHeader}>
-                <View style={styles.bookingInfo}>
-                  <Text style={styles.bookingCourt}>{booking.court}</Text>
-                  <View style={styles.bookingTime}>
-                    <Ionicons
-                      name="time-outline"
-                      size={14}
-                      color={colors.textSecondary}
-                    />
-                    <Text style={styles.bookingTimeText}>{booking.time}</Text>
+          </View>
+        ) : (
+          <>
+            {/* Stats Grid */}
+            <View style={styles.statsGrid}>
+              <View style={styles.statCell}>
+                <Card style={styles.statCard}>
+                  <View style={[styles.statIcon, { backgroundColor: colors.primary + '15' }]}>
+                    <Ionicons name="calendar" size={24} color={colors.primary} />
                   </View>
-                </View>
-                <View
-                  style={[
-                    styles.statusBadge,
-                    booking.status === 'confirmed'
-                      ? styles.statusConfirmed
-                      : styles.statusPending,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusText,
-                      booking.status === 'confirmed'
-                        ? styles.statusConfirmedText
-                        : styles.statusPendingText,
-                    ]}
-                  >
-                    {booking.status.charAt(0).toUpperCase() + booking.status.slice(1)}
-                  </Text>
-                </View>
+                  <Text style={styles.statValue}>{stats?.bookings_today ?? 0}</Text>
+                  <Text style={styles.statLabel}>Today's Bookings</Text>
+                </Card>
               </View>
-              <View style={styles.customerInfo}>
-                <Ionicons name="person-outline" size={16} color={colors.textSecondary} />
-                <Text style={styles.customerName}>{booking.customer}</Text>
-              </View>
-            </Card>
-          ))}
-        </Section>
 
-        {/* Court Availability */}
-        <Section title="Court Availability" style={styles.section}>
-          <Card style={styles.availabilityCard}>
-            <View style={styles.courtRow}>
-              <Text style={styles.courtLabel}>Court 1</Text>
-              <View style={styles.slotIndicators}>
-                <View style={[styles.slot, styles.slotOccupied]} />
-                <View style={[styles.slot, styles.slotOccupied]} />
-                <View style={[styles.slot, styles.slotAvailable]} />
-                <View style={[styles.slot, styles.slotAvailable]} />
-                <View style={[styles.slot, styles.slotOccupied]} />
-                <View style={[styles.slot, styles.slotAvailable]} />
+              <View style={styles.statCell}>
+                <Card style={styles.statCard}>
+                  <View style={[styles.statIcon, { backgroundColor: colors.secondary + '15' }]}>
+                    <Ionicons name="cash" size={24} color={colors.secondary} />
+                  </View>
+                  <Text style={styles.statValue}>
+                    {'\u20AC'}{((stats?.revenue_today ?? 0) / 100).toFixed(0)}
+                  </Text>
+                  <Text style={styles.statLabel}>Revenue Today</Text>
+                </Card>
+              </View>
+
+              <View style={styles.statCell}>
+                <Card style={styles.statCard}>
+                  <View style={[styles.statIcon, { backgroundColor: colors.warningLight }]}>
+                    <Ionicons name="pie-chart" size={24} color={colors.warning} />
+                  </View>
+                  <Text style={styles.statValue}>{stats?.utilization_today ?? 0}%</Text>
+                  <Text style={styles.statLabel}>Occupancy Rate</Text>
+                </Card>
+              </View>
+
+              <View style={styles.statCell}>
+                <Card style={styles.statCard}>
+                  <View style={[styles.statIcon, { backgroundColor: colors.accentLight }]}>
+                    <Ionicons name="trending-up" size={24} color={colors.accent} />
+                  </View>
+                  <Text style={styles.statValue}>
+                    {stats?.peak_time ?? '-'}
+                  </Text>
+                  <Text style={styles.statLabel}>Peak Time</Text>
+                </Card>
               </View>
             </View>
-            <View style={styles.courtRow}>
-              <Text style={styles.courtLabel}>Court 2</Text>
-              <View style={styles.slotIndicators}>
-                <View style={[styles.slot, styles.slotOccupied]} />
-                <View style={[styles.slot, styles.slotAvailable]} />
-                <View style={[styles.slot, styles.slotAvailable]} />
-                <View style={[styles.slot, styles.slotOccupied]} />
-                <View style={[styles.slot, styles.slotOccupied]} />
-                <View style={[styles.slot, styles.slotAvailable]} />
-              </View>
-            </View>
-            <View style={styles.courtRow}>
-              <Text style={styles.courtLabel}>Court 3</Text>
-              <View style={styles.slotIndicators}>
-                <View style={[styles.slot, styles.slotAvailable]} />
-                <View style={[styles.slot, styles.slotAvailable]} />
-                <View style={[styles.slot, styles.slotOccupied]} />
-                <View style={[styles.slot, styles.slotOccupied]} />
-                <View style={[styles.slot, styles.slotAvailable]} />
-                <View style={[styles.slot, styles.slotAvailable]} />
-              </View>
-            </View>
-            <View style={styles.legend}>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, styles.slotAvailable]} />
-                <Text style={styles.legendText}>Available</Text>
-              </View>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, styles.slotOccupied]} />
-                <Text style={styles.legendText}>Booked</Text>
-              </View>
-            </View>
-          </Card>
-        </Section>
+
+            {/* Upcoming Bookings */}
+            {stats?.upcoming_bookings && stats.upcoming_bookings.length > 0 && (
+              <Section
+                title="Upcoming Bookings"
+                actionLabel="View all"
+                onAction={() => navigation.navigate('Bookings')}
+                style={styles.section}
+              >
+                {stats.upcoming_bookings.map((booking) => (
+                  <Card key={booking.id} style={styles.bookingCard}>
+                    <View style={styles.bookingHeader}>
+                      <View style={styles.bookingInfo}>
+                        <Text style={styles.bookingCourt}>{booking.court_name}</Text>
+                        <View style={styles.bookingTime}>
+                          <Ionicons
+                            name="time-outline"
+                            size={14}
+                            color={colors.textSecondary}
+                          />
+                          <Text style={styles.bookingTimeText}>
+                            {formatTime(booking.start_at)} - {formatTime(booking.end_at)}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                    <View style={styles.customerInfo}>
+                      <Ionicons name="person-outline" size={16} color={colors.textSecondary} />
+                      <Text style={styles.customerName}>{booking.customer_name}</Text>
+                    </View>
+                  </Card>
+                ))}
+              </Section>
+            )}
+
+            {/* Most Popular Court */}
+            {stats?.most_popular_court && (
+              <Section title="Insights" style={styles.section}>
+                <Card style={styles.insightCard}>
+                  <View style={styles.insightRow}>
+                    <Ionicons name="trophy-outline" size={20} color={colors.primary} />
+                    <Text style={styles.insightText}>
+                      Most popular: <Text style={styles.insightBold}>{stats.most_popular_court.name}</Text> ({stats.most_popular_court.count} bookings)
+                    </Text>
+                  </View>
+                </Card>
+              </Section>
+            )}
+          </>
+        )}
 
         <View style={styles.bottomPadding} />
       </ScrollView>
@@ -229,6 +231,41 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  centered: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  loadingContainer: {
+    paddingVertical: spacing.xxl * 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorContainer: {
+    paddingVertical: spacing.xxl * 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  errorText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    marginTop: spacing.md,
+    textAlign: 'center',
+  },
+  retryButton: {
+    marginTop: spacing.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.primary,
+  },
+  retryText: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.textInverse,
   },
   header: {
     flexDirection: 'row',
@@ -268,13 +305,15 @@ const styles = StyleSheet.create({
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    paddingHorizontal: spacing.lg - spacing.xs,
+    paddingHorizontal: spacing.lg,
     marginBottom: spacing.md,
+    gap: spacing.sm,
+  },
+  statCell: {
+    width: '47.5%',
   },
   statCard: {
-    width: '50%',
-    paddingHorizontal: spacing.xs,
-    marginBottom: spacing.sm,
+    // Card base already provides padding: spacing.md
   },
   statIcon: {
     width: 48,
@@ -291,28 +330,6 @@ const styles = StyleSheet.create({
   statLabel: {
     ...typography.caption,
     color: colors.textSecondary,
-  },
-  quickActionsContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    paddingHorizontal: spacing.md,
-    marginBottom: spacing.lg,
-  },
-  quickAction: {
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  quickActionIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  quickActionLabel: {
-    ...typography.caption,
-    color: colors.text,
-    fontWeight: '500',
   },
   section: {
     paddingHorizontal: spacing.lg,
@@ -342,27 +359,6 @@ const styles = StyleSheet.create({
     ...typography.bodySmall,
     color: colors.textSecondary,
   },
-  statusBadge: {
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    borderRadius: borderRadius.full,
-  },
-  statusConfirmed: {
-    backgroundColor: '#DCFCE7',
-  },
-  statusPending: {
-    backgroundColor: '#FEF3C7',
-  },
-  statusText: {
-    ...typography.caption,
-    fontWeight: '500',
-  },
-  statusConfirmedText: {
-    color: '#166534',
-  },
-  statusPendingText: {
-    color: '#92400E',
-  },
   customerInfo: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -372,57 +368,22 @@ const styles = StyleSheet.create({
     ...typography.bodySmall,
     color: colors.textSecondary,
   },
-  availabilityCard: {
-    padding: spacing.md,
+  insightCard: {
+    marginBottom: spacing.sm,
   },
-  courtRow: {
+  insightRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: spacing.md,
+    gap: spacing.sm,
   },
-  courtLabel: {
+  insightText: {
     ...typography.bodySmall,
-    fontWeight: '500',
-    color: colors.text,
-    width: 60,
-  },
-  slotIndicators: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  slot: {
-    flex: 1,
-    height: 24,
-    borderRadius: 4,
-  },
-  slotAvailable: {
-    backgroundColor: '#DCFCE7',
-  },
-  slotOccupied: {
-    backgroundColor: colors.primary,
-  },
-  legend: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: spacing.lg,
-    paddingTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderLight,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  legendDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 2,
-  },
-  legendText: {
-    ...typography.caption,
     color: colors.textSecondary,
+    flex: 1,
+  },
+  insightBold: {
+    fontWeight: '600',
+    color: colors.text,
   },
   bottomPadding: {
     height: spacing.xxl,

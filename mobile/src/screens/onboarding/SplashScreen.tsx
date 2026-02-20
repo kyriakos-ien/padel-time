@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
@@ -12,6 +12,7 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import { colors, typography } from '../../constants/theme';
+import { useAuth } from '../../contexts/AuthContext';
 
 const { width, height } = Dimensions.get('window');
 
@@ -27,6 +28,9 @@ interface SplashScreenProps {
 }
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({ navigation }) => {
+  const { isAuthenticated, isInitialized, user } = useAuth();
+  const [animationComplete, setAnimationComplete] = useState(false);
+
   const ballY = useSharedValue(-100);
   const ballX = useSharedValue(width / 2 - BALL_SIZE / 2);
   const ballScale = useSharedValue(1);
@@ -34,9 +38,24 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ navigation }) => {
   const textOpacity = useSharedValue(0);
   const logoOpacity = useSharedValue(0);
 
-  const navigateToWelcome = () => {
-    navigation.replace('Welcome');
+  const onAnimationDone = () => {
+    setAnimationComplete(true);
   };
+
+  // Navigate when both animation is done and auth is initialized
+  useEffect(() => {
+    if (!animationComplete || !isInitialized) return;
+
+    if (isAuthenticated) {
+      if (user?.role === 'CLUB_OWNER') {
+        navigation.replace('CourtOwnerApp');
+      } else {
+        navigation.replace('MainApp');
+      }
+    } else {
+      navigation.replace('Welcome');
+    }
+  }, [animationComplete, isInitialized, isAuthenticated, user]);
 
   useEffect(() => {
     // Ball bouncing animation sequence
@@ -86,8 +105,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ navigation }) => {
     textOpacity.value = withDelay(
       800,
       withTiming(1, { duration: 300 }, () => {
-        // Navigate to Welcome screen after animation completes
-        runOnJS(navigateToWelcome)();
+        runOnJS(onAnimationDone)();
       })
     );
   }, []);

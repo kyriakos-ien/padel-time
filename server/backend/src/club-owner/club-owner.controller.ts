@@ -5,6 +5,7 @@ import { requireClubAccess, ClubAccessRequest } from '../middleware/club-access.
 import { BadRequestError, asyncHandler } from '../utils/errors';
 import { logger } from '../utils/logger';
 import * as clubOwnerService from './club-owner.service';
+import supabase from '../db/client';
 
 const router = Router();
 
@@ -26,8 +27,8 @@ const createClubSchema = z.object({
     country: z.string().min(1).max(100),
     postal_code: z.string().min(1).max(20),
     timezone: z.string().min(1).max(50),
-    latitude: z.number().min(-90).max(90),
-    longitude: z.number().min(-180).max(180),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
     phone: z.string().min(1).max(30),
     email: z.string().email().max(200),
     website: z.string().url().max(500).optional().nullable(),
@@ -452,7 +453,7 @@ router.patch(
             const data = updateBookingSchema.parse(req.body);
 
             // First fetch the booking to get its club_id
-            const { data: booking, error: fetchError } = await (await import('../db/client')).default
+            const { data: booking, error: fetchError } = await supabase
                 .from('bookings')
                 .select('club_id')
                 .eq('id', bookingId)
@@ -463,14 +464,14 @@ router.patch(
             }
 
             // Verify the user has access to this club (owner or staff)
-            const { data: staffAccess } = await (await import('../db/client')).default
+            const { data: staffAccess } = await supabase
                 .from('club_staff')
                 .select('id')
                 .eq('club_id', booking.club_id)
                 .eq('user_id', req.userId!)
                 .single();
 
-            const { data: club } = await (await import('../db/client')).default
+            const { data: club } = await supabase
                 .from('clubs')
                 .select('owner_user_id')
                 .eq('id', booking.club_id)
@@ -512,7 +513,6 @@ router.post(
     requireRole('CLUB_OWNER', 'USER', 'ADMIN'),
     asyncHandler(async (req: AuthRequest, res: Response) => {
         const { bookingId } = req.params;
-        const supabase = (await import('../db/client')).default;
 
         // Fetch booking and verify access
         const { data: booking, error: fetchError } = await supabase
@@ -574,7 +574,6 @@ router.post(
     requireRole('CLUB_OWNER', 'USER', 'ADMIN'),
     asyncHandler(async (req: AuthRequest, res: Response) => {
         const { bookingId } = req.params;
-        const supabase = (await import('../db/client')).default;
         const { sendBookingReminder } = await import('../sms/sms.service');
 
         // Fetch booking with related data for SMS
@@ -683,6 +682,32 @@ router.get(
         const period = (req.query.period as string) || 'month';
         const stats = await clubOwnerService.getClubDashboardStats(req.clubId!, isOwnerOrAdmin ?? false, period);
         res.json({ stats });
+    })
+);
+
+/**
+ * GET /club-owner/clubs/:clubId/cancellation-alerts
+ * Get user-initiated cancellation alerts (owner or staff)
+ */
+router.get(
+    '/clubs/:clubId/cancellation-alerts',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        const alerts = await clubOwnerService.getCancellationAlerts(req.clubId!);
+        res.json({ success: true, alerts });
+    })
+);
+
+/**
+ * POST /club-owner/clubs/:clubId/bookings/:bookingId/dismiss-alert
+ * Dismiss a cancellation alert (owner or staff)
+ */
+router.post(
+    '/clubs/:clubId/bookings/:bookingId/dismiss-alert',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        await clubOwnerService.dismissCancellationAlert(req.clubId!, req.params.bookingId);
+        res.json({ success: true });
     })
 );
 

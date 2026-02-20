@@ -49,7 +49,7 @@ export const CourtOwnerSetupScreen: React.FC<CourtOwnerSetupScreenProps> = ({
         </TouchableOpacity>
       </View>
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView style={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View style={styles.iconContainer}>
           <View style={styles.iconCircle}>
             <Ionicons name="business" size={32} color={colors.primary} />

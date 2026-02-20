@@ -1,15 +1,27 @@
 # PadelTime Progress Tracker
 
+<<<<<<< HEAD
 Last Updated: 2026-02-18
 Session: Mobile responsiveness + production deploy fix
+=======
+Last Updated: 2026-02-20
+Session: Dynamic Slot Availability for Player Booking Flow
+>>>>>>> dev/bugfixes
 
 ---
 
 ## CURRENT STATUS
 
 MVP Phase: In Progress
+<<<<<<< HEAD
 Primary Focus: Admin dashboard development
 Overall Completion: ~95% (feature-complete, deployed to Fly.io)
+=======
+Primary Focus: Mobile app MVP readiness
+Admin Dashboard: Feature-complete, production-ready
+Mobile App (Player): ~85% — P0 fixes done, needs e2e Stripe test
+Mobile App (Court Owner): ~70% — All 4 screens wired to real API
+>>>>>>> dev/bugfixes
 
 ---
 
@@ -25,8 +37,25 @@ Overall Completion: ~95% (feature-complete, deployed to Fly.io)
 [DONE] Court owner tab screens (Dashboard, ManageCourts, Bookings, Settings)
 [DONE] Modal screens (CourtDetail, MatchDetail, CreateGame, SubmitResult)
 [DONE] Auth context and state management
-[DONE] API service layer (auth, bookings, events, discovery, user)
+[DONE] API service layer (auth, bookings, events, discovery, user, clubOwner)
 [DONE] Location context with permissions
+[DONE] Token validation on relaunch (validates with server, clears expired tokens)
+[DONE] SplashScreen auto-login (routes based on auth state after animation)
+[DONE] BookingSuccessModal (replaces Alert.alert in CreateGame + MatchDetail)
+[DONE] CreateGameScreen uses real auth user (not mock)
+[DONE] joinEvent fetches updated event after join (not empty placeholder)
+[DONE] LeaderboardScreen "Coming Soon" with feature preview cards
+[DONE] Athens coordinates hardcoded for testing
+[DONE] CourtDetailScreen: dynamic availability from server (duration picker, single API call)
+[DONE] CreateGameScreen: supports booking without pre-generated slot_id (court_id+times)
+[DONE] BookingsContext: createBooking accepts string | { court_id, start_at, end_at }
+[DONE] Court owner screens wired to real API (Dashboard, Courts, Bookings, Settings)
+[DONE] ClubOwnerContext (fetches clubs, shares clubId across court owner tabs)
+[DONE] clubOwner API service (10 endpoints: clubs, courts CRUD, bookings, stats, cancel)
+[DONE] Dashboard: real stats (bookings, revenue, utilization, peak time, upcoming bookings)
+[DONE] ManageCourts: real courts list, create/toggle active/delete, add court modal
+[DONE] Bookings: 7-day date chips, status filters, cancel with confirmation, price in euros
+[DONE] Settings: club name/email from API, logout wired, menu items show "Coming Soon"
 
 ### Backend (API)
 [DONE] Express server with TypeScript
@@ -37,7 +66,10 @@ Overall Completion: ~95% (feature-complete, deployed to Fly.io)
 [DONE] User endpoints (profile, stats, leaderboard)
 [DONE] Booking endpoints (create, cancel, list)
 [DONE] Event endpoints (create, join, cancel, results)
-[DONE] Discovery endpoints (nearby clubs, courts, slots)
+[DONE] Discovery endpoints (nearby clubs, courts, slots, dynamic availability)
+[DONE] Dynamic slot availability endpoint (GET /clubs/:id/availability?date&duration)
+[DONE] Just-in-time slot creation (ensureSlotExists) for booking without pre-generated slots
+[DONE] Booking endpoint accepts court_id+start_at+end_at (no slot_id required)
 [DONE] Club owner endpoints (clubs, courts, hours, pricing, staff)
 [DONE] Admin endpoints (users, clubs, stats, impersonate, invites)
 [DONE] Stripe integration (PaymentIntent, webhooks, refunds)
@@ -47,6 +79,8 @@ Overall Completion: ~95% (feature-complete, deployed to Fly.io)
 [DONE] Scheduled revenue query in revenue endpoint
 [DONE] Email service (Resend integration) for staff/club invites
 [DONE] Staff login support (USER role can access dashboard if staff member)
+[DONE] Trust proxy configured for ngrok/reverse proxy (express-rate-limit fix)
+[DONE] TypeScript type alignment (AuthProvider + BookingType match DB schema)
 
 ### Database
 [DONE] Core schema with all tables
@@ -77,8 +111,12 @@ Overall Completion: ~95% (feature-complete, deployed to Fly.io)
 [DONE] Dashboard UI/UX overhaul: period selector, unified stat cards, removed quick actions & payouts
 [DONE] Dashboard period filtering (Today/Week/Month/Year) with dynamic labels
 [DONE] Utilization calculation: period-aware, accounts for booking duration (60/90/120 min)
+<<<<<<< HEAD
 [DONE] Mobile-responsive admin dashboard (375px min width, hamburger sidebar, responsive tables)
 [DONE] Production deploy to Fly.io with .env.production fix (relative API URLs)
+=======
+[DONE] Mobile-responsive (375px min width, hamburger sidebar overlay)
+>>>>>>> dev/bugfixes
 
 ### Documentation
 [DONE] PRD.md - Product requirements
@@ -97,17 +135,21 @@ Overall Completion: ~95% (feature-complete, deployed to Fly.io)
 - Phone OTP authentication (dev mode: code is always "123456")
 - Apple/Google sign-in flow
 - User registration and login
-- Court discovery with PostGIS nearby search
-- Slot availability queries
+- Token validation on app relaunch (validates stored JWT, clears if expired)
+- SplashScreen auto-login (skips Welcome if authenticated)
+- Court discovery with PostGIS nearby search (hardcoded to Athens for testing)
+- Slot availability queries (real backend data on CourtDetailScreen)
 - Booking creation with Stripe PaymentIntent generation
-- Event creation and joining
-- Club owner dashboard navigation
+- Event creation and joining (EventsContext fetches updated event after join)
+- Booking success modal (CreateGameScreen + MatchDetailScreen)
+- Club owner dashboard with real API data (stats, courts, bookings, settings)
 - Admin API endpoints
-- Admin dashboard (all pages functional with real API data)
+- Admin dashboard (all pages functional with real API data, mobile-responsive)
 - Revenue page with real data, scheduled revenue, CSV export
 - Club players management (CRUD, CSV import, calendar integration)
 - 104 unit tests passing (pricing, booking, validation, date, auth, API)
 - `npm run build` passes with 0 TypeScript errors
+- ngrok tunneling works for mobile device testing (trust proxy configured)
 
 ---
 
@@ -125,26 +167,33 @@ Overall Completion: ~95% (feature-complete, deployed to Fly.io)
 
 ## KNOWN ISSUES / BLOCKERS
 
-1. Payment sheet not integrated in CourtDetailScreen
-   - PaymentIntent is generated but Stripe sheet not shown
-
-2. Booking confirmation UI missing
-   - After payment, need success screen/navigation
-
-3. Event filters not implemented in FindPlayersScreen
+1. Event filters not implemented in FindPlayersScreen
    - Level, gender, date filters exist in API but not UI
+
+2. Court owner Settings sub-screens not implemented
+   - Menu items (Opening Hours, Pricing, etc.) show "Coming Soon" alerts
+   - Switches are cosmetic only (no backend flags)
+
+3. Stripe WebView payment flow never tested end-to-end
+   - PaymentCheckout.tsx built but unverified with real test keys
+
+4. Athens coordinates hardcoded (intentional for testing)
+   - Will need to switch to useLocation() when expanding beyond Athens
+
+5. Apple Sign-In is placeholder (shows "Coming Soon" alert)
+   - Required for iOS App Store submission
 
 ---
 
 ## IMMEDIATE NEXT STEPS
 
-1. Remove remaining dummy data from other pages (if any)
-2. End-to-End Testing
+1. End-to-end Stripe payment test (P0)
    - Test booking flow with Stripe test keys
    - Verify webhooks working
    - Test event lifecycle
-3. Dark mode support
-4. Multi-language (i18n)
+2. Apple Sign-In (P1 — required for App Store)
+4. BookingDetail screen (P2 — users can't view/cancel bookings)
+5. Private booking from CourtDetailScreen (P2 — slots shown but no Book action)
 
 ---
 
@@ -161,6 +210,7 @@ Overall Completion: ~95% (feature-complete, deployed to Fly.io)
 
 ## SESSION NOTES
 
+<<<<<<< HEAD
 2026-02-18: Mobile responsiveness + production deploy
 - Made entire admin dashboard mobile-friendly (375px minimum width)
 - Sidebar: hamburger-toggled overlay on mobile via Outlet context (Layout → Header)
@@ -174,6 +224,34 @@ Overall Completion: ~95% (feature-complete, deployed to Fly.io)
 - Files changed: Layout.tsx, Sidebar.tsx, Header.tsx, Modal.tsx, BookingSidebar.tsx, DatePicker.tsx,
   CalendarPage, PlayersPage, RevenuePage, AdminClubsPage, AdminUsersPage, AdminStatsPage,
   StaffPage, CourtsPage, SettingsPage, DashboardPage, .env.production
+=======
+2026-02-19: P1 Court Owner Mobile Screens → Real API
+- Created `mobile/src/services/api/clubOwner.ts` — API service with 10 endpoints (getMyClubs, getClub, updateClub, getDashboardStats, getCourts, createCourt, updateCourt, deleteCourt, getBookings, cancelBooking)
+- Created `mobile/src/contexts/ClubOwnerContext.tsx` — fetches user's club on mount, shares clubId across all 4 court owner tabs
+- Wrapped CourtOwnerTabNavigator with ClubOwnerProvider
+- DashboardScreen: real stats from `GET /club-owner/clubs/:id/stats?period=today`, dynamic greeting, upcoming bookings, insights (most popular court), fixed stat card layout (wrapper View instead of padding override), restored notification badge dot
+- ManageCourtsScreen: real courts from API, create court modal (name/type/sport), toggle active/inactive, delete with confirmation, summary bar only shows after data loads
+- BookingsScreen: 7-day date chips with local date formatting (fixes timezone bug from toISOString), status filters (All/Confirmed/Pending/Cancelled), cancel button with confirmation, price in euros (cents/100), guest phone display, booking type labels (Online/Walk-in/Event)
+- SettingsScreen: club name/email from useClubOwner(), logout wired to useAuth().logout() with confirmation dialog, all menu items show "Coming Soon" alert
+- All screens: loading spinners, error states with retry, pull-to-refresh, AbortController cleanup, getErrorMessage() for user-friendly errors
+- Files created: clubOwner.ts, ClubOwnerContext.tsx
+- Files modified: api/index.ts, CourtOwnerTabNavigator.tsx, DashboardScreen.tsx, ManageCourtsScreen.tsx, BookingsScreen.tsx, SettingsScreen.tsx
+- Build: expo export (iOS) passes, no new TS errors
+
+2026-02-19: P0 Mobile App Fixes + Dev Environment + Polish
+- Fix 1: Token validation on relaunch — initializeAuth now calls userApi.getProfile() to validate stored tokens. Invalid tokens are cleared, preventing 401 loops.
+- Fix 2: SplashScreen auto-login — SplashScreen now checks isAuthenticated after animation. Routes to MainApp (player), CourtOwnerApp (club owner), or Welcome (unauthenticated).
+- Fix 3: Athens coordinates — Hardcoded to Athens (37.9838, 23.7275) for testing. useLocation() removed from HomeScreen and CourtsScreen.
+- Fix 4: Mock currentUser in CreateGameScreen — Replaced hardcoded mock user with useAuth().user. Gender comparisons now handle backend format (MALE/FEMALE → lowercase).
+- Fix 5: joinEvent empty placeholder — events.ts now returns event: null instead of {} as GameEvent. EventsContext fetches updated event via getEvent() after successful join.
+- Fix 6: BookingSuccessModal — New component replacing Alert.alert in CreateGameScreen and MatchDetailScreen. Shows green checkmark, booking details, and Go Home/View Booking buttons.
+- Dev: Added trust proxy to Express for ngrok compatibility (ERR_ERL_UNEXPECTED_X_FORWARDED_FOR fix)
+- Dev: Fixed AuthProvider type (added 'EMAIL') and BookingType (added 'MANUAL') to match DB schema
+- UI: LeaderboardScreen → "Coming Soon" page with blue trophy icon + 3 feature preview cards
+- Files changed: AuthContext.tsx, SplashScreen.tsx, HomeScreen.tsx, CourtsScreen.tsx, CreateGameScreen.tsx, MatchDetailScreen.tsx, events.ts, EventsContext.tsx, LeaderboardScreen.tsx, server/backend/src/index.ts, server/backend/src/types/database.ts, mobile/src/services/api/types.ts
+- Files created: BookingSuccessModal.tsx, updated components/index.ts
+- Build: expo export passes, all pre-existing TS errors unchanged
+>>>>>>> dev/bugfixes
 
 2026-02-13: Dashboard UI/UX improvements
 - Removed quick action buttons (View Calendar, Manage Courts, Invite Club) - sidebar is sufficient

@@ -119,6 +119,32 @@ router.post('/google', strictLimiter, asyncHandler(async (req, res) => {
     });
 }));
 
+const completeAppleSignUpSchema = z.object({
+    apple_id_token: z.string(),
+    phone_number: z.string().min(10).max(15),
+    otp_code: z.string().length(6),
+    first_name: z.string().min(1).max(100),
+    last_name: z.string().min(1).max(100),
+    gender: z.enum(['MALE', 'FEMALE'])
+});
+
+/**
+ * POST /auth/apple/complete
+ * Complete Apple sign up after phone verification
+ */
+router.post('/apple/complete', strictLimiter, asyncHandler(async (req, res) => {
+    const data = completeAppleSignUpSchema.parse(req.body);
+
+    const result = await authService.completeAppleSignUp(data);
+
+    res.json({
+        success: true,
+        user: sanitizeUser(result.user),
+        token: result.token,
+        is_new_user: result.isNewUser
+    });
+}));
+
 const completeGoogleSignUpSchema = z.object({
     google_id_token: z.string(),
     phone_number: z.string().min(10).max(15),

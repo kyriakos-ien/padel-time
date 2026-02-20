@@ -21,54 +21,42 @@ import { Ionicons } from '@expo/vector-icons';
 import { Button, Badge } from '../../components';
 import { colors, typography, spacing, borderRadius } from '../../constants/theme';
 import { discoveryApi } from '../../services/api/discovery';
-import { Club, Court, CourtSlot } from '../../services/api/types';
+import { Club, Court, AvailabilitySlot, ClubAvailabilityResponse } from '../../services/api/types';
 
 interface CourtDetailScreenProps {
   navigation: any;
   route: {
     params: {
       clubId: string;
+      selectedDateIndex?: number;
     };
   };
 }
 
-// Aggregated time slot - represents a time across all courts
-interface AggregatedSlot {
-  startAt: string;
-  endAt: string;
-  timeKey: string; // e.g., "09:00" for grouping
-  isAvailable: boolean; // true if ANY court has this slot available
-  availableCount: number; // how many courts have this slot available
-  totalCourts: number;
-  minPrice: number | null; // lowest price among available slots
-  maxPrice: number | null;
-  // All individual slots at this time (for court selection on CreateGame)
-  slots: CourtSlot[];
-}
-
-// Generate next 7 days for date selector
+// Generate next 14 days for date selector
 const getNextSevenDays = () => {
   const days = [];
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const today = new Date();
 
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 14; i++) {
     const date = new Date(today);
     date.setDate(today.getDate() + i);
     days.push({
       id: i,
       label: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : dayNames[date.getDay()],
       date: date,
-      dateString: date.toISOString().split('T')[0],
     });
   }
   return days;
 };
 
-// Format time from ISO string (e.g., "09:00")
-const formatTime = (isoString: string): string => {
-  const date = new Date(isoString);
-  return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+// Format date to YYYY-MM-DD in local timezone
+const formatDateForApi = (date: Date): string => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 };
 
 // Format price from cents to euros
@@ -80,76 +68,41 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
   navigation,
   route,
 }) => {
-  const { clubId } = route.params;
+  const { clubId, selectedDateIndex: initialDateIndex } = route.params;
 
   const [club, setClub] = useState<Club | null>(null);
-  const [courts, setCourts] = useState<Court[]>([]);
-  const [allSlots, setAllSlots] = useState<CourtSlot[]>([]); // All slots from all courts
+  const [availability, setAvailability] = useState<ClubAvailabilityResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [slotsError, setSlotsError] = useState<string | null>(null);
 
-  const [selectedDateIndex, setSelectedDateIndex] = useState(0);
-  const [selectedTimeSlot, setSelectedTimeSlot] = useState<AggregatedSlot | null>(null);
+  const [selectedDateIndex, setSelectedDateIndex] = useState(initialDateIndex ?? 0);
+  const [selectedDuration, setSelectedDuration] = useState<number | null>(null);
+  const [selectedTimeSlot, setSelectedTimeSlot] = useState<AvailabilitySlot | null>(null);
 
   const dates = useMemo(() => getNextSevenDays(), []);
   const selectedDate = dates[selectedDateIndex];
 
-  // Aggregate slots by time - a time is available if ANY court has availability
-  const aggregatedSlots = useMemo((): AggregatedSlot[] => {
-    if (allSlots.length === 0 || courts.length === 0) return [];
+  // Slot durations from the club (or availability response)
+  const slotDurations = availability?.slot_durations || club?.slot_durations || [90];
+  const activeDuration = selectedDuration || slotDurations[0] || 90;
 
-    // Group slots by start time
-    const slotsByTime = new Map<string, CourtSlot[]>();
+  // Courts and slots come directly from the availability response
+  const courts = availability?.courts || [];
+  const slots = availability?.slots || [];
 
-    allSlots.forEach(slot => {
-      const timeKey = formatTime(slot.start_at);
-      const existing = slotsByTime.get(timeKey) || [];
-      existing.push(slot);
-      slotsByTime.set(timeKey, existing);
-    });
-
-    // Convert to aggregated slots
-    const aggregated: AggregatedSlot[] = [];
-
-    slotsByTime.forEach((slots, timeKey) => {
-      const availableSlots = slots.filter(s => s.status === 'AVAILABLE');
-      const availablePrices = availableSlots
-        .map(s => s.price_total)
-        .filter((p): p is number => p !== undefined && p !== null);
-
-      aggregated.push({
-        startAt: slots[0].start_at,
-        endAt: slots[0].end_at,
-        timeKey,
-        isAvailable: availableSlots.length > 0,
-        availableCount: availableSlots.length,
-        totalCourts: courts.length,
-        minPrice: availablePrices.length > 0 ? Math.min(...availablePrices) : null,
-        maxPrice: availablePrices.length > 0 ? Math.max(...availablePrices) : null,
-        slots,
-      });
-    });
-
-    // Sort by time
-    return aggregated.sort((a, b) =>
-      new Date(a.startAt).getTime() - new Date(b.startAt).getTime()
-    );
-  }, [allSlots, courts]);
-
-  // Fetch club and courts on mount
+  // Fetch club data on mount
   const fetchClubData = useCallback(async () => {
     try {
       setError(null);
-      const [clubData, courtsData] = await Promise.all([
-        discoveryApi.getClub(clubId),
-        discoveryApi.getClubCourts(clubId),
-      ]);
-
+      const clubData = await discoveryApi.getClub(clubId);
       setClub(clubData);
-      setCourts(courtsData);
+      // Set default duration from club config
+      if (clubData.slot_durations && clubData.slot_durations.length > 0 && !selectedDuration) {
+        setSelectedDuration(clubData.slot_durations[0]);
+      }
     } catch (err) {
       console.error('Failed to fetch club data:', err);
       setError('Failed to load club details');
@@ -159,92 +112,87 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
     }
   }, [clubId]);
 
-  // Fetch slots for ALL courts when date changes
-  const fetchAllSlots = useCallback(async () => {
-    if (courts.length === 0 || !selectedDate) return;
+  // Fetch availability when date or duration changes
+  const fetchAvailability = useCallback(async () => {
+    if (!selectedDate || !activeDuration) return;
 
     try {
       setSlotsLoading(true);
       setSlotsError(null);
       setSelectedTimeSlot(null);
 
-      // Get slots for the selected date (full day range)
-      const from = new Date(selectedDate.date);
-      from.setHours(0, 0, 0, 0);
-
-      const to = new Date(selectedDate.date);
-      to.setHours(23, 59, 59, 999);
-
-      // Fetch slots for ALL courts in parallel
-      const slotsPromises = courts.map(court =>
-        discoveryApi.getCourtSlots(court.id, {
-          from: from.toISOString(),
-          to: to.toISOString(),
-        })
-      );
-
-      const slotsResults = await Promise.all(slotsPromises);
-
-      // Flatten all slots into one array
-      const allSlotsData = slotsResults.flat();
-      setAllSlots(allSlotsData);
+      const dateStr = formatDateForApi(selectedDate.date);
+      const data = await discoveryApi.getClubAvailability(clubId, dateStr, activeDuration);
+      setAvailability(data);
     } catch (err) {
-      console.error('Failed to fetch slots:', err);
-      setAllSlots([]);
+      console.error('Failed to fetch availability:', err);
+      setAvailability(null);
       setSlotsError('Failed to load available times. Please try again.');
     } finally {
       setSlotsLoading(false);
     }
-  }, [courts, selectedDate]);
+  }, [clubId, selectedDate, activeDuration]);
 
   useEffect(() => {
     fetchClubData();
   }, [fetchClubData]);
 
   useEffect(() => {
-    if (courts.length > 0 && selectedDate) {
-      fetchAllSlots();
-    }
-  }, [courts, selectedDate, fetchAllSlots]);
+    fetchAvailability();
+  }, [fetchAvailability]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchClubData();
-  }, [fetchClubData]);
+    fetchClubData().then(() => fetchAvailability());
+  }, [fetchClubData, fetchAvailability]);
 
   const handleDateSelect = (index: number) => {
     setSelectedDateIndex(index);
     setSelectedTimeSlot(null);
   };
 
-  const handleTimeSlotSelect = (slot: AggregatedSlot) => {
-    if (slot.isAvailable) {
+  const handleDurationSelect = (dur: number) => {
+    setSelectedDuration(dur);
+    setSelectedTimeSlot(null);
+  };
+
+  const handleTimeSlotSelect = (slot: AvailabilitySlot) => {
+    if (slot.is_available) {
       setSelectedTimeSlot(slot);
     }
   };
 
   const handleBookNow = () => {
     if (selectedTimeSlot && club) {
-      // Pass the time slot info to CreateGame - court will be selected there
-      const availableSlots = selectedTimeSlot.slots.filter(s => s.status === 'AVAILABLE');
+      // Build available slots info for court selection on CreateGame
+      const availableCourts = selectedTimeSlot.courts.filter(c => c.available);
 
       navigation.navigate('CreateGame', {
         clubId: club.id,
         clubName: club.name,
         date: selectedDate.label,
-        time: selectedTimeSlot.timeKey,
-        startAt: selectedTimeSlot.startAt,
-        endAt: selectedTimeSlot.endAt,
-        // Pass available slots for court selection on CreateGame
-        availableSlots: availableSlots.map(slot => ({
-          slotId: slot.id,
-          courtId: slot.court_id,
-          price: slot.price_total ? formatPrice(slot.price_total) : 25,
+        time: selectedTimeSlot.time_label,
+        startAt: selectedTimeSlot.start_at,
+        endAt: selectedTimeSlot.end_at,
+        duration: activeDuration,
+        bookingType: 'private',
+        preselectedCourtId: availableCourts.length === 1 ? availableCourts[0].court_id : undefined,
+        // Pass available courts with court_id + start_at + end_at (no slotId needed)
+        availableSlots: availableCourts.map(c => ({
+          courtId: c.court_id,
+          startAt: selectedTimeSlot.start_at,
+          endAt: selectedTimeSlot.end_at,
+          price: c.price_total != null ? formatPrice(c.price_total) : 0,
         })),
         // Pass courts info for display
-        courts: courts,
+        courts: courts.map(c => ({
+          id: c.id,
+          name: c.name,
+          type: c.type,
+          is_active: true,
+        })),
         // Default price (min price of available slots)
-        price: selectedTimeSlot.minPrice ? formatPrice(selectedTimeSlot.minPrice) : 25,
+        price: selectedTimeSlot.min_price != null ? formatPrice(selectedTimeSlot.min_price) : 0,
       });
     }
   };
@@ -373,7 +321,35 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
             </ScrollView>
           </View>
 
-          {/* Time Slots - Aggregated across all courts */}
+          {/* Duration Picker */}
+          {slotDurations.length > 1 && (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Duration</Text>
+              <View style={styles.durationPicker}>
+                {slotDurations.map((dur) => (
+                  <TouchableOpacity
+                    key={dur}
+                    style={[
+                      styles.durationPill,
+                      activeDuration === dur && styles.durationPillActive,
+                    ]}
+                    onPress={() => handleDurationSelect(dur)}
+                  >
+                    <Text
+                      style={[
+                        styles.durationPillText,
+                        activeDuration === dur && styles.durationPillTextActive,
+                      ]}
+                    >
+                      {dur} min
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          )}
+
+          {/* Time Slots - Pre-aggregated from server */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
               Available Times
@@ -391,45 +367,44 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
               <View style={styles.slotsErrorContainer}>
                 <Ionicons name="cloud-offline-outline" size={48} color={colors.error} />
                 <Text style={styles.slotsErrorText}>{slotsError}</Text>
-                <TouchableOpacity style={styles.retryButton} onPress={fetchAllSlots}>
+                <TouchableOpacity style={styles.retryButton} onPress={fetchAvailability}>
                   <Ionicons name="refresh" size={18} color={colors.primary} />
                   <Text style={styles.retryButtonText}>Retry</Text>
                 </TouchableOpacity>
               </View>
-            ) : aggregatedSlots.length > 0 ? (
+            ) : slots.length > 0 ? (
               <View style={styles.timeSlots}>
-                {aggregatedSlots.map((slot) => {
-                  const isSelected = selectedTimeSlot?.timeKey === slot.timeKey;
-                  const price = slot.minPrice ? formatPrice(slot.minPrice) : 25;
+                {slots.map((slot) => {
+                  const isSelected = selectedTimeSlot?.time_label === slot.time_label;
 
                   return (
                     <TouchableOpacity
-                      key={slot.timeKey}
+                      key={slot.time_label}
                       style={[
                         styles.timeSlot,
-                        !slot.isAvailable && styles.timeSlotUnavailable,
+                        !slot.is_available && styles.timeSlotUnavailable,
                         isSelected && styles.timeSlotSelected,
                       ]}
                       onPress={() => handleTimeSlotSelect(slot)}
-                      disabled={!slot.isAvailable}
+                      disabled={!slot.is_available}
                     >
                       <Text
                         style={[
                           styles.timeSlotText,
-                          !slot.isAvailable && styles.timeSlotTextUnavailable,
+                          !slot.is_available && styles.timeSlotTextUnavailable,
                           isSelected && styles.timeSlotTextSelected,
                         ]}
                       >
-                        {slot.timeKey}
+                        {slot.time_label}
                       </Text>
-                      {slot.isAvailable ? (
+                      {slot.is_available ? (
                         <Text
                           style={[
                             styles.timeSlotPrice,
                             isSelected && styles.timeSlotPriceSelected,
                           ]}
                         >
-                          {price}€
+                          {slot.min_price != null ? `${formatPrice(slot.min_price)}€` : 'Free'}
                         </Text>
                       ) : (
                         <Text style={styles.timeSlotBooked}>Full</Text>
@@ -456,11 +431,15 @@ export const CourtDetailScreen: React.FC<CourtDetailScreenProps> = ({
         <View style={styles.priceInfo}>
           {selectedTimeSlot ? (
             <>
-              <Text style={styles.totalLabel}>From</Text>
+              {selectedTimeSlot.available_courts > 1 && (
+                <Text style={styles.totalLabel}>From </Text>
+              )}
               <Text style={styles.totalPrice}>
-                {selectedTimeSlot.minPrice ? formatPrice(selectedTimeSlot.minPrice) : 25}€
+                {selectedTimeSlot.min_price != null ? `${formatPrice(selectedTimeSlot.min_price)}€` : 'Free'}
               </Text>
-              <Text style={styles.totalUnit}>/90min</Text>
+              <Text style={styles.totalUnit}>
+                /{activeDuration}min
+              </Text>
             </>
           ) : (
             <Text style={styles.selectPrompt}>Select a time slot</Text>
@@ -639,6 +618,30 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   dateChipDateActive: {
+    color: colors.textInverse,
+  },
+  durationPicker: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  durationPill: {
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.backgroundSecondary,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  durationPillActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  durationPillText: {
+    ...typography.bodySmall,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  durationPillTextActive: {
     color: colors.textInverse,
   },
   slotsLoading: {

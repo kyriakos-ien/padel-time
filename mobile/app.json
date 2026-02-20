@@ -31,11 +31,19 @@
       ],
       "expo-secure-store",
       "expo-mail-composer",
-      "expo-localization"
+      "expo-localization",
+      "expo-apple-authentication",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.5079105328-c1pgpdp59vaf9take4ph9ooh646a4rt1"
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "padelTime.expo.client",
+      "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }

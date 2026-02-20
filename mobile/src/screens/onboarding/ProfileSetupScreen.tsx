@@ -85,7 +85,7 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
                 </View>
             </Animated.View>
 
-            <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+            <ScrollView style={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 <Animated.Text
                     entering={FadeInDown.delay(100).duration(400).springify()}
                     style={styles.title}
@@ -287,7 +287,7 @@ const styles = StyleSheet.create({
         flex: 1,
         padding: spacing.lg,
         borderRadius: borderRadius.md,
-        borderWidth: 2,
+        borderWidth: 1.5,
         borderColor: colors.border,
         backgroundColor: colors.background,
         alignItems: 'center',

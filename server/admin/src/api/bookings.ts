@@ -115,3 +115,22 @@ export async function sendBookingReminder(bookingId: string): Promise<{ reminder
   const { data } = await api.post(`/club-owner/bookings/${bookingId}/send-reminder`);
   return data;
 }
+
+export interface CancellationAlert {
+  id: string;
+  start_at: string;
+  end_at: string;
+  customer_name: string | null;
+  customer_phone: string | null;
+  court_name: string | null;
+  updated_at: string;
+}
+
+export async function getCancellationAlerts(clubId: string): Promise<CancellationAlert[]> {
+  const { data } = await api.get(`/club-owner/clubs/${clubId}/cancellation-alerts`);
+  return data.alerts || [];
+}
+
+export async function dismissCancellationAlert(clubId: string, bookingId: string): Promise<void> {
+  await api.post(`/club-owner/clubs/${clubId}/bookings/${bookingId}/dismiss-alert`);
+}

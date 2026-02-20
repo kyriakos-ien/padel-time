@@ -29,7 +29,7 @@ export default function CalendarGrid({
 
   const getBookingsForCourt = (courtId: string) => {
     return bookings.filter(
-      (b) => b.court_id === courtId && b.status !== 'CANCELLED' && b.status !== 'EXPIRED'
+      (b) => b.court_id === courtId && b.status !== 'CANCELLED' && b.status !== 'REFUNDED' && b.status !== 'EXPIRED'
     );
   };
 
