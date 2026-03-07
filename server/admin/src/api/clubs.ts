@@ -43,8 +43,38 @@ export async function createPricingRule(
   return data;
 }
 
-// Complete Setup
-export async function completeSetup(clubId: string): Promise<Club> {
-  const { data } = await api.post(`/club-owner/clubs/${clubId}/complete-setup`);
+// Atomic Onboarding
+export interface OnboardClubPayload {
+  club: CreateClubData;
+  hours: Array<{ weekday: number; open_time: string; close_time: string }>;
+  courts: Array<{ name: string; type: 'INDOOR' | 'OUTDOOR'; sport?: string }>;
+  pricing_rules: Array<{
+    weekday?: number;
+    start_time: string;
+    end_time: string;
+    price_total: number;
+    currency?: string;
+  }>;
+}
+
+export async function onboardClub(payload: OnboardClubPayload): Promise<Club> {
+  const { data } = await api.post('/club-owner/clubs/onboard', payload);
   return data;
+}
+
+// Image Upload
+export async function uploadClubImage(
+  clubId: string,
+  file: File,
+  type: 'logo' | 'banner'
+): Promise<string> {
+  const formData = new FormData();
+  formData.append('image', file);
+  formData.append('type', type);
+  const { data } = await api.post(
+    `/club-owner/clubs/${clubId}/upload-image`,
+    formData,
+    { headers: { 'Content-Type': 'multipart/form-data' } }
+  );
+  return data.url;
 }

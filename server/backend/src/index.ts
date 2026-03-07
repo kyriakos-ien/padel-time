@@ -24,6 +24,7 @@ import userRoutes from './users/users.controller';
 import clubOwnerRoutes from './club-owner/club-owner.controller';
 import adminRoutes from './admin/admin.controller';
 import smsRoutes from './sms/sms.controller';
+import placesRoutes from './places/places.controller';
 
 
 const app: Express = express();
@@ -74,6 +75,7 @@ app.use('/discovery', discoveryRoutes);
 app.use('/', discoveryRoutes); // Also mount discovery routes at root for /clubs
 app.use('/match-results', matchResultRoutes); // Mount match-results routes at /match-results/:id
 app.use('/sms', smsRoutes); // Twilio SMS webhooks
+app.use('/places', placesRoutes); // Google Places autocomplete proxy
 
 // Serve admin dashboard static files
 const adminDistPath = path.join(__dirname, '../../admin/dist');

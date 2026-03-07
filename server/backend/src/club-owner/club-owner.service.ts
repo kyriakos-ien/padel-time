@@ -86,6 +86,163 @@ export async function createClub(params: CreateClubParams): Promise<Club> {
     return club;
 }
 
+// ============================================
+// Atomic Club Onboarding (single transaction)
+// ============================================
+
+interface OnboardClubParams {
+    ownerId: string;
+    club: {
+        name: string;
+        description: string;
+        address: string;
+        city: string;
+        country: string;
+        postal_code: string;
+        timezone: string;
+        latitude?: number;
+        longitude?: number;
+        phone: string;
+        email: string;
+        website?: string | null;
+        facebook_url?: string | null;
+        instagram_url?: string | null;
+        slot_durations?: SlotDuration[];
+    };
+    hours: Array<{ weekday: number; open_time: string; close_time: string }>;
+    courts: Array<{ name: string; type: string; sport?: string }>;
+    pricing_rules: Array<{
+        weekday?: number;
+        start_time: string;
+        end_time: string;
+        price_total: number;
+        currency?: string;
+    }>;
+}
+
+export async function onboardClub(params: OnboardClubParams): Promise<Club> {
+    const { ownerId, club, hours, courts, pricing_rules } = params;
+
+    // Geocode address before the transaction (external HTTP call)
+    let lat = club.latitude;
+    let lng = club.longitude;
+
+    if (lat === undefined || lng === undefined) {
+        const geo = await geocodeAddress(club.address, club.city, club.country);
+        if (geo) {
+            lat = geo.latitude;
+            lng = geo.longitude;
+        } else {
+            throw new BadRequestError('Could not determine location from address. Please check the address or try again.');
+        }
+    }
+
+    const locationWKT = `SRID=4326;POINT(${lng} ${lat})`;
+
+    // Build club JSONB (exclude lat/lng, they go into the WKT location)
+    const clubJson = {
+        name: club.name,
+        description: club.description,
+        address: club.address,
+        city: club.city,
+        country: club.country,
+        postal_code: club.postal_code,
+        timezone: club.timezone,
+        phone: club.phone,
+        email: club.email,
+        website: club.website || null,
+        facebook_url: club.facebook_url || null,
+        instagram_url: club.instagram_url || null,
+        slot_durations: club.slot_durations || [90],
+    };
+
+    // Call the atomic PL/pgSQL function
+    const { data, error } = await (supabase.rpc as any)('onboard_club', {
+        p_owner_id: ownerId,
+        p_club: clubJson,
+        p_location: locationWKT,
+        p_hours: hours,
+        p_courts: courts,
+        p_pricing_rules: pricing_rules,
+    });
+
+    if (error) {
+        throw new BadRequestError(`Failed to onboard club: ${error.message}`);
+    }
+
+    const result = Array.isArray(data) ? data[0] : data;
+    if (!result?.out_club_id) {
+        throw new BadRequestError('Onboarding failed: no club ID returned');
+    }
+
+    // Fetch the full club record
+    const { data: fullClub, error: fetchError } = await supabase
+        .from('clubs')
+        .select('*')
+        .eq('id', result.out_club_id)
+        .single();
+
+    if (fetchError || !fullClub) {
+        throw new BadRequestError('Club created but failed to fetch details');
+    }
+
+    await createAuditLog({
+        actor_user_id: ownerId,
+        action: 'CLUB_ONBOARDED',
+        entity_type: 'club',
+        entity_id: fullClub.id,
+        metadata: { name: fullClub.name, city: fullClub.city, courts: courts.length, pricing_rules: pricing_rules.length }
+    });
+
+    return fullClub;
+}
+
+// ============================================
+// Club Image Upload
+// ============================================
+
+export async function uploadClubImage(params: {
+    clubId: string;
+    imageType: 'logo' | 'banner';
+    buffer: Buffer;
+    mimeType: string;
+    originalName: string;
+}): Promise<string> {
+    const { clubId, imageType, buffer, mimeType, originalName } = params;
+    const ext = originalName.split('.').pop() || 'jpg';
+    const fileName = `${clubId}/${imageType}_${Date.now()}.${ext}`;
+    const bucket = 'club-images';
+
+    const { error: uploadError } = await supabase.storage
+        .from(bucket)
+        .upload(fileName, buffer, {
+            contentType: mimeType,
+            upsert: true,
+        });
+
+    if (uploadError) {
+        throw new BadRequestError(`Failed to upload image: ${uploadError.message}`);
+    }
+
+    const { data: urlData } = supabase.storage
+        .from(bucket)
+        .getPublicUrl(fileName);
+
+    const publicUrl = urlData.publicUrl;
+
+    const column = imageType === 'logo' ? 'logo_url' : 'banner_url';
+    const { error: updateError } = await supabase
+        .from('clubs')
+        .update({ [column]: publicUrl })
+        .eq('id', clubId);
+
+    if (updateError) {
+        throw new BadRequestError(`Failed to save image URL: ${updateError.message}`);
+    }
+
+    return publicUrl;
+}
+
 export async function getOwnerClubs(ownerId: string): Promise<Club[]> {
     const { data: clubs, error } = await supabase
         .from('clubs')
@@ -3199,38 +3356,6 @@ export async function addPlayerToEvent(
 
     // 9. Return updated event details
     return getEventDetailsForClub(clubId, eventId);
-}
-
-/**
- * Mark a club's setup as complete and activate it
- */
-export async function completeSetup(clubId: string): Promise<Club> {
-    // Update the club to mark setup as complete and activate it
-    const { data: club, error } = await supabase
-        .from('clubs')
-        .update({
-            setup_completed: true,
-            is_active: true
-        })
-        .eq('id', clubId)
-        .select()
-        .single();
-
-    if (error || !club) {
-        throw new BadRequestError(`Failed to complete setup: ${error?.message || 'Club not found'}`);
-    }
-
-    await createAuditLog({
-        actor_user_id: club.owner_user_id,
-        action: 'CLUB_SETUP_COMPLETED',
-        entity_type: 'club',
-        entity_id: clubId,
-        metadata: {}
-    });
-
-    logger.info(`Club setup completed: ${club.name} (${clubId})`);
-
-    return club;
 }
 
 /**

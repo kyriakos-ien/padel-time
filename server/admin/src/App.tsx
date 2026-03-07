@@ -14,7 +14,6 @@ import CourtsPage from './pages/CourtsPage';
 import SettingsPage from './pages/SettingsPage';
 import InviteClubPage from './pages/InviteClubPage';
 import InviteAcceptPage from './pages/InviteAcceptPage';
-import SetupPage from './pages/SetupPage';
 import StaffPage from './pages/StaffPage';
 import PlayersPage from './pages/PlayersPage';
 import StaffInviteAcceptPage from './pages/StaffInviteAcceptPage';
@@ -124,14 +123,6 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <OnboardingPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/setup"
-        element={
-          <ProtectedRoute>
-            <SetupPage />
           </ProtectedRoute>
         }
       />

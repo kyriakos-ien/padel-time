@@ -3,9 +3,10 @@ import Input from '../ui/Input';
 import Button from '../ui/Button';
 import CountrySelect from '../ui/CountrySelect';
 import PhoneInput from '../ui/PhoneInput';
+import AddressAutocomplete from '../ui/AddressAutocomplete';
 import { useAuthStore } from '../../store/auth';
 import { isValidEmail, getPhoneError } from '../../utils/validation';
-import type { CreateClubData } from '../../types';
+import type { CreateClubData, PlaceDetails } from '../../types';
 import type { Country } from '../../utils/countries';
 
 interface ClubDetailsStepProps {
@@ -37,6 +38,24 @@ export default function ClubDetailsStep({ data, onUpdate, onNext }: ClubDetailsS
     if (errors.country) {
       setErrors((prev) => ({ ...prev, country: '' }));
     }
+  };
+
+  const handlePlaceSelect = (details: PlaceDetails) => {
+    onUpdate({
+      address: details.address,
+      city: details.city,
+      postal_code: details.postal_code.replace(/\s/g, ''),
+      country: details.country,
+      latitude: details.latitude,
+      longitude: details.longitude,
+    });
+    setErrors((prev) => ({
+      ...prev,
+      address: '',
+      city: '',
+      postal_code: '',
+      country: '',
+    }));
   };
 
   const validate = () => {
@@ -120,16 +139,15 @@ export default function ClubDetailsStep({ data, onUpdate, onNext }: ClubDetailsS
             placeholder="contact@yourclub.com"
             error={errors.email}
             required
-            disabled
-            className="bg-background-tertiary cursor-not-allowed"
           />
         </div>
 
-        <Input
+        <AddressAutocomplete
           label="Address"
           value={data.address || ''}
-          onChange={(e) => handleChange('address', e.target.value)}
-          placeholder="Street address"
+          onChange={(value) => handleChange('address', value)}
+          onPlaceSelect={handlePlaceSelect}
+          placeholder="Start typing your club address..."
           error={errors.address}
           required
         />

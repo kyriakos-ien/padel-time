@@ -22,6 +22,24 @@ interface OperatingHoursStepProps {
 
 export default function OperatingHoursStep({ data, onUpdate, onNext, onBack }: OperatingHoursStepProps) {
   const [hours, setHours] = useState<OnboardingHours[]>(data);
+  const [errors, setErrors] = useState<Record<number, string>>({});
+
+  const validate = () => {
+    const newErrors: Record<number, string> = {};
+    for (const h of hours) {
+      if (!h.is_closed && h.open_time >= h.close_time) {
+        newErrors[h.weekday] = 'Close time must be after open time';
+      }
+    }
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleNext = () => {
+    if (validate()) {
+      onNext();
+    }
+  };
 
   const handleTimeChange = (weekday: number, field: 'open_time' | 'close_time', value: string) => {
     const updated = hours.map((h) =>
@@ -29,6 +47,9 @@ export default function OperatingHoursStep({ data, onUpdate, onNext, onBack }: O
     );
     setHours(updated);
     onUpdate(updated);
+    if (errors[weekday]) {
+      setErrors((prev) => { const next = { ...prev }; delete next[weekday]; return next; });
+    }
   };
 
   const handleClosedToggle = (weekday: number) => {
@@ -85,7 +106,7 @@ export default function OperatingHoursStep({ data, onUpdate, onNext, onBack }: O
               </label>
 
               {!day.is_closed ? (
-                <>
+                <div className="flex flex-wrap items-center gap-4 flex-1">
                   <select
                     value={day.open_time}
                     onChange={(e) => handleTimeChange(day.weekday, 'open_time', e.target.value)}
@@ -121,7 +142,11 @@ export default function OperatingHoursStep({ data, onUpdate, onNext, onBack }: O
                       Apply to all days
                     </button>
                   )}
-                </>
+
+                  {errors[day.weekday] && (
+                    <p className="text-sm text-error w-full">{errors[day.weekday]}</p>
+                  )}
+                </div>
               ) : (
                 <span className="text-text-tertiary text-sm">Closed</span>
               )}
@@ -134,7 +159,7 @@ export default function OperatingHoursStep({ data, onUpdate, onNext, onBack }: O
         <Button variant="outline" onClick={onBack}>
           Back
         </Button>
-        <Button onClick={onNext} size="lg">
+        <Button onClick={handleNext} size="lg">
           Next: Add Courts
         </Button>
       </div>

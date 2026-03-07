@@ -24,6 +24,8 @@ const mockClub: Club = {
   website: null,
   facebook_url: null,
   instagram_url: null,
+  logo_url: null,
+  banner_url: null,
   slot_durations: [90],
   is_active: true,
   created_at: '2026-01-01T00:00:00Z',

@@ -1,11 +1,24 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
+import multer from 'multer';
 import { authenticate, requireRole, AuthRequest } from '../middleware/auth.middleware';
 import { requireClubAccess, ClubAccessRequest } from '../middleware/club-access.middleware';
 import { BadRequestError, asyncHandler } from '../utils/errors';
 import { logger } from '../utils/logger';
 import * as clubOwnerService from './club-owner.service';
 import supabase from '../db/client';
+
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: (_req, file, cb) => {
+        if (file.mimetype.startsWith('image/')) {
+            cb(null, true);
+        } else {
+            cb(new BadRequestError('Only image files are allowed') as any, false);
+        }
+    },
+});
 
 const router = Router();
 
@@ -57,6 +70,64 @@ router.post('/clubs', requireRole('CLUB_OWNER', 'ADMIN'), asyncHandler(async (re
     }
 }));
 
+const onboardClubSchema = z.object({
+    club: z.object({
+        name: z.string().min(1).max(200),
+        description: z.string().min(1).max(2000),
+        address: z.string().min(1).max(500),
+        city: z.string().min(1).max(100),
+        country: z.string().min(1).max(100),
+        postal_code: z.string().min(1).max(20),
+        timezone: z.string().min(1).max(50),
+        latitude: z.number().min(-90).max(90).optional(),
+        longitude: z.number().min(-180).max(180).optional(),
+        phone: z.string().min(1).max(30),
+        email: z.string().email().max(200),
+        website: z.string().url().max(500).optional().nullable(),
+        facebook_url: z.string().url().max(500).optional().nullable(),
+        instagram_url: z.string().url().max(500).optional().nullable(),
+        slot_durations: z.array(slotDurationSchema).min(1).optional(),
+    }),
+    hours: z.array(z.object({
+        weekday: z.number().min(0).max(6),
+        open_time: z.string().regex(/^\d{2}:\d{2}:\d{2}$/),
+        close_time: z.string().regex(/^\d{2}:\d{2}:\d{2}$/),
+    }).refine(h => h.close_time > h.open_time, { message: 'Close time must be after open time' })),
+    courts: z.array(z.object({
+        name: z.string().min(1).max(100),
+        type: z.enum(['INDOOR', 'OUTDOOR']),
+        sport: z.enum(['PADEL', 'TENNIS']).default('PADEL'),
+    })).min(1, 'At least one court is required'),
+    pricing_rules: z.array(z.object({
+        weekday: z.number().min(0).max(6).optional(),
+        start_time: z.string().regex(/^\d{2}:\d{2}:\d{2}$/),
+        end_time: z.string().regex(/^\d{2}:\d{2}:\d{2}$/),
+        price_total: z.number().min(0),
+        currency: z.string().length(3).default('EUR'),
+    })).min(1, 'At least one pricing rule is required'),
+});
+
+/**
+ * POST /club-owner/clubs/onboard
+ * Atomic club onboarding — creates club + hours + courts + pricing in one transaction.
+ * Requires CLUB_OWNER or ADMIN role.
+ */
+router.post('/clubs/onboard', requireRole('CLUB_OWNER', 'ADMIN'), asyncHandler(async (req: AuthRequest, res: Response) => {
+    try {
+        const data = onboardClubSchema.parse(req.body);
+        const club = await clubOwnerService.onboardClub({
+            ownerId: req.userId!,
+            ...data,
+        });
+        res.status(201).json(club);
+    } catch (error) {
+        if (error instanceof z.ZodError) {
+            throw new BadRequestError(error.errors[0].message);
+        }
+        throw error;
+    }
+}));
+
 /**
  * GET /club-owner/clubs
  * Get all clubs owned by the authenticated user (+ clubs where user is staff)
@@ -94,6 +165,8 @@ const updateClubSchema = z.object({
     website: z.string().url().max(500).optional().nullable(),
     facebook_url: z.string().url().max(500).optional().nullable(),
     instagram_url: z.string().url().max(500).optional().nullable(),
+    logo_url: z.string().url().max(500).optional().nullable(),
+    banner_url: z.string().url().max(500).optional().nullable(),
     slot_durations: z.array(slotDurationSchema).min(1).optional(),
     is_active: z.boolean().optional()
 });
@@ -116,6 +189,36 @@ router.patch(
             }
             throw error;
         }
+    })
+);
+
+/**
+ * POST /club-owner/clubs/:clubId/upload-image
+ * Upload a logo or banner image for a club (owner only)
+ * Body: multipart form with `image` file and `type` field ('logo' | 'banner')
+ */
+router.post(
+    '/clubs/:clubId/upload-image',
+    requireClubAccess('owner_only'),
+    upload.single('image'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        const imageType = req.body.type;
+        if (!imageType || !['logo', 'banner'].includes(imageType)) {
+            throw new BadRequestError('type must be "logo" or "banner"');
+        }
+        if (!req.file) {
+            throw new BadRequestError('No image file provided');
+        }
+
+        const url = await clubOwnerService.uploadClubImage({
+            clubId: req.clubId!,
+            imageType: imageType as 'logo' | 'banner',
+            buffer: req.file.buffer,
+            mimeType: req.file.mimetype,
+            originalName: req.file.originalname,
+        });
+
+        res.json({ url });
     })
 );
 
@@ -219,7 +322,7 @@ const setOpenHoursSchema = z.object({
         weekday: z.number().min(0).max(6),
         open_time: z.string().regex(/^\d{2}:\d{2}:\d{2}$/),
         close_time: z.string().regex(/^\d{2}:\d{2}:\d{2}$/)
-    }))
+    }).refine(h => h.close_time > h.open_time, { message: 'Close time must be after open time' }))
 });
 
 /**
@@ -1056,23 +1159,6 @@ router.post(
             }
             throw error;
         }
-    })
-);
-
-// ============================================
-// Onboarding Setup Completion
-// ============================================
-
-/**
- * POST /club-owner/clubs/:clubId/complete-setup
- * Mark club setup as complete and activate the club (owner only)
- */
-router.post(
-    '/clubs/:clubId/complete-setup',
-    requireClubAccess('owner_only'),
-    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
-        const club = await clubOwnerService.completeSetup(req.clubId!);
-        res.json(club);
     })
 );
 
