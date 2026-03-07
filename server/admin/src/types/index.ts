@@ -35,6 +35,8 @@ export interface Club {
   website: string | null;
   facebook_url: string | null;
   instagram_url: string | null;
+  logo_url: string | null;
+  banner_url: string | null;
   slot_durations: SlotDuration[];
   is_active: boolean;
   // Onboarding invite fields
@@ -46,6 +48,9 @@ export interface Club {
   invite_accepted_at?: string | null;
   // Owner info (returned for admins)
   owner_email?: string | null;
+  // Coordinates (for sending to API on address update)
+  latitude?: number;
+  longitude?: number;
   created_at: string;
   updated_at: string;
 }
@@ -424,6 +429,26 @@ export interface EventParticipant {
   name: string;
   level: number | null;
   gender: string | null;
+}
+
+// Google Places types
+export interface PlacePrediction {
+  place_id: string;
+  description: string;
+  structured_formatting: {
+    main_text: string;
+    secondary_text: string;
+  };
+}
+
+export interface PlaceDetails {
+  address: string;
+  city: string;
+  postal_code: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  formatted_address: string;
 }
 
 export interface EventDetails {

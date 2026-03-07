@@ -5,8 +5,7 @@ import OperatingHoursStep from './OperatingHoursStep';
 import CourtsStep from './CourtsStep';
 import PricingStep from './PricingStep';
 import SuccessStep from './SuccessStep';
-import { createClub, setClubHours, createPricingRule } from '../../api/clubs';
-import { createCourt } from '../../api/courts';
+import { onboardClub } from '../../api/clubs';
 import { useAuthStore } from '../../store/auth';
 import { DEFAULT_ONBOARDING_HOURS } from '../../constants/defaults';
 import type { CreateClubData, OnboardingHours, OnboardingCourt, OnboardingPricing } from '../../types';
@@ -36,13 +35,7 @@ export default function OnboardingWizard({ onComplete }: OnboardingWizardProps) 
     setError('');
 
     try {
-      // 1. Create the club with slot_durations
-      const club = await createClub({
-        ...clubDetails,
-        slot_durations: pricing.slot_durations,
-      } as CreateClubData);
-
-      // 2. Set operating hours
+      // Build hours array (exclude closed days)
       const hoursToSet = operatingHours
         .filter((h) => !h.is_closed)
         .map((h) => ({
@@ -50,32 +43,41 @@ export default function OnboardingWizard({ onComplete }: OnboardingWizardProps) 
           open_time: h.open_time,
           close_time: h.close_time,
         }));
-      if (hoursToSet.length > 0) {
-        await setClubHours(club.id, hoursToSet);
-      }
 
-      // 3. Create courts
-      for (const court of courts) {
-        await createCourt(club.id, court);
-      }
+      // Build pricing rules array
+      let pricingRules: Array<{
+        weekday?: number;
+        start_time: string;
+        end_time: string;
+        price_total: number;
+        currency?: string;
+      }> = [];
 
-      // 4. Create pricing rules
       if (pricing.type === 'fixed' && pricing.fixed_price) {
-        await createPricingRule(club.id, {
+        pricingRules = [{
           start_time: '00:00:00',
           end_time: '23:59:00',
           price_total: pricing.fixed_price,
-        });
+        }];
       } else if (pricing.type === 'dynamic' && pricing.dynamic_rules) {
-        for (const rule of pricing.dynamic_rules) {
-          await createPricingRule(club.id, {
-            weekday: rule.weekday,
-            start_time: rule.start_time,
-            end_time: rule.end_time,
-            price_total: rule.price,
-          });
-        }
+        pricingRules = pricing.dynamic_rules.map((rule) => ({
+          weekday: rule.weekday,
+          start_time: rule.start_time,
+          end_time: rule.end_time,
+          price_total: rule.price,
+        }));
       }
+
+      // Single atomic call — club + hours + courts + pricing in one transaction
+      const club = await onboardClub({
+        club: {
+          ...clubDetails,
+          slot_durations: pricing.slot_durations,
+        } as CreateClubData,
+        hours: hoursToSet,
+        courts,
+        pricing_rules: pricingRules,
+      });
 
       // Update auth store with the new club
       addClub(club);

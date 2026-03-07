@@ -10,7 +10,8 @@
       "Bash(node -e:*)",
       "Bash(npm ls:*)",
       "Bash(wc:*)",
-      "Bash(git -C /Users/kyriakos/Desktop/PadelTime ls-files:*)"
+      "Bash(git -C /Users/kyriakos/Desktop/PadelTime ls-files:*)",
+      "Bash(python3:*)"
     ]
   }
 }

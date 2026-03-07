@@ -4,11 +4,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import Card from '../ui/Card';
 import Input from '../ui/Input';
 import Button from '../ui/Button';
+import { ImageUpload } from '../ui/ImageUpload';
+import AddressAutocomplete from '../ui/AddressAutocomplete';
 import { useAuthStore } from '../../store/auth';
 import { toast } from '../../store/toast';
 import { updateClub } from '../../api/settings';
+import { uploadClubImage } from '../../api/clubs';
 import { isValidEmail, getPhoneError } from '../../utils/validation';
-import type { Club } from '../../types';
+import type { Club, PlaceDetails } from '../../types';
 
 interface VenueSettingsProps {
   clubData: Partial<Club>;
@@ -19,6 +22,19 @@ export default function VenueSettings({ clubData, onClubDataChange }: VenueSetti
   const { club, setClub } = useAuthStore();
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+
+  const handlePlaceSelect = (details: PlaceDetails) => {
+    onClubDataChange({
+      ...clubData,
+      address: details.address,
+      city: details.city,
+      country: details.country,
+      latitude: details.latitude,
+      longitude: details.longitude,
+    });
+  };
 
   const handleSaveVenue = async () => {
     if (!club) return;
@@ -48,6 +64,9 @@ export default function VenueSettings({ clubData, onClubDataChange }: VenueSetti
         website: clubData.website || null,
         facebook_url: clubData.facebook_url || null,
         instagram_url: clubData.instagram_url || null,
+        ...(clubData.latitude != null && clubData.longitude != null
+          ? { latitude: clubData.latitude, longitude: clubData.longitude }
+          : {}),
       });
       setClub({ ...club, ...updatedClub });
 
@@ -62,10 +81,60 @@ export default function VenueSettings({ clubData, onClubDataChange }: VenueSetti
     }
   };
 
+  const handleImageUpload = async (file: File, type: 'logo' | 'banner') => {
+    if (!club) return;
+    const setUploading = type === 'logo' ? setUploadingLogo : setUploadingBanner;
+    setUploading(true);
+    try {
+      const url = await uploadClubImage(club.id, file, type);
+      const field = type === 'logo' ? 'logo_url' : 'banner_url';
+      onClubDataChange({ ...clubData, [field]: url });
+      setClub({ ...club, [field]: url });
+      queryClient.setQueryData(['club-details', club.id], { ...club, [field]: url });
+      toast.success(`${type === 'logo' ? 'Logo' : 'Banner'} uploaded!`);
+    } catch {
+      toast.error(`Failed to upload ${type}`);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleImageRemove = async (type: 'logo' | 'banner') => {
+    if (!club) return;
+    const field = type === 'logo' ? 'logo_url' : 'banner_url';
+    try {
+      const updated = await updateClub(club.id, { [field]: null });
+      onClubDataChange({ ...clubData, [field]: null });
+      setClub({ ...club, ...updated });
+      queryClient.setQueryData(['club-details', club.id], { ...club, ...updated });
+      toast.success(`${type === 'logo' ? 'Logo' : 'Banner'} removed`);
+    } catch {
+      toast.error(`Failed to remove ${type}`);
+    }
+  };
+
   return (
     <Card>
       <h2 className="text-lg font-semibold text-text mb-4">Venue Information</h2>
       <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-4">
+          <ImageUpload
+            label="Club Logo"
+            currentUrl={clubData.logo_url}
+            onUpload={(file) => handleImageUpload(file, 'logo')}
+            onRemove={() => handleImageRemove('logo')}
+            loading={uploadingLogo}
+            aspectRatio="square"
+          />
+          <ImageUpload
+            label="Banner Image"
+            currentUrl={clubData.banner_url}
+            onUpload={(file) => handleImageUpload(file, 'banner')}
+            onRemove={() => handleImageRemove('banner')}
+            loading={uploadingBanner}
+            aspectRatio="wide"
+          />
+        </div>
         <Input
           label="Venue Name"
           value={clubData.name || ''}
@@ -85,10 +154,12 @@ export default function VenueSettings({ clubData, onClubDataChange }: VenueSetti
             onChange={(e) => onClubDataChange({ ...clubData, email: e.target.value })}
           />
         </div>
-        <Input
+        <AddressAutocomplete
           label="Address"
           value={clubData.address || ''}
-          onChange={(e) => onClubDataChange({ ...clubData, address: e.target.value })}
+          onChange={(value) => onClubDataChange({ ...clubData, address: value })}
+          onPlaceSelect={handlePlaceSelect}
+          placeholder="Start typing an address..."
         />
         <div className="grid grid-cols-2 gap-4">
           <Input

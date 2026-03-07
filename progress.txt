@@ -1,11 +1,16 @@
 # PadelTime Progress Tracker
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 Last Updated: 2026-02-18
 Session: Mobile responsiveness + production deploy fix
 =======
 Last Updated: 2026-02-20
 Session: Dynamic Slot Availability for Player Booking Flow
+>>>>>>> dev/bugfixes
+=======
+Last Updated: 2026-03-03
+Session: Atomic Club Onboarding + Admin Dashboard Fixes
 >>>>>>> dev/bugfixes
 
 ---
@@ -76,6 +81,8 @@ Mobile App (Court Owner): ~70% — All 4 screens wired to real API
 [DONE] Pricing service with specificity matching
 [DONE] Club access middleware (owner vs staff permissions)
 [DONE] Club players endpoints (CRUD, CSV import, 7 endpoints)
+[DONE] Atomic onboard_club() RPC (migration 019) — single transaction for club creation
+[DONE] Club image upload endpoint (POST /clubs/:clubId/upload-image) with multer + Supabase Storage
 [DONE] Scheduled revenue query in revenue endpoint
 [DONE] Email service (Resend integration) for staff/club invites
 [DONE] Staff login support (USER role can access dashboard if staff member)
@@ -87,9 +94,11 @@ Mobile App (Court Owner): ~70% — All 4 screens wired to real API
 [DONE] All enums (user_role, booking_status, event_status, etc.)
 [DONE] PostGIS extension for geo queries
 [DONE] RPC functions (lock_slot, find_nearby_clubs, check_club_access)
-[DONE] Migrations for iterative changes (1-13)
+[DONE] Migrations for iterative changes (1-20)
 [DONE] Audit logging table
 [DONE] Club players table (migration 011)
+[DONE] Atomic onboard_club() function (migration 019)
+[DONE] Club images columns: logo_url, banner_url (migration 020)
 
 ### Admin Dashboard (Web App)
 [DONE] React 19 + Vite 7 + Tailwind CSS + Zustand + React Query
@@ -116,6 +125,15 @@ Mobile App (Court Owner): ~70% — All 4 screens wired to real API
 [DONE] Production deploy to Fly.io with .env.production fix (relative API URLs)
 =======
 [DONE] Mobile-responsive (375px min width, hamburger sidebar overlay)
+<<<<<<< HEAD
+>>>>>>> dev/bugfixes
+=======
+[DONE] Atomic club onboarding (PL/pgSQL transaction: club+hours+courts+pricing in one call)
+[DONE] Address autocomplete with Google Places (ClubDetailsStep + VenueSettings)
+[DONE] Operating hours validation (open < close enforced on frontend + backend Zod schemas)
+[DONE] Club email unlocked during onboarding (was locked to login email)
+[DONE] Deleted dead SetupPage + completeSetup code
+[DONE] Club image upload (logo + banner) via Supabase Storage with ImageUpload component
 >>>>>>> dev/bugfixes
 
 ### Documentation
@@ -211,6 +229,7 @@ Mobile App (Court Owner): ~70% — All 4 screens wired to real API
 ## SESSION NOTES
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 2026-02-18: Mobile responsiveness + production deploy
 - Made entire admin dashboard mobile-friendly (375px minimum width)
 - Sidebar: hamburger-toggled overlay on mobile via Outlet context (Layout → Header)
@@ -225,6 +244,25 @@ Mobile App (Court Owner): ~70% — All 4 screens wired to real API
   CalendarPage, PlayersPage, RevenuePage, AdminClubsPage, AdminUsersPage, AdminStatsPage,
   StaffPage, CourtsPage, SettingsPage, DashboardPage, .env.production
 =======
+=======
+2026-03-03: Atomic Club Onboarding + Admin Dashboard Fixes
+- Transactional onboarding: created PL/pgSQL function `onboard_club()` (migration 019) that inserts club+hours+courts+pricing in a single DB transaction. If any step fails, everything rolls back — no orphaned half-configured clubs.
+- New endpoint: `POST /club-owner/clubs/onboard` replaces 4+ sequential API calls with one atomic call
+- Frontend `OnboardingWizard.tsx` updated to use single `onboardClub()` call
+- Address autocomplete: integrated Google Places Autocomplete in ClubDetailsStep + VenueSettings (frontend + backend proxy)
+- Unlocked club email field during onboarding (was disabled/locked to login email)
+- Added open < close time validation: frontend (OperatingHoursStep + OperatingHoursSettings) and backend (Zod `.refine()` on both hours schemas)
+- Deleted dead `SetupPage.tsx` (330 lines) — no flow creates clubs with `setup_completed = false`
+- Removed dead `completeSetup` code from frontend API, backend controller, and backend service
+- Club image upload: migration 020 adds `logo_url`/`banner_url` columns, multer middleware for multipart uploads, `uploadClubImage()` service using Supabase Storage, new `ImageUpload` UI component in VenueSettings
+- Prerequisites for image upload: apply migration 020, create `club-images` public bucket in Supabase Storage
+- Existing individual endpoints (POST /clubs, PUT /hours, etc.) unchanged — used by settings pages
+- Both builds clean: admin `npm run build` + backend `npx tsc --noEmit` (no new errors)
+- Files created: 019_atomic_club_onboarding.sql, 020_club_images.sql, ImageUpload.tsx, places.ts (API), AddressAutocomplete.tsx
+- Files modified: OnboardingWizard.tsx, ClubDetailsStep.tsx, VenueSettings.tsx, OperatingHoursStep.tsx, OperatingHoursSettings.tsx, club-owner.controller.ts, club-owner.service.ts, clubs.ts (API), types/index.ts, App.tsx
+- Files deleted: SetupPage.tsx
+
+>>>>>>> dev/bugfixes
 2026-02-19: P1 Court Owner Mobile Screens → Real API
 - Created `mobile/src/services/api/clubOwner.ts` — API service with 10 endpoints (getMyClubs, getClub, updateClub, getDashboardStats, getCourts, createCourt, updateCourt, deleteCourt, getBookings, cancelBooking)
 - Created `mobile/src/contexts/ClubOwnerContext.tsx` — fetches user's club on mount, shares clubId across all 4 court owner tabs

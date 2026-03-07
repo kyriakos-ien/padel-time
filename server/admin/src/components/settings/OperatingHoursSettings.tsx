@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Save } from 'lucide-react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
@@ -24,6 +25,18 @@ interface OperatingHoursSettingsProps {
 export default function OperatingHoursSettings({ hours, onHoursChange }: OperatingHoursSettingsProps) {
   const { club } = useAuthStore();
   const updateHoursMutation = useUpdateOperatingHours(club?.id);
+  const [errors, setErrors] = useState<Record<number, string>>({});
+
+  const validate = () => {
+    const newErrors: Record<number, string> = {};
+    for (const h of hours) {
+      if (!h.is_closed && h.open_time >= h.close_time) {
+        newErrors[h.weekday] = 'Close time must be after open time';
+      }
+    }
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
 
   const updateHour = (weekday: number, field: keyof OperatingHours, value: string | boolean) => {
     onHoursChange(
@@ -31,10 +44,14 @@ export default function OperatingHoursSettings({ hours, onHoursChange }: Operati
         h.weekday === weekday ? { ...h, [field]: value } : h
       )
     );
+    if (errors[weekday]) {
+      setErrors((prev) => { const next = { ...prev }; delete next[weekday]; return next; });
+    }
   };
 
   const handleSaveHours = async () => {
     if (!club) return;
+    if (!validate()) return;
 
     try {
       const hoursToSave = hours
@@ -86,7 +103,7 @@ export default function OperatingHoursSettings({ hours, onHoursChange }: Operati
               </label>
 
               {!h.is_closed ? (
-                <>
+                <div className="flex flex-wrap items-center gap-4 flex-1">
                   <select
                     value={h.open_time}
                     onChange={(e) => updateHour(weekday, 'open_time', e.target.value)}
@@ -112,7 +129,11 @@ export default function OperatingHoursSettings({ hours, onHoursChange }: Operati
                       </option>
                     ))}
                   </select>
-                </>
+
+                  {errors[weekday] && (
+                    <p className="text-sm text-error w-full">{errors[weekday]}</p>
+                  )}
+                </div>
               ) : (
                 <span className="text-text-tertiary text-sm">Closed</span>
               )}
