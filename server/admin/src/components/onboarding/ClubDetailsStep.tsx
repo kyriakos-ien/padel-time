@@ -18,6 +18,7 @@ interface ClubDetailsStepProps {
 export default function ClubDetailsStep({ data, onUpdate, onNext }: ClubDetailsStepProps) {
   const { user } = useAuthStore();
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [addressSelected, setAddressSelected] = useState(!!data.latitude);
 
   // Pre-populate email from user on mount
   useEffect(() => {
@@ -49,6 +50,7 @@ export default function ClubDetailsStep({ data, onUpdate, onNext }: ClubDetailsS
       latitude: details.latitude,
       longitude: details.longitude,
     });
+    setAddressSelected(true);
     setErrors((prev) => ({
       ...prev,
       address: '',
@@ -145,7 +147,10 @@ export default function ClubDetailsStep({ data, onUpdate, onNext }: ClubDetailsS
         <AddressAutocomplete
           label="Address"
           value={data.address || ''}
-          onChange={(value) => handleChange('address', value)}
+          onChange={(value) => {
+            handleChange('address', value);
+            if (!value) setAddressSelected(false);
+          }}
           onPlaceSelect={handlePlaceSelect}
           placeholder="Start typing your club address..."
           error={errors.address}
@@ -157,18 +162,20 @@ export default function ClubDetailsStep({ data, onUpdate, onNext }: ClubDetailsS
             label="City"
             value={data.city || ''}
             onChange={(e) => handleChange('city', e.target.value)}
-            placeholder="Barcelona"
+            placeholder="Athens"
             error={errors.city}
             required
+            disabled={addressSelected}
           />
 
           <Input
             label="Postal Code"
             value={data.postal_code || ''}
             onChange={(e) => handleChange('postal_code', e.target.value)}
-            placeholder="08001"
+            placeholder="10431"
             error={errors.postal_code}
             required
+            disabled={addressSelected}
           />
 
           <CountrySelect
@@ -215,7 +222,7 @@ export default function ClubDetailsStep({ data, onUpdate, onNext }: ClubDetailsS
 
       <div className="flex justify-end mt-8">
         <Button onClick={handleNext} size="lg">
-          Next: Operating Hours
+          Next
         </Button>
       </div>
     </div>

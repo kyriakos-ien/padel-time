@@ -39,6 +39,8 @@ export default {
           'online-border': '#2563EB',
           pending: '#FEF3C7',
           'pending-border': '#F59E0B',
+          recurring: '#EDE9FE',
+          'recurring-border': '#7C3AED',
         },
       },
       spacing: {

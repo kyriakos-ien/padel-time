@@ -12,6 +12,7 @@ interface CalendarGridProps {
   onSlotClick: (courtId: string, time: string, duration?: number) => void;
   onBookingClick: (booking: CalendarBooking) => void;
   onMoveBooking: (bookingId: string, newCourtId: string, newTime: string) => void;
+  timezone?: string;
 }
 
 export default function CalendarGrid({
@@ -23,6 +24,7 @@ export default function CalendarGrid({
   onSlotClick,
   onBookingClick,
   onMoveBooking,
+  timezone,
 }: CalendarGridProps) {
   const timeSlots = useMemo(() => generateTimeSlots(startHour, endHour), [startHour, endHour]);
   const [draggingBooking, setDraggingBooking] = useState<CalendarBooking | null>(null);
@@ -92,6 +94,9 @@ export default function CalendarGrid({
             onDragStart={handleDragStart}
             onDrop={handleDrop}
             isDragging={draggingBooking !== null}
+            draggingBookingId={draggingBooking?.id ?? null}
+            draggingDurationMinutes={draggingBooking ? (new Date(draggingBooking.end_at).getTime() - new Date(draggingBooking.start_at).getTime()) / 60000 : null}
+            timezone={timezone}
           />
         ))}
       </div>

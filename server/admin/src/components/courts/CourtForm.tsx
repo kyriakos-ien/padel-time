@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import Modal from '../ui/Modal';
 import Input from '../ui/Input';
-import Select from '../ui/Select';
+import CustomSelect from '../ui/CustomSelect';
 import Button from '../ui/Button';
 import { PadelRacketIcon, TennisRacketIcon } from '../icons/SportIcons';
 import { cn } from '../../utils/cn';
@@ -120,10 +120,10 @@ export default function CourtForm({ isOpen, onClose, court, defaultSport, onSubm
           )}
         </div>
 
-        <Select
+        <CustomSelect
           label="Environment"
           value={type}
-          onChange={(e) => setType(e.target.value as 'INDOOR' | 'OUTDOOR')}
+          onChange={(v) => setType(v as 'INDOOR' | 'OUTDOOR')}
           options={[
             { value: 'INDOOR', label: '🏠 Indoor' },
             { value: 'OUTDOOR', label: '☀️ Outdoor' },

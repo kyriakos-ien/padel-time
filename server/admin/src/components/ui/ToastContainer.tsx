@@ -10,10 +10,10 @@ const icons: Record<ToastType, React.ReactNode> = {
 };
 
 const styles: Record<ToastType, string> = {
-  success: 'bg-secondary/10 border-secondary/20 text-secondary',
-  error: 'bg-error/10 border-error/20 text-error',
-  warning: 'bg-warning/10 border-warning/20 text-warning',
-  info: 'bg-primary/10 border-primary/20 text-primary',
+  success: 'bg-green-50 border-secondary text-secondary',
+  error: 'bg-red-50 border-error text-error',
+  warning: 'bg-amber-50 border-warning text-warning',
+  info: 'bg-blue-50 border-primary text-primary',
 };
 
 export default function ToastContainer() {

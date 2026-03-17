@@ -83,3 +83,21 @@ export async function addPlayerToEvent(clubId: string, eventId: string, guestId:
   const response = await api.post(`/club-owner/clubs/${clubId}/events/${eventId}/add-player`, { guest_id: guestId });
   return response.data;
 }
+
+// ============================================
+// Guest Search (for roster builder)
+// ============================================
+
+export interface GuestSearchResult {
+  id: string;
+  name: string;
+  phone: string;
+  email: string | null;
+}
+
+export async function searchGuests(clubId: string, query: string): Promise<GuestSearchResult[]> {
+  const response = await api.get(`/club-owner/clubs/${clubId}/guests/search`, {
+    params: { q: query },
+  });
+  return response.data;
+}

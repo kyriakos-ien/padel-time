@@ -223,6 +223,56 @@ router.post(
 );
 
 // ============================================
+// Club Gallery
+// ============================================
+
+/**
+ * GET /club-owner/clubs/:clubId/gallery
+ */
+router.get('/clubs/:clubId/gallery', requireClubAccess('staff_allowed'), asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+    const images = await clubOwnerService.getClubGallery(req.clubId!);
+    res.json(images);
+}));
+
+/**
+ * POST /club-owner/clubs/:clubId/gallery
+ * Upload a gallery image. Body: multipart form with `image` file.
+ */
+router.post('/clubs/:clubId/gallery', requireClubAccess('staff_allowed'), upload.single('image'), asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+    if (!req.file) {
+        throw new BadRequestError('No image file provided');
+    }
+
+    const image = await clubOwnerService.uploadGalleryImage({
+        clubId: req.clubId!,
+        buffer: req.file.buffer,
+        mimeType: req.file.mimetype,
+        originalName: req.file.originalname,
+    });
+
+    res.status(201).json(image);
+}));
+
+/**
+ * DELETE /club-owner/clubs/:clubId/gallery/:imageId
+ */
+router.delete('/clubs/:clubId/gallery/:imageId', requireClubAccess('staff_allowed'), asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+    await clubOwnerService.deleteGalleryImage(req.clubId!, req.params.imageId);
+    res.json({ success: true });
+}));
+
+/**
+ * PUT /club-owner/clubs/:clubId/gallery/reorder
+ * Body: { image_ids: string[] }
+ */
+router.put('/clubs/:clubId/gallery/reorder', requireClubAccess('staff_allowed'), asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+    const schema = z.object({ image_ids: z.array(z.string().uuid()).min(1) });
+    const { image_ids } = schema.parse(req.body);
+    await clubOwnerService.reorderGalleryImages(req.clubId!, image_ids);
+    res.json({ success: true });
+}));
+
+// ============================================
 // Court Management
 // ============================================
 
@@ -496,11 +546,14 @@ const createManualBookingSchema = z.object({
     court_id: z.string().uuid(),
     start_at: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)),
     duration_minutes: z.union([z.literal(60), z.literal(90), z.literal(120)]),
-    customer_name: z.string().min(1).max(200),
-    customer_phone: z.string().min(5).max(30),
+    guest_id: z.string().uuid().optional(),
+    customer_name: z.string().min(1).max(200).optional(),
+    customer_phone: z.string().min(5).max(30).optional(),
     customer_email: z.string().email().max(200).optional(),
     notes: z.string().max(500).optional(),
     players_count: z.number().int().min(1).max(8).optional()
+}).refine(data => data.guest_id || data.customer_phone, {
+    message: 'Either guest_id or customer_phone is required'
 });
 
 /**
@@ -518,6 +571,7 @@ router.post(
                 courtId: data.court_id,
                 startAt: data.start_at,
                 durationMinutes: data.duration_minutes,
+                guestId: data.guest_id,
                 customerName: data.customer_name,
                 customerPhone: data.customer_phone,
                 customerEmail: data.customer_email,
@@ -811,6 +865,139 @@ router.post(
     asyncHandler(async (req: ClubAccessRequest, res: Response) => {
         await clubOwnerService.dismissCancellationAlert(req.clubId!, req.params.bookingId);
         res.json({ success: true });
+    })
+);
+
+// ============================================
+// Guest Search (for roster builder)
+// ============================================
+
+/**
+ * GET /club-owner/clubs/:clubId/guests/search
+ * Search all club guests by name or phone
+ */
+router.get(
+    '/clubs/:clubId/guests/search',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        const search = (req.query.q as string) || '';
+        if (search.length < 2) {
+            res.json([]);
+            return;
+        }
+        const guests = await clubOwnerService.searchClubGuests(req.clubId!, search);
+        res.json(guests);
+    })
+);
+
+// ============================================
+// Booking Players (Roster)
+// ============================================
+
+const addPlayerSchema = z.object({
+    seat_number: z.number().int().min(1).max(4).optional(),
+    name: z.string().min(1).max(200),
+    phone: z.string().min(5).max(30),
+    email: z.string().email().max(200).optional(),
+});
+
+const removePlayerSchema = z.object({
+    action: z.enum(['empty', 'reserve']),
+});
+
+const claimSeatsSchema = z.object({
+    name: z.string().min(1).max(200),
+    phone: z.string().min(5).max(30),
+    seat_count: z.number().int().min(1).max(4),
+});
+
+/**
+ * GET /club-owner/clubs/:clubId/bookings/:bookingId/players
+ * Get all players for a booking
+ */
+router.get(
+    '/clubs/:clubId/bookings/:bookingId/players',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        const players = await clubOwnerService.getBookingPlayers(req.params.bookingId);
+        res.json(players);
+    })
+);
+
+/**
+ * POST /club-owner/clubs/:clubId/bookings/:bookingId/players
+ * Add a player to a booking seat
+ */
+router.post(
+    '/clubs/:clubId/bookings/:bookingId/players',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        try {
+            const data = addPlayerSchema.parse(req.body);
+            const player = await clubOwnerService.addPlayerToBooking(
+                req.params.bookingId,
+                req.clubId!,
+                data.seat_number,
+                { name: data.name, phone: data.phone, email: data.email }
+            );
+            res.status(201).json(player);
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
+        }
+    })
+);
+
+/**
+ * DELETE /club-owner/clubs/:clubId/bookings/:bookingId/players/:seatNumber
+ * Remove a player from a booking seat
+ */
+router.delete(
+    '/clubs/:clubId/bookings/:bookingId/players/:seatNumber',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        try {
+            const { action } = removePlayerSchema.parse(req.body);
+            const seatNumber = parseInt(req.params.seatNumber, 10);
+            if (isNaN(seatNumber) || seatNumber < 1 || seatNumber > 4) {
+                throw new BadRequestError('Invalid seat number');
+            }
+            await clubOwnerService.removePlayerFromBooking(req.params.bookingId, seatNumber, action);
+            res.json({ success: true });
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
+        }
+    })
+);
+
+/**
+ * POST /club-owner/clubs/:clubId/bookings/:bookingId/players/claim
+ * Claim seats for a second caller
+ */
+router.post(
+    '/clubs/:clubId/bookings/:bookingId/players/claim',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        try {
+            const data = claimSeatsSchema.parse(req.body);
+            const players = await clubOwnerService.claimSeatsForBooking(
+                req.params.bookingId,
+                req.clubId!,
+                { name: data.name, phone: data.phone },
+                data.seat_count
+            );
+            res.status(201).json(players);
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
+        }
     })
 );
 
@@ -1153,6 +1340,100 @@ router.post(
                 data.guest_id
             );
             res.json(event);
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
+        }
+    })
+);
+
+// ============================================
+// Recurring Bookings
+// ============================================
+
+const createRecurringBookingSchema = z.object({
+    court_id: z.string().uuid(),
+    label: z.string().min(1).max(200),
+    time: z.string().regex(/^\d{2}:\d{2}$/),
+    duration_minutes: z.union([z.literal(60), z.literal(90), z.literal(120)]),
+    start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    recurrence: z.object({
+        frequency: z.enum(['daily', 'weekly', 'biweekly']),
+        days_of_week: z.array(z.number().int().min(0).max(6)).optional(),
+        end_type: z.enum(['date', 'count', 'never']),
+        end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        count: z.number().int().min(1).max(365).optional(),
+    }),
+    guest_id: z.string().uuid().optional(),
+    customer_name: z.string().min(1).max(200).optional(),
+    customer_phone: z.string().min(5).max(30).optional(),
+    notes: z.string().max(500).optional(),
+    players_count: z.number().int().min(1).max(8).optional(),
+    skip_dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
+}).refine(data => data.guest_id || data.customer_phone, {
+    message: 'Either guest_id or customer_phone is required'
+});
+
+/**
+ * POST /club-owner/clubs/:clubId/bookings/recurring
+ * Create a recurring booking series
+ */
+router.post(
+    '/clubs/:clubId/bookings/recurring',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        try {
+            const data = createRecurringBookingSchema.parse(req.body);
+            const result = await clubOwnerService.createRecurringBookingWithAccess({
+                clubId: req.clubId!,
+                courtId: data.court_id,
+                label: data.label,
+                time: data.time,
+                durationMinutes: data.duration_minutes,
+                startDate: data.start_date,
+                recurrence: data.recurrence,
+                guestId: data.guest_id,
+                customerName: data.customer_name,
+                customerPhone: data.customer_phone,
+                notes: data.notes,
+                playersCount: data.players_count,
+                skipDates: data.skip_dates,
+                createdBy: req.userId,
+            });
+            res.status(result.status === 'created' ? 201 : 200).json(result);
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                throw new BadRequestError(error.errors[0].message);
+            }
+            throw error;
+        }
+    })
+);
+
+const cancelSeriesSchema = z.object({
+    scope: z.enum(['all', 'future']),
+    from_date: z.string().regex(/^\d{4}-\d{2}-\d{2}T/).optional(),
+});
+
+/**
+ * POST /club-owner/clubs/:clubId/bookings/series/:seriesId/cancel
+ * Cancel bookings in a recurring series
+ */
+router.post(
+    '/clubs/:clubId/bookings/series/:seriesId/cancel',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        try {
+            const data = cancelSeriesSchema.parse(req.body);
+            const result = await clubOwnerService.cancelSeriesBookings(
+                req.clubId!,
+                req.params.seriesId,
+                data.scope,
+                data.from_date
+            );
+            res.json(result);
         } catch (error) {
             if (error instanceof z.ZodError) {
                 throw new BadRequestError(error.errors[0].message);

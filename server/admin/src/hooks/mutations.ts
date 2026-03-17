@@ -1,13 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { createManualBooking, cancelBooking, updateBooking, checkInBooking, sendBookingReminder, dismissCancellationAlert } from '../api/bookings';
+import { createManualBooking, cancelBooking, updateBooking, checkInBooking, sendBookingReminder, dismissCancellationAlert, createRecurringBooking, cancelBookingSeries, addPlayerToBooking, removePlayerFromBooking, claimBookingSeats } from '../api/bookings';
 import { createCourt, updateCourt, deleteCourt } from '../api/courts';
+import { uploadGalleryImage, deleteGalleryImage, reorderGalleryImages } from '../api/clubs';
 import { removeStaff, createStaffInvite, cancelStaffInvite, resendStaffInvite } from '../api/staff';
 import { createPlayer, updatePlayer, deletePlayer, importPlayers } from '../api/players';
 import { updateClub as updateClubSettings, updateOperatingHours } from '../api/settings';
 import { updateUser, deleteUser } from '../api/superadmin';
 import { updateClub as adminUpdateClub } from '../api/superadmin';
 import { resendInvite, cancelInvite } from '../api/admin';
-import type { SportType } from '../types';
+import type { SportType, RecurrencePattern, RecurringBookingResult } from '../types';
 
 // ============================================
 // Booking Mutations
@@ -20,7 +21,8 @@ export function useCreateBooking(clubId: string | undefined) {
       court_id: string;
       start_at: string;
       duration_minutes?: number;
-      customer_name: string;
+      guest_id?: string;
+      customer_name?: string;
       customer_phone?: string;
       notes?: string;
       players_count?: number;
@@ -69,6 +71,84 @@ export function useSendReminder() {
   return useMutation({
     mutationFn: (bookingId: string) => sendBookingReminder(bookingId),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+    },
+  });
+}
+
+export function useCreateRecurringBooking(clubId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: {
+      court_id: string;
+      label: string;
+      time: string;
+      duration_minutes: number;
+      start_date: string;
+      recurrence: RecurrencePattern;
+      guest_id?: string;
+      customer_name?: string;
+      customer_phone?: string;
+      notes?: string;
+      players_count?: number;
+      skip_dates?: string[];
+    }): Promise<RecurringBookingResult> => createRecurringBooking(clubId!, data),
+    onSuccess: (result) => {
+      if (result.status === 'created') {
+        queryClient.invalidateQueries({ queryKey: ['bookings'] });
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      }
+    },
+  });
+}
+
+export function useCancelBookingSeries(clubId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ seriesId, scope, fromDate }: { seriesId: string; scope: 'all' | 'future'; fromDate?: string }) =>
+      cancelBookingSeries(clubId!, seriesId, scope, fromDate),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+}
+
+// ============================================
+// Booking Player Mutations
+// ============================================
+
+export function useAddPlayerToBooking(clubId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bookingId, data }: { bookingId: string; data: { name: string; phone: string; email?: string; seat_number?: number } }) =>
+      addPlayerToBooking(clubId!, bookingId, data),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['bookingPlayers', variables.bookingId] });
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+    },
+  });
+}
+
+export function useRemovePlayerFromBooking(clubId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bookingId, seatNumber, action }: { bookingId: string; seatNumber: number; action: 'empty' | 'reserve' }) =>
+      removePlayerFromBooking(clubId!, bookingId, seatNumber, action),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['bookingPlayers', variables.bookingId] });
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+    },
+  });
+}
+
+export function useClaimBookingSeats(clubId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bookingId, data }: { bookingId: string; data: { name: string; phone: string; seat_count: number } }) =>
+      claimBookingSeats(clubId!, bookingId, data),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['bookingPlayers', variables.bookingId] });
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
     },
   });
@@ -289,6 +369,40 @@ export function useDismissCancellationAlert(clubId: string | undefined) {
     mutationFn: (bookingId: string) => dismissCancellationAlert(clubId!, bookingId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['cancellation-alerts', clubId] });
+    },
+  });
+}
+
+// ============================================
+// Gallery
+// ============================================
+
+export function useUploadGalleryImage(clubId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => uploadGalleryImage(clubId!, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['gallery', clubId] });
+    },
+  });
+}
+
+export function useDeleteGalleryImage(clubId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (imageId: string) => deleteGalleryImage(clubId!, imageId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['gallery', clubId] });
+    },
+  });
+}
+
+export function useReorderGallery(clubId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (imageIds: string[]) => reorderGalleryImages(clubId!, imageIds),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['gallery', clubId] });
     },
   });
 }

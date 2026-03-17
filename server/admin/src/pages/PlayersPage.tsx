@@ -4,12 +4,14 @@ import Header from '../components/layout/Header';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
-import Select from '../components/ui/Select';
+import CustomSelect from '../components/ui/CustomSelect';
 import Modal from '../components/ui/Modal';
 import Badge from '../components/ui/Badge';
 import Tooltip from '../components/ui/Tooltip';
+import PhoneInput from '../components/ui/PhoneInput';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
+import { getCountryByName, countries } from '../utils/countries';
 import { usePlayers } from '../hooks/queries';
 import { useCreatePlayer, useUpdatePlayer, useDeletePlayer, useImportPlayers } from '../hooks/mutations';
 import type { ClubPlayer } from '../types';
@@ -35,6 +37,19 @@ const LEVEL_FORM_OPTIONS = [
   { value: '', label: 'Select level' },
   ...Array.from({ length: 10 }, (_, i) => ({ value: String(i + 1), label: `Level ${i + 1}` })),
 ];
+
+// Sorted longest first so "+355" matches before "+3"
+const dialCodesSorted = countries.map(c => c.dialCode).sort((a, b) => b.length - a.length);
+
+function formatPhone(phone: string): string {
+  if (!phone?.startsWith('+') || phone.includes(' ')) return phone;
+  for (const code of dialCodesSorted) {
+    if (phone.startsWith(code)) {
+      return `${code} ${phone.slice(code.length)}`;
+    }
+  }
+  return phone;
+}
 
 export default function PlayersPage() {
   const { club } = useAuthStore();
@@ -304,17 +319,17 @@ export default function PlayersPage() {
           </div>
           <div className="flex items-center gap-3">
             <div className="w-full sm:w-36">
-              <Select
+              <CustomSelect
                 options={LEVEL_OPTIONS}
                 value={levelFilter}
-                onChange={(e) => setLevelFilter(e.target.value)}
+                onChange={setLevelFilter}
               />
             </div>
             <div className="w-full sm:w-36">
-              <Select
+              <CustomSelect
                 options={GENDER_OPTIONS}
                 value={genderFilter}
-                onChange={(e) => setGenderFilter(e.target.value)}
+                onChange={setGenderFilter}
               />
             </div>
           </div>
@@ -357,7 +372,7 @@ export default function PlayersPage() {
                       <td className="px-4 py-3">
                         <span className="font-medium text-text">{player.name}</span>
                       </td>
-                      <td className="px-4 py-3 text-text-secondary">{player.phone}</td>
+                      <td className="px-4 py-3 text-text-secondary">{formatPhone(player.phone)}</td>
                       <td className="px-4 py-3 text-center">{getLevelBadge(player.level)}</td>
                       <td className="px-4 py-3 text-center">{getGenderBadge(player.gender)}</td>
                       <td className="px-4 py-3 text-text-secondary">{player.email || '-'}</td>
@@ -438,24 +453,25 @@ export default function PlayersPage() {
             onChange={(e) => setFormName(e.target.value)}
             placeholder="Player name"
           />
-          <Input
-            label="Phone *"
+          <PhoneInput
+            label="Phone"
             value={formPhone}
-            onChange={(e) => setFormPhone(e.target.value)}
-            placeholder="+34612345678"
+            onChange={setFormPhone}
+            defaultCountryCode={getCountryByName(club?.country || '')?.code || 'ES'}
+            required
           />
           <div className="grid grid-cols-2 gap-4">
-            <Select
+            <CustomSelect
               label="Level"
               options={LEVEL_FORM_OPTIONS}
               value={formLevel}
-              onChange={(e) => setFormLevel(e.target.value)}
+              onChange={setFormLevel}
             />
-            <Select
+            <CustomSelect
               label="Gender"
               options={GENDER_FORM_OPTIONS}
               value={formGender}
-              onChange={(e) => setFormGender(e.target.value)}
+              onChange={setFormGender}
             />
           </div>
           <Input

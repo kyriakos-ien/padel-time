@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { getCourts } from '../api/courts';
+import { getGalleryImages } from '../api/clubs';
 import { getOperatingHours, getClubDetails, getPricingRules } from '../api/settings';
-import { getCalendarBookings, getDashboardStats, getCancellationAlerts } from '../api/bookings';
+import { getCalendarBookings, getWeekBookings, getDashboardStats, getCancellationAlerts, getBookingPlayers } from '../api/bookings';
 import { getStaff, getStaffInvites } from '../api/staff';
 import { getPlayers } from '../api/players';
 import { getRevenue, getPayouts, type RevenueParams } from '../api/revenue';
@@ -58,11 +59,33 @@ export function usePricingRules(clubId: string | undefined) {
 // Calendar
 // ============================================
 
-export function useCalendarBookings(clubId: string | undefined, date: string) {
+export function useCalendarBookings(clubId: string | undefined, date: string, timezone?: string) {
   return useQuery({
     queryKey: ['bookings', clubId, date],
-    queryFn: () => getCalendarBookings(clubId!, date),
+    queryFn: () => getCalendarBookings(clubId!, date, timezone),
     enabled: !!clubId,
+    ...VOLATILE_CACHE,
+  });
+}
+
+export function useWeekBookings(clubId: string | undefined, fromDate: string, toDate: string, timezone?: string) {
+  return useQuery({
+    queryKey: ['bookings-week', clubId, fromDate, toDate],
+    queryFn: () => getWeekBookings(clubId!, fromDate, toDate, timezone),
+    enabled: !!clubId,
+    ...VOLATILE_CACHE,
+  });
+}
+
+// ============================================
+// Booking Players
+// ============================================
+
+export function useBookingPlayers(clubId: string | undefined, bookingId: string | undefined) {
+  return useQuery({
+    queryKey: ['bookingPlayers', bookingId],
+    queryFn: () => getBookingPlayers(clubId!, bookingId!),
+    enabled: !!clubId && !!bookingId,
     ...VOLATILE_CACHE,
   });
 }
@@ -205,5 +228,18 @@ export function useCancellationAlerts(clubId: string | undefined) {
     queryFn: () => getCancellationAlerts(clubId!),
     enabled: !!clubId,
     ...VOLATILE_CACHE,
+  });
+}
+
+// ============================================
+// Gallery
+// ============================================
+
+export function useClubGallery(clubId: string | undefined) {
+  return useQuery({
+    queryKey: ['gallery', clubId],
+    queryFn: () => getGalleryImages(clubId!),
+    enabled: !!clubId,
+    ...STATIC_CACHE,
   });
 }

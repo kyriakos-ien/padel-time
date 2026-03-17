@@ -87,6 +87,16 @@ Custom theme in `tailwind.config.js`:
 
 Use `cn()` utility from `utils/cn.ts` for conditional class merging.
 
+### Dropdowns / Select inputs
+
+**Do NOT use the native `<Select>` component** (`components/ui/Select.tsx`) for new UI. Use `CustomSelect` (`components/ui/CustomSelect.tsx`) instead — it's a styled dropdown with chevron animation, click-outside-to-close, and scroll-to-selected.
+
+Key differences from native `<Select>`:
+- `onChange` receives the value string directly (not an event): `onChange={(v) => setX(v)}`
+- Supports `disabled` options with optional badge text via `badgeForDisabled` callback
+- Supports an optional `icon` prop (React node) shown before the selected label
+- Supports `placeholder` text when disabled and no options are available
+
 ## Routes & Access
 
 | Path              | Role              | Description              |

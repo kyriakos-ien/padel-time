@@ -1,6 +1,6 @@
 import { useMemo, useState, useCallback } from 'react';
 import BookingSlot from './BookingSlot';
-import { generateTimeSlots, getSlotPosition } from '../../utils/date';
+import { generateTimeSlots, getSlotPosition, getTimeInTimezone } from '../../utils/date';
 import { cn } from '../../utils/cn';
 import { PadelRacketIcon, TennisRacketIcon } from '../icons/SportIcons';
 import type { Court, CalendarBooking, SlotDuration } from '../../types';
@@ -16,6 +16,9 @@ interface CourtColumnProps {
   onDragStart: (booking: CalendarBooking) => void;
   onDrop: (courtId: string, time: string) => void;
   isDragging: boolean;
+  draggingBookingId: string | null;
+  draggingDurationMinutes: number | null;
+  timezone?: string;
 }
 
 const ROW_HEIGHT = 48;
@@ -31,9 +34,13 @@ export default function CourtColumn({
   onDragStart,
   onDrop,
   isDragging,
+  draggingBookingId,
+  draggingDurationMinutes,
+  timezone,
 }: CourtColumnProps) {
   const timeSlots = useMemo(() => generateTimeSlots(startHour, endHour), [startHour, endHour]);
-  const [dropTargetTime, setDropTargetTime] = useState<string | null>(null);
+  const [dropTargetIndex, setDropTargetIndex] = useState<number | null>(null);
+  const draggingSlotCount = draggingDurationMinutes ? Math.ceil(draggingDurationMinutes / 30) : 1;
 
   // Drag-to-select state
   const [selectStartIndex, setSelectStartIndex] = useState<number | null>(null);
@@ -42,17 +49,35 @@ export default function CourtColumn({
 
   const isSlotBooked = useCallback((minutes: number): boolean => {
     return bookings.some((booking) => {
+      // Skip the booking being dragged so its original slots become valid drop targets
+      if (draggingBookingId && booking.id === draggingBookingId) return false;
       // Only consider confirmed or pending bookings as blocking
       if (booking.status !== 'CONFIRMED' && booking.status !== 'PENDING_PAYMENT') {
         return false;
       }
-      const bookingStart = new Date(booking.start_at);
-      const bookingEnd = new Date(booking.end_at);
-      const bookingStartMinutes = bookingStart.getHours() * 60 + bookingStart.getMinutes();
-      const bookingEndMinutes = bookingEnd.getHours() * 60 + bookingEnd.getMinutes();
+      const bStart = getTimeInTimezone(new Date(booking.start_at), timezone);
+      const bEnd = getTimeInTimezone(new Date(booking.end_at), timezone);
+      const bookingStartMinutes = bStart.hours * 60 + bStart.minutes;
+      const bookingEndMinutes = bEnd.hours * 60 + bEnd.minutes;
       return minutes >= bookingStartMinutes && minutes < bookingEndMinutes;
     });
-  }, [bookings]);
+  }, [bookings, timezone, draggingBookingId]);
+
+  // Minimum booking duration in 30-min slots
+  const minDurationSlots = useMemo(() => Math.ceil(Math.min(...slotDurations) / 30), [slotDurations]);
+
+  // Precompute which slots can fit the minimum booking duration
+  const slotCanFitBooking = useMemo(() => {
+    return timeSlots.map((slot, index) => {
+      if (isSlotBooked(slot.minutes)) return false;
+      for (let i = 0; i < minDurationSlots; i++) {
+        const checkIdx = index + i;
+        if (checkIdx >= timeSlots.length) return false;
+        if (isSlotBooked(timeSlots[checkIdx].minutes)) return false;
+      }
+      return true;
+    });
+  }, [timeSlots, isSlotBooked, minDurationSlots]);
 
   // Check if a range of slots is available (not booked)
   const isRangeAvailable = useCallback((startIdx: number, endIdx: number): boolean => {
@@ -122,22 +147,36 @@ export default function CourtColumn({
     setSelectCurrentIndex(null);
   };
 
-  const handleDragOver = (e: React.DragEvent, time: string, minutes: number) => {
+  const handleDragOver = (e: React.DragEvent, index: number, minutes: number) => {
     e.preventDefault();
-    if (!isSlotBooked(minutes)) {
+    let canDrop = true;
+    for (let i = 0; i < draggingSlotCount; i++) {
+      if (isSlotBooked(minutes + i * 30)) {
+        canDrop = false;
+        break;
+      }
+    }
+    if (canDrop) {
       e.dataTransfer.dropEffect = 'move';
-      setDropTargetTime(time);
+      setDropTargetIndex(index);
+    } else {
+      setDropTargetIndex(null);
     }
   };
 
   const handleDragLeave = () => {
-    setDropTargetTime(null);
+    setDropTargetIndex(null);
   };
 
   const handleDrop = (e: React.DragEvent, time: string) => {
     e.preventDefault();
-    setDropTargetTime(null);
+    setDropTargetIndex(null);
     onDrop(court.id, time);
+  };
+
+  const isSlotInDropTarget = (index: number): boolean => {
+    if (dropTargetIndex === null) return false;
+    return index >= dropTargetIndex && index < dropTargetIndex + draggingSlotCount;
   };
 
   // Check if slot is in current selection
@@ -183,24 +222,27 @@ export default function CourtColumn({
       <div className="relative">
         {timeSlots.map((slot, index) => {
           const booked = isSlotBooked(slot.minutes);
-          const isDropTarget = dropTargetTime === slot.time && !booked;
+          const canFit = slotCanFitBooking[index];
+          const inDropTarget = isSlotInDropTarget(index);
           const inSelection = isSlotInSelection(index);
           const isSelectionStart = selectionInfo && index === selectionInfo.startIdx;
+          const tooSmall = !booked && !canFit;
 
           return (
             <div
               key={slot.time}
               className={cn(
                 "h-12 border-b border-border-light transition-colors",
-                !booked && !isSelecting && "hover:bg-primary/5 cursor-pointer",
+                !booked && canFit && !isSelecting && "hover:bg-primary/5 cursor-pointer",
+                tooSmall && !isSelecting && "hover:bg-gray-100 cursor-not-allowed",
                 !booked && isSelecting && "cursor-ns-resize",
-                isDropTarget && "bg-primary/20 ring-2 ring-primary ring-inset",
+                inDropTarget && "bg-primary/20 ring-2 ring-primary ring-inset",
                 inSelection && selectionInfo?.isValid && "bg-primary/20",
                 inSelection && !selectionInfo?.isValid && "bg-error/20"
               )}
-              onMouseDown={() => handleMouseDown(index, slot.minutes)}
+              onMouseDown={() => !tooSmall && handleMouseDown(index, slot.minutes)}
               onMouseEnter={() => handleMouseEnter(index)}
-              onDragOver={(e) => handleDragOver(e, slot.time, slot.minutes)}
+              onDragOver={(e) => handleDragOver(e, index, slot.minutes)}
               onDragLeave={handleDragLeave}
               onDrop={(e) => !booked && handleDrop(e, slot.time)}
             >
@@ -211,7 +253,7 @@ export default function CourtColumn({
                 </div>
               )}
               {/* Hover hint when not selecting */}
-              {!booked && !isSelecting && !inSelection && (
+              {!booked && canFit && !isSelecting && !inSelection && (
                 <div className="h-full flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity">
                   <span className="text-xs text-primary font-medium">+ {slot.time}</span>
                 </div>
@@ -229,9 +271,10 @@ export default function CourtColumn({
             <BookingSlot
               key={booking.id}
               booking={booking}
-              style={getSlotPosition(booking.start_at, durationMinutes, ROW_HEIGHT, startHour)}
+              style={getSlotPosition(booking.start_at, durationMinutes, ROW_HEIGHT, startHour, timezone)}
               onClick={() => onBookingClick(booking)}
               onDragStart={onDragStart}
+              isDragging={draggingBookingId === booking.id}
             />
           );
         })}

@@ -1,17 +1,18 @@
-import { useState } from 'react';
-import { Save } from 'lucide-react';
+import { useState, useRef } from 'react';
+import { Save, Upload, X, GripVertical, Loader2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import Card from '../ui/Card';
 import Input from '../ui/Input';
 import Button from '../ui/Button';
-import { ImageUpload } from '../ui/ImageUpload';
 import AddressAutocomplete from '../ui/AddressAutocomplete';
+import { cn } from '../../utils/cn';
 import { useAuthStore } from '../../store/auth';
 import { toast } from '../../store/toast';
 import { updateClub } from '../../api/settings';
-import { uploadClubImage } from '../../api/clubs';
+import { useClubGallery } from '../../hooks/queries';
+import { useUploadGalleryImage, useDeleteGalleryImage, useReorderGallery } from '../../hooks/mutations';
 import { isValidEmail, getPhoneError } from '../../utils/validation';
-import type { Club, PlaceDetails } from '../../types';
+import type { Club, PlaceDetails, GalleryImage } from '../../types';
 
 interface VenueSettingsProps {
   clubData: Partial<Club>;
@@ -22,8 +23,14 @@ export default function VenueSettings({ clubData, onClubDataChange }: VenueSetti
   const { club, setClub } = useAuthStore();
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
-  const [uploadingLogo, setUploadingLogo] = useState(false);
-  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+
+  // Gallery
+  const { data: gallery = [] } = useClubGallery(club?.id);
+  const uploadMutation = useUploadGalleryImage(club?.id);
+  const deleteMutation = useDeleteGalleryImage(club?.id);
+  const reorderMutation = useReorderGallery(club?.id);
 
   const handlePlaceSelect = (details: PlaceDetails) => {
     onClubDataChange({
@@ -69,10 +76,7 @@ export default function VenueSettings({ clubData, onClubDataChange }: VenueSetti
           : {}),
       });
       setClub({ ...club, ...updatedClub });
-
-      // Update the React Query cache with new data to prevent stale data overwriting form
       queryClient.setQueryData(['club-details', club.id], updatedClub);
-
       toast.success('Venue settings saved!');
     } catch {
       toast.error('Error saving venue settings');
@@ -81,60 +85,130 @@ export default function VenueSettings({ clubData, onClubDataChange }: VenueSetti
     }
   };
 
-  const handleImageUpload = async (file: File, type: 'logo' | 'banner') => {
-    if (!club) return;
-    const setUploading = type === 'logo' ? setUploadingLogo : setUploadingBanner;
-    setUploading(true);
+  const handleGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || !club) return;
+
+    for (const file of Array.from(files)) {
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error(`${file.name} is too large (max 5MB)`);
+        continue;
+      }
+      try {
+        await uploadMutation.mutateAsync(file);
+      } catch (err: any) {
+        const msg = err?.response?.data?.error?.message || err?.response?.data?.error || err?.message || 'Unknown error';
+        toast.error(`Failed to upload ${file.name}: ${msg}`);
+        console.error('Gallery upload error:', err?.response?.data || err);
+      }
+    }
+    if (galleryInputRef.current) galleryInputRef.current.value = '';
+  };
+
+  const handleGalleryDelete = async (imageId: string) => {
     try {
-      const url = await uploadClubImage(club.id, file, type);
-      const field = type === 'logo' ? 'logo_url' : 'banner_url';
-      onClubDataChange({ ...clubData, [field]: url });
-      setClub({ ...club, [field]: url });
-      queryClient.setQueryData(['club-details', club.id], { ...club, [field]: url });
-      toast.success(`${type === 'logo' ? 'Logo' : 'Banner'} uploaded!`);
+      await deleteMutation.mutateAsync(imageId);
     } catch {
-      toast.error(`Failed to upload ${type}`);
-    } finally {
-      setUploading(false);
+      toast.error('Failed to delete image');
     }
   };
 
-  const handleImageRemove = async (type: 'logo' | 'banner') => {
-    if (!club) return;
-    const field = type === 'logo' ? 'logo_url' : 'banner_url';
-    try {
-      const updated = await updateClub(club.id, { [field]: null });
-      onClubDataChange({ ...clubData, [field]: null });
-      setClub({ ...club, ...updated });
-      queryClient.setQueryData(['club-details', club.id], { ...club, ...updated });
-      toast.success(`${type === 'logo' ? 'Logo' : 'Banner'} removed`);
-    } catch {
-      toast.error(`Failed to remove ${type}`);
-    }
+  const handleDragStart = (imageId: string) => {
+    setDraggedId(imageId);
+  };
+
+  const handleDragOver = (e: React.DragEvent, targetId: string) => {
+    e.preventDefault();
+    if (!draggedId || draggedId === targetId) return;
+
+    // Reorder locally then persist
+    const ids = gallery.map(g => g.id);
+    const fromIdx = ids.indexOf(draggedId);
+    const toIdx = ids.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+
+    ids.splice(fromIdx, 1);
+    ids.splice(toIdx, 0, draggedId);
+
+    // Optimistic: update cache with new order
+    const reordered = ids.map((id, i) => {
+      const img = gallery.find(g => g.id === id)!;
+      return { ...img, position: i };
+    });
+    queryClient.setQueryData(['gallery', club?.id], reordered);
+  };
+
+  const handleDragEnd = () => {
+    if (!draggedId) return;
+    const currentIds = gallery.map(g => g.id);
+    setDraggedId(null);
+    reorderMutation.mutate(currentIds);
   };
 
   return (
     <Card>
       <h2 className="text-lg font-semibold text-text mb-4">Venue Information</h2>
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-4">
-          <ImageUpload
-            label="Club Logo"
-            currentUrl={clubData.logo_url}
-            onUpload={(file) => handleImageUpload(file, 'logo')}
-            onRemove={() => handleImageRemove('logo')}
-            loading={uploadingLogo}
-            aspectRatio="square"
-          />
-          <ImageUpload
-            label="Banner Image"
-            currentUrl={clubData.banner_url}
-            onUpload={(file) => handleImageUpload(file, 'banner')}
-            onRemove={() => handleImageRemove('banner')}
-            loading={uploadingBanner}
-            aspectRatio="wide"
+        {/* Gallery */}
+        <div>
+          <label className="block text-sm font-medium text-text mb-2">Gallery</label>
+          <p className="text-xs text-text-tertiary mb-3">Photos of your venue shown to players in the app. Drag to reorder.</p>
+          <div className="flex flex-wrap gap-3">
+            {gallery.map((img: GalleryImage) => (
+              <div
+                key={img.id}
+                draggable
+                onDragStart={() => handleDragStart(img.id)}
+                onDragOver={(e) => handleDragOver(e, img.id)}
+                onDragEnd={handleDragEnd}
+                className={cn(
+                  'relative group w-28 h-28 rounded-lg overflow-hidden border-2 cursor-grab active:cursor-grabbing transition-opacity',
+                  draggedId === img.id ? 'opacity-40 border-primary' : 'border-border'
+                )}
+              >
+                <img src={img.url} alt="" className="w-full h-full object-cover" />
+                <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors" />
+                <button
+                  type="button"
+                  onClick={() => handleGalleryDelete(img.id)}
+                  className="absolute top-1 right-1 p-1 bg-black/60 rounded-full text-white opacity-0 group-hover:opacity-100 hover:bg-black/80 transition-all"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+                <GripVertical className="absolute bottom-1 left-1 w-4 h-4 text-white/70 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+            ))}
+            {/* Upload button */}
+            <button
+              type="button"
+              onClick={() => galleryInputRef.current?.click()}
+              disabled={uploadMutation.isPending}
+              className={cn(
+                'w-28 h-28 rounded-lg border-2 border-dashed border-border flex flex-col items-center justify-center gap-1',
+                'text-text-tertiary hover:border-primary hover:text-primary transition-colors',
+                uploadMutation.isPending && 'opacity-50 pointer-events-none'
+              )}
+            >
+              {uploadMutation.isPending ? (
+                <Loader2 className="w-6 h-6 animate-spin" />
+              ) : (
+                <>
+                  <Upload className="w-5 h-5" />
+                  <span className="text-[10px] font-medium">Add Photo</span>
+                </>
+              )}
+            </button>
+          </div>
+          <input
+            ref={galleryInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            onChange={handleGalleryUpload}
+            className="hidden"
           />
         </div>
+
         <Input
           label="Venue Name"
           value={clubData.name || ''}

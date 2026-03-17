@@ -11,6 +11,8 @@ interface PhoneInputProps {
   required?: boolean;
   placeholder?: string;
   defaultCountryCode?: string;
+  compact?: boolean;
+  dropUp?: boolean;
 }
 
 export default function PhoneInput({
@@ -20,7 +22,9 @@ export default function PhoneInput({
   error,
   required,
   placeholder = 'Phone number',
-  defaultCountryCode = 'ES',
+  defaultCountryCode = 'GR',
+  compact,
+  dropUp,
 }: PhoneInputProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -110,14 +114,15 @@ export default function PhoneInput({
           type="button"
           onClick={() => setIsOpen(!isOpen)}
           className={cn(
-            'flex items-center gap-1 px-3 h-[42px] bg-background-secondary border border-r-0 rounded-l-md',
+            'flex items-center gap-1 bg-background-secondary border border-r-0 rounded-l-md',
             'focus:outline-none focus:ring-2 focus:ring-primary focus:z-10',
             'transition-colors shrink-0',
+            compact ? 'px-2 h-[30px]' : 'px-3 h-[42px]',
             error ? 'border-error' : 'border-border'
           )}
         >
-          <span className="text-lg">{localCountry.flag}</span>
-          <span className="text-sm text-text-secondary">{localCountry.dialCode}</span>
+          <span className={compact ? 'text-sm' : 'text-lg'}>{localCountry.flag}</span>
+          <span className={cn('text-text-secondary', compact ? 'text-xs' : 'text-sm')}>{localCountry.dialCode}</span>
           <ChevronDown
             className={cn('w-3 h-3 text-text-secondary transition-transform', isOpen && 'rotate-180')}
           />
@@ -128,19 +133,24 @@ export default function PhoneInput({
           type="tel"
           value={phoneNumber}
           onChange={(e) => handleNumberChange(e.target.value)}
+          maxLength={15}
           placeholder={placeholder}
           className={cn(
-            'flex-1 px-4 h-[42px] bg-background-secondary border rounded-r-md',
+            'flex-1 bg-background-secondary border rounded-r-md',
             'text-text placeholder:text-text-tertiary',
             'focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent',
             'transition-colors min-w-0',
+            compact ? 'px-3 h-[30px] text-sm' : 'px-4 h-[42px]',
             error ? 'border-error' : 'border-border'
           )}
         />
 
         {/* Dropdown */}
         {isOpen && (
-          <div className="absolute z-50 left-0 top-full mt-1 w-72 bg-background border border-border rounded-md shadow-lg max-h-64 overflow-hidden">
+          <div className={cn(
+            'absolute z-50 left-0 w-72 bg-background border border-border rounded-md shadow-lg max-h-64 overflow-hidden',
+            dropUp ? 'bottom-full mb-1' : 'top-full mt-1'
+          )}>
             <div className="p-2 border-b border-border">
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-tertiary" />

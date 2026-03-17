@@ -59,7 +59,7 @@ BEGIN
     p_club->>'website',
     p_club->>'facebook_url',
     p_club->>'instagram_url',
-    v_slot_durations,
+    ARRAY(SELECT jsonb_array_elements_text(v_slot_durations)::INTEGER),
     TRUE,
     TRUE
   )

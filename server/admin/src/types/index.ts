@@ -2,7 +2,7 @@ export type UserRole = 'USER' | 'CLUB_OWNER' | 'ADMIN';
 
 export type BookingStatus = 'PENDING_PAYMENT' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED' | 'REFUNDED';
 
-export type BookingType = 'PRIVATE' | 'PUBLIC_EVENT';
+export type BookingType = 'PRIVATE' | 'PUBLIC_EVENT' | 'MANUAL';
 
 export type PaymentStatus = 'PAID' | 'UNPAID' | 'PARTIAL';
 
@@ -53,6 +53,14 @@ export interface Club {
   longitude?: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface GalleryImage {
+  id: string;
+  club_id: string;
+  url: string;
+  position: number;
+  created_at: string;
 }
 
 export interface ClubOpenHours {
@@ -108,6 +116,50 @@ export interface CalendarBooking extends Booking {
   players_count: number;
   checked_in_at: string | null;
   reminder_sent_at: string | null;
+  series_id?: string;
+  filled_count?: number;
+  roster_names?: string[];
+}
+
+// Booking Players (Roster)
+export type BookingPlayerStatus = 'filled' | 'reserved';
+
+export interface BookingPlayer {
+  id: string;
+  booking_id: string;
+  guest_id: string | null;
+  seat_number: number;
+  status: BookingPlayerStatus;
+  reserved_by: string | null;
+  guest_name?: string;
+  guest_phone?: string;
+  reserved_by_name?: string;
+}
+
+// Recurring bookings
+export type RecurrenceFrequency = 'daily' | 'weekly' | 'biweekly';
+export type RecurrenceEndType = 'date' | 'count' | 'never';
+
+export interface RecurrencePattern {
+  frequency: RecurrenceFrequency;
+  days_of_week?: number[];
+  end_type: RecurrenceEndType;
+  end_date?: string;
+  count?: number;
+}
+
+export interface RecurringBookingConflict {
+  date: string;
+  reason: string;
+  existing_booking?: string;
+}
+
+export interface RecurringBookingResult {
+  status: 'created' | 'conflicts';
+  series_id?: string;
+  bookings_created?: number;
+  conflicts?: RecurringBookingConflict[];
+  all_dates?: string[];
 }
 
 export interface PricingRule {

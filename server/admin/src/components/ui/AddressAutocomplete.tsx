@@ -34,6 +34,7 @@ export default function AddressAutocomplete({
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const skipNextFetchRef = useRef(false);
+  const userIsTypingRef = useRef(false);
 
   const debouncedValue = useDebounce(value, 300);
 
@@ -56,6 +57,9 @@ export default function AddressAutocomplete({
       skipNextFetchRef.current = false;
       return;
     }
+
+    // Only fetch when user is actively typing, not on initial load with saved value
+    if (!userIsTypingRef.current) return;
 
     if (!debouncedValue || debouncedValue.length < 3) {
       setPredictions([]);
@@ -109,6 +113,7 @@ export default function AddressAutocomplete({
       const token = sessionTokenRef.current || await ensureSessionToken();
       const details = await getPlaceDetails(prediction.place_id, token);
       skipNextFetchRef.current = true;
+      userIsTypingRef.current = false;
       onChange(details.address);
       onPlaceSelect(details);
       // Reset session token for next search
@@ -160,7 +165,10 @@ export default function AddressAutocomplete({
             ref={inputRef}
             type="text"
             value={value}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => {
+              userIsTypingRef.current = true;
+              onChange(e.target.value);
+            }}
             onFocus={() => {
               if (predictions.length > 0) setIsOpen(true);
             }}

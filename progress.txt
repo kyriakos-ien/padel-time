@@ -1,32 +1,17 @@
 # PadelTime Progress Tracker
 
-<<<<<<< HEAD
-<<<<<<< HEAD
-Last Updated: 2026-02-18
-Session: Mobile responsiveness + production deploy fix
-=======
-Last Updated: 2026-02-20
-Session: Dynamic Slot Availability for Player Booking Flow
->>>>>>> dev/bugfixes
-=======
-Last Updated: 2026-03-03
-Session: Atomic Club Onboarding + Admin Dashboard Fixes
->>>>>>> dev/bugfixes
+Last Updated: 2026-03-07
+Session: Booking Players / Roster System
 
 ---
 
 ## CURRENT STATUS
 
 MVP Phase: In Progress
-<<<<<<< HEAD
-Primary Focus: Admin dashboard development
-Overall Completion: ~95% (feature-complete, deployed to Fly.io)
-=======
 Primary Focus: Mobile app MVP readiness
 Admin Dashboard: Feature-complete, production-ready
 Mobile App (Player): ~85% — P0 fixes done, needs e2e Stripe test
 Mobile App (Court Owner): ~70% — All 4 screens wired to real API
->>>>>>> dev/bugfixes
 
 ---
 
@@ -58,9 +43,9 @@ Mobile App (Court Owner): ~70% — All 4 screens wired to real API
 [DONE] ClubOwnerContext (fetches clubs, shares clubId across court owner tabs)
 [DONE] clubOwner API service (10 endpoints: clubs, courts CRUD, bookings, stats, cancel)
 [DONE] Dashboard: real stats (bookings, revenue, utilization, peak time, upcoming bookings)
-[DONE] ManageCourts: real courts list, create/toggle active/delete, add court modal
-[DONE] Bookings: 7-day date chips, status filters, cancel with confirmation, price in euros
-[DONE] Settings: club name/email from API, logout wired, menu items show "Coming Soon"
+[DONE] ManageCourts: real courts list, create court modal (name/type/sport), toggle active/inactive, delete with confirmation, summary bar only shows after data loads
+[DONE] Bookings: 7-day date chips with local date formatting (fixes timezone bug from toISOString), status filters (All/Confirmed/Pending/Cancelled), cancel button with confirmation, price in euros (cents/100), guest phone display, booking type labels (Online/Walk-in/Event)
+[DONE] Settings: club name/email from useClubOwner(), logout wired to useAuth().logout() with confirmation dialog, all menu items show "Coming Soon" alert
 
 ### Backend (API)
 [DONE] Express server with TypeScript
@@ -94,7 +79,7 @@ Mobile App (Court Owner): ~70% — All 4 screens wired to real API
 [DONE] All enums (user_role, booking_status, event_status, etc.)
 [DONE] PostGIS extension for geo queries
 [DONE] RPC functions (lock_slot, find_nearby_clubs, check_club_access)
-[DONE] Migrations for iterative changes (1-20)
+[DONE] Migrations for iterative changes (1-22)
 [DONE] Audit logging table
 [DONE] Club players table (migration 011)
 [DONE] Atomic onboard_club() function (migration 019)
@@ -120,21 +105,20 @@ Mobile App (Court Owner): ~70% — All 4 screens wired to real API
 [DONE] Dashboard UI/UX overhaul: period selector, unified stat cards, removed quick actions & payouts
 [DONE] Dashboard period filtering (Today/Week/Month/Year) with dynamic labels
 [DONE] Utilization calculation: period-aware, accounts for booking duration (60/90/120 min)
-<<<<<<< HEAD
 [DONE] Mobile-responsive admin dashboard (375px min width, hamburger sidebar, responsive tables)
 [DONE] Production deploy to Fly.io with .env.production fix (relative API URLs)
-=======
-[DONE] Mobile-responsive (375px min width, hamburger sidebar overlay)
-<<<<<<< HEAD
->>>>>>> dev/bugfixes
-=======
 [DONE] Atomic club onboarding (PL/pgSQL transaction: club+hours+courts+pricing in one call)
 [DONE] Address autocomplete with Google Places (ClubDetailsStep + VenueSettings)
 [DONE] Operating hours validation (open < close enforced on frontend + backend Zod schemas)
 [DONE] Club email unlocked during onboarding (was locked to login email)
 [DONE] Deleted dead SetupPage + completeSetup code
 [DONE] Club image upload (logo + banner) via Supabase Storage with ImageUpload component
->>>>>>> dev/bugfixes
+[DONE] Club timezone-aware calendar (Intl.DateTimeFormat helpers, all calendar components use club TZ)
+[DONE] Toast notifications: solid opaque backgrounds (removed transparency)
+[DONE] BookingSidebar: error message in footer, flexbox overflow fix, iOS Safari viewport fix
+[DONE] Button: whitespace-nowrap prevents text wrap when spinner shows
+[DONE] Recurring bookings: full-stack feature (migration 021, backend service+controller, admin UI)
+[DONE] Booking players/roster system: full-stack feature (migration 022, backend CRUD, admin UI roster builder + popup player management + fill indicator)
 
 ### Documentation
 [DONE] PRD.md - Product requirements
@@ -180,6 +164,7 @@ Mobile App (Court Owner): ~70% — All 4 screens wired to real API
 - [ ] Club owner manual booking creation
 - [x] Staff invitation and access control (DONE - emails sent, login works)
 - [ ] Payout processing
+- [ ] Cross-timezone calendar (admin in different TZ than club)
 
 ---
 
@@ -228,121 +213,61 @@ Mobile App (Court Owner): ~70% — All 4 screens wired to real API
 
 ## SESSION NOTES
 
-<<<<<<< HEAD
-<<<<<<< HEAD
-2026-02-18: Mobile responsiveness + production deploy
-- Made entire admin dashboard mobile-friendly (375px minimum width)
-- Sidebar: hamburger-toggled overlay on mobile via Outlet context (Layout → Header)
-- All pages: responsive toolbars (flex-col sm:flex-row), tables with overflow-x-auto + min-width
-- BookingSidebar: full-width on mobile (w-full sm:w-96)
-- Modal: max-h-[90vh] with scrollable content
-- DatePicker: compact on mobile, "Jump to" presets hidden
-- Fixed iOS Safari viewport bug: removed h-screen from fixed sidebar, use inset-y-0 instead
-- Fixed production API URL: added .env.production with empty VITE_API_URL (same-origin relative URLs)
-- Deployed to Fly.io (padel-time.fly.dev)
-- Files changed: Layout.tsx, Sidebar.tsx, Header.tsx, Modal.tsx, BookingSidebar.tsx, DatePicker.tsx,
-  CalendarPage, PlayersPage, RevenuePage, AdminClubsPage, AdminUsersPage, AdminStatsPage,
-  StaffPage, CourtsPage, SettingsPage, DashboardPage, .env.production
-=======
-=======
-2026-03-03: Atomic Club Onboarding + Admin Dashboard Fixes
-- Transactional onboarding: created PL/pgSQL function `onboard_club()` (migration 019) that inserts club+hours+courts+pricing in a single DB transaction. If any step fails, everything rolls back — no orphaned half-configured clubs.
-- New endpoint: `POST /club-owner/clubs/onboard` replaces 4+ sequential API calls with one atomic call
-- Frontend `OnboardingWizard.tsx` updated to use single `onboardClub()` call
-- Address autocomplete: integrated Google Places Autocomplete in ClubDetailsStep + VenueSettings (frontend + backend proxy)
-- Unlocked club email field during onboarding (was disabled/locked to login email)
-- Added open < close time validation: frontend (OperatingHoursStep + OperatingHoursSettings) and backend (Zod `.refine()` on both hours schemas)
-- Deleted dead `SetupPage.tsx` (330 lines) — no flow creates clubs with `setup_completed = false`
-- Removed dead `completeSetup` code from frontend API, backend controller, and backend service
-- Club image upload: migration 020 adds `logo_url`/`banner_url` columns, multer middleware for multipart uploads, `uploadClubImage()` service using Supabase Storage, new `ImageUpload` UI component in VenueSettings
-- Prerequisites for image upload: apply migration 020, create `club-images` public bucket in Supabase Storage
-- Existing individual endpoints (POST /clubs, PUT /hours, etc.) unchanged — used by settings pages
-- Both builds clean: admin `npm run build` + backend `npx tsc --noEmit` (no new errors)
-- Files created: 019_atomic_club_onboarding.sql, 020_club_images.sql, ImageUpload.tsx, places.ts (API), AddressAutocomplete.tsx
-- Files modified: OnboardingWizard.tsx, ClubDetailsStep.tsx, VenueSettings.tsx, OperatingHoursStep.tsx, OperatingHoursSettings.tsx, club-owner.controller.ts, club-owner.service.ts, clubs.ts (API), types/index.ts, App.tsx
-- Files deleted: SetupPage.tsx
+2026-03-07: Recurring bookings feature
+- Migration 021: recurring_booking_series table + series_id FK on bookings
+- Backend: generateOccurrenceDates(), createRecurringBookingWithAccess(), cancelSeriesBookings()
+- Backend: auto-detach from series on booking move
+- Controller: POST .../bookings/recurring, POST .../series/:id/cancel
+- Admin types: RecurrencePattern, RecurringBookingConflict, RecurringBookingResult
+- Admin API: createRecurringBooking(), cancelBookingSeries()
+- Admin mutations: useCreateRecurringBooking, useCancelBookingSeries
+- BookingSidebar: recurring toggle with frequency/days/end condition options
+- BookingSlot: purple color + repeat icon for recurring bookings
+- CalendarPage: recurring legend entry, conflict resolution flow
+- BookingPopup: series actions (cancel this/all future/entire series)
+- RecurringConflictsModal: shows conflicting dates, allows skip & create
+- Tailwind: booking-recurring color (#EDE9FE bg, #7C3AED border)
 
->>>>>>> dev/bugfixes
-2026-02-19: P1 Court Owner Mobile Screens → Real API
-- Created `mobile/src/services/api/clubOwner.ts` — API service with 10 endpoints (getMyClubs, getClub, updateClub, getDashboardStats, getCourts, createCourt, updateCourt, deleteCourt, getBookings, cancelBooking)
-- Created `mobile/src/contexts/ClubOwnerContext.tsx` — fetches user's club on mount, shares clubId across all 4 court owner tabs
-- Wrapped CourtOwnerTabNavigator with ClubOwnerProvider
-- DashboardScreen: real stats from `GET /club-owner/clubs/:id/stats?period=today`, dynamic greeting, upcoming bookings, insights (most popular court), fixed stat card layout (wrapper View instead of padding override), restored notification badge dot
-- ManageCourtsScreen: real courts from API, create court modal (name/type/sport), toggle active/inactive, delete with confirmation, summary bar only shows after data loads
-- BookingsScreen: 7-day date chips with local date formatting (fixes timezone bug from toISOString), status filters (All/Confirmed/Pending/Cancelled), cancel button with confirmation, price in euros (cents/100), guest phone display, booking type labels (Online/Walk-in/Event)
-- SettingsScreen: club name/email from useClubOwner(), logout wired to useAuth().logout() with confirmation dialog, all menu items show "Coming Soon" alert
-- All screens: loading spinners, error states with retry, pull-to-refresh, AbortController cleanup, getErrorMessage() for user-friendly errors
-- Files created: clubOwner.ts, ClubOwnerContext.tsx
-- Files modified: api/index.ts, CourtOwnerTabNavigator.tsx, DashboardScreen.tsx, ManageCourtsScreen.tsx, BookingsScreen.tsx, SettingsScreen.tsx
-- Build: expo export (iOS) passes, no new TS errors
-
-2026-02-19: P0 Mobile App Fixes + Dev Environment + Polish
-- Fix 1: Token validation on relaunch — initializeAuth now calls userApi.getProfile() to validate stored tokens. Invalid tokens are cleared, preventing 401 loops.
-- Fix 2: SplashScreen auto-login — SplashScreen now checks isAuthenticated after animation. Routes to MainApp (player), CourtOwnerApp (club owner), or Welcome (unauthenticated).
-- Fix 3: Athens coordinates — Hardcoded to Athens (37.9838, 23.7275) for testing. useLocation() removed from HomeScreen and CourtsScreen.
-- Fix 4: Mock currentUser in CreateGameScreen — Replaced hardcoded mock user with useAuth().user. Gender comparisons now handle backend format (MALE/FEMALE → lowercase).
-- Fix 5: joinEvent empty placeholder — events.ts now returns event: null instead of {} as GameEvent. EventsContext fetches updated event via getEvent() after successful join.
-- Fix 6: BookingSuccessModal — New component replacing Alert.alert in CreateGameScreen and MatchDetailScreen. Shows green checkmark, booking details, and Go Home/View Booking buttons.
-- Dev: Added trust proxy to Express for ngrok compatibility (ERR_ERL_UNEXPECTED_X_FORWARDED_FOR fix)
-- Dev: Fixed AuthProvider type (added 'EMAIL') and BookingType (added 'MANUAL') to match DB schema
-- UI: LeaderboardScreen → "Coming Soon" page with blue trophy icon + 3 feature preview cards
-- Files changed: AuthContext.tsx, SplashScreen.tsx, HomeScreen.tsx, CourtsScreen.tsx, CreateGameScreen.tsx, MatchDetailScreen.tsx, events.ts, EventsContext.tsx, LeaderboardScreen.tsx, server/backend/src/index.ts, server/backend/src/types/database.ts, mobile/src/services/api/types.ts
-- Files created: BookingSuccessModal.tsx, updated components/index.ts
-- Build: expo export passes, all pre-existing TS errors unchanged
->>>>>>> dev/bugfixes
-
-2026-02-13: Dashboard UI/UX improvements
-- Removed quick action buttons (View Calendar, Manage Courts, Invite Club) - sidebar is sufficient
-- Removed payouts section from Dashboard - stays on separate Revenue page
-- Added period selector dropdown (Today/Week/Month/Year) for filtering all stats
-- Unified all stat cards to same visual style (icon badge in top-right corner)
-- Dynamic labels based on period ("Monthly Revenue" → "Weekly Revenue", etc.)
-- Backend: getClubDashboardStats now accepts period param, filters all data accordingly
-- Fixed chart blue focus box (CSS outline: none on Recharts elements)
-- Fixed utilization always showing same value - now period-aware calculation
-- Fixed utilization ignoring booking duration - 90min = 1.5hr, 120min = 2hr
-- Fixed small utilization rounding - rounds down to 0% if less than 1%
-- Fixed pricing for variable duration bookings - 90min at €30/hr now correctly charges €45
-  - Updated calculateSlotPrice() to accept duration param and multiply hourly rate
-  - Updated all callers: createManualBooking, createPrivateBooking, createEvent
-- Files changed: DashboardPage.tsx, types/index.ts, queries.ts, api/bookings.ts, index.css
-- Backend files: club-owner.controller.ts, club-owner.service.ts, pricing.service.ts, bookings.service.ts, events.service.ts
-
-2026-02-08: Staff access and email invites
-- Added Resend email service for staff invites (branded HTML templates with logo)
-- Fixed staff login: removed global CLUB_OWNER role check, now checks club membership
-- Updated club-owner routes: removed blanket requireRole, added per-route protection
-- Staff/Revenue pages hidden in sidebar for non-owners (role-based nav filtering)
-- Added "Copy Link" button to staff invites list
-- Fixed Supabase join ambiguity in getClubStaff (users!user_id hint)
-- Resend invite now sends email (was only regenerating token before)
-
-2026-02-05 (continued): Bug fixes and build error resolution
-- Fixed all 5 build errors: BookingPopup useRef, InviteClubPage unused var + type mismatch, SetupPage unused import + missing onSkip prop
-- Fixed timezone bug: replaced toISOString().split('T')[0] with formatDate() in booking.ts, CalendarPage, useBookingActions, BookingSidebar
-- Fixed BookingSidebar form state not resetting on reopen (useEffect keyed on isOpen)
-- Fixed ClubsLoader re-fetch loop (added fetchedRef to prevent re-fetching)
-- Fixed PlayerPickerModal redundant API call (cancellation pattern)
+2026-03-07: Club timezone-aware calendar + UI fixes
+- Added 4 Intl.DateTimeFormat-based helpers to utils/date.ts: getTimeInTimezone, getTimezoneOffsetFor, formatDateInTimezone, formatTimeInTimezone
+- Updated getSlotPosition and buildLocalISO with optional timezone param
+- Threaded timezone through 9 files: date.ts, booking.ts, bookings API, queries hook, CalendarPage, CalendarGrid, CourtColumn, BookingSidebar, BookingPopup
+- Fixed buildLocalISO bug: date portion uses browser-local formatDate (admin's selected date) not formatDateInTimezone (which could shift the date if admin is in a very different timezone)
+- API sends timezone-aware boundaries (e.g., 2025-03-07T00:00:00+02:00) for correct midnight filtering
+- All backward-compatible: undefined timezone falls back to browser-local behavior
+- Toast notifications: replaced transparent bg/border (bg-secondary/10, border-secondary/20) with solid colors (bg-green-50, border-secondary)
+- BookingSidebar: moved error message to footer (above buttons), added min-h-0 for flexbox overflow, changed h-full to inset-y-0 for iOS Safari
+- Button component: added whitespace-nowrap to prevent text wrapping when loading spinner appears
 - Build: 0 TS errors, 104 tests passing
 
+2026-03-03: Atomic Club Onboarding + Admin Dashboard Fixes
+- Transactional onboarding: created PL/pgSQL function onboard_club() (migration 019) that inserts club+hours+courts+pricing in a single DB transaction
+- Address autocomplete with Google Places (ClubDetailsStep + VenueSettings)
+- Operating hours validation (open < close enforced on frontend + backend)
+- Club image upload (logo + banner) via Supabase Storage
+- Deleted dead SetupPage + completeSetup code
+
+2026-02-18: Mobile responsiveness + production deploy
+- Made entire admin dashboard mobile-friendly (375px minimum width)
+- Sidebar: hamburger-toggled overlay on mobile via Outlet context
+- Fixed iOS Safari viewport bug: use inset-y-0 instead of h-screen
+- Fixed production API URL: .env.production with empty VITE_API_URL
+- Deployed to Fly.io (padel-time.fly.dev)
+
+2026-02-13: Dashboard UI/UX improvements
+- Period selector (Today/Week/Month/Year), unified stat cards
+- Fixed utilization calculation: period-aware, accounts for booking duration
+- Fixed pricing for variable duration bookings
+
+2026-02-08: Staff access and email invites
+- Resend email service for staff invites
+- Staff login and role-based sidebar
+
 2026-02-05: Admin dashboard — major feature & quality session
-- Full code review (4 rounds): security fixes, UX improvements, accessibility
-- React Query migration: replaced manual useState/useEffect with 15+ query/mutation hooks
-- Test suite: 104 tests across 6 files (pricing, booking, validation, date, auth, API)
-- Component splits: PricingStep (749->150 lines), SettingsPage (1075->155 lines), CalendarPage (extracted hooks)
-- Club Players feature: backend (7 endpoints), frontend (CRUD, CSV import, calendar integration)
-- Revenue page: removed all dummy data, fixed cents-to-euros conversion, added scheduled revenue card
-- CSV export: fixed to convert cents to euros
+- Full code review (4 rounds), React Query migration, 104 tests
+- Club Players feature, Revenue page cleanup, component splits
 
 2026-02-04: Created canonical documentation files
-- PRD.md: Product requirements with user stories
-- APP_FLOW.md: Complete navigation paths and screen inventory
-- TECH_STACK.md: All dependencies with exact versions
-- FRONTEND_GUIDELINES.md: Full design system
-- BACKEND_STRUCTURE.md: Database schema and API reference
-- IMPLEMENTATION_PLAN.md: Phase-by-phase build sequence
-- Updated CLAUDE.md as quick reference
-- Created this progress.txt file
 
 ---
 

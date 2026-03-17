@@ -16,6 +16,7 @@ export type MatchType = 'COMPETITIVE' | 'FRIENDLY';
 export type MatchResultStatus = 'DRAFT' | 'SUBMITTED' | 'CONFIRMED' | 'DISPUTED';
 export type PayoutStatus = 'PENDING' | 'PAID' | 'FAILED';
 export type AuthProvider = 'PHONE' | 'APPLE' | 'GOOGLE' | 'EMAIL';
+export type BookingPlayerStatus = 'filled' | 'reserved';
 
 export interface User {
     id: string;
@@ -76,6 +77,14 @@ export interface Club {
     invite_accepted_at: string | null;
     created_at: string;
     updated_at: string;
+}
+
+export interface ClubGalleryImage {
+    id: string;
+    club_id: string;
+    url: string;
+    position: number;
+    created_at: string;
 }
 
 export interface Court {
@@ -154,6 +163,36 @@ export interface Booking {
     players_count: number | null;      // Number of players (1-4 for padel)
     checked_in_at: string | null;      // When players checked in
     reminder_sent_at: string | null;   // When reminder was sent
+    series_id: string | null;          // Recurring booking series reference
+    created_at: string;
+    updated_at: string;
+}
+
+export type RecurrenceFrequency = 'daily' | 'weekly' | 'biweekly';
+export type RecurrenceEndType = 'date' | 'count' | 'never';
+
+export interface RecurrencePattern {
+    frequency: RecurrenceFrequency;
+    days_of_week?: number[];  // 0=Sunday, 1=Monday, etc.
+    end_type: RecurrenceEndType;
+    end_date?: string;        // YYYY-MM-DD, when end_type = 'date'
+    count?: number;           // when end_type = 'count'
+}
+
+export interface RecurringBookingSeries {
+    id: string;
+    club_id: string;
+    court_id: string;
+    label: string;
+    recurrence_pattern: RecurrencePattern;
+    time: string;             // HH:MM in club timezone
+    duration_minutes: number;
+    start_date: string;
+    customer_name: string;
+    customer_phone: string;
+    notes: string | null;
+    players_count: number;
+    created_by: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -227,6 +266,16 @@ export interface MatchResult {
     confirmed_by_user_ids: string[];
     created_at: string;
     updated_at: string;
+}
+
+export interface BookingPlayer {
+    id: string;
+    booking_id: string;
+    guest_id: string | null;
+    seat_number: number;
+    status: BookingPlayerStatus;
+    reserved_by: string | null;
+    created_at: string;
 }
 
 export interface AuditLog {

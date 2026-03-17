@@ -6,7 +6,7 @@ import type { LayoutContext } from '../components/layout/Layout';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
-import Select from '../components/ui/Select';
+import CustomSelect from '../components/ui/CustomSelect';
 import Modal from '../components/ui/Modal';
 import Tooltip from '../components/ui/Tooltip';
 import { useAuthStore } from '../store/auth';
@@ -206,10 +206,10 @@ export default function AdminUsersPage() {
           </div>
           <div className="flex items-center gap-3">
             <div className="w-full sm:w-48">
-              <Select
+              <CustomSelect
                 options={ROLE_OPTIONS}
                 value={roleFilter}
-                onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}
+                onChange={(v) => { setRoleFilter(v); setPage(1); }}
               />
             </div>
             <span className="text-sm text-text-secondary whitespace-nowrap">{total} users</span>
@@ -328,7 +328,7 @@ export default function AdminUsersPage() {
             <Input label="Last Name" value={editForm.last_name} onChange={(e) => setEditForm({ ...editForm, last_name: e.target.value })} />
           </div>
           <Input label="Email" type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} />
-          <Select label="Role" options={ROLE_EDIT_OPTIONS} value={editForm.role} onChange={(e) => setEditForm({ ...editForm, role: e.target.value as UserRole })} />
+          <CustomSelect label="Role" options={ROLE_EDIT_OPTIONS} value={editForm.role} onChange={(v) => setEditForm({ ...editForm, role: v as UserRole })} />
           <div className="grid grid-cols-2 gap-4">
             <Input label="Level" type="number" value={editForm.level} onChange={(e) => setEditForm({ ...editForm, level: e.target.value })} placeholder="1-10" />
             <Input label="Trust Score" type="number" value={editForm.trust_score} onChange={(e) => setEditForm({ ...editForm, trust_score: e.target.value })} placeholder="0-10" />

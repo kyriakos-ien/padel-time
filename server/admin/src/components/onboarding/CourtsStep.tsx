@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Plus, Trash2, AlertTriangle } from 'lucide-react';
 import Input from '../ui/Input';
-import Select from '../ui/Select';
+import CustomSelect from '../ui/CustomSelect';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
 import Badge from '../ui/Badge';
@@ -115,18 +115,18 @@ export default function CourtsStep({ data, onUpdate, onNext, onBack }: CourtsSte
             error={error && !newCourt.name ? error : undefined}
           />
 
-          <Select
+          <CustomSelect
             label="Sport"
             options={SPORT_OPTIONS}
             value={newCourt.sport}
-            onChange={(e) => setNewCourt({ ...newCourt, sport: e.target.value as SportType })}
+            onChange={(v) => setNewCourt({ ...newCourt, sport: v as SportType })}
           />
 
-          <Select
+          <CustomSelect
             label="Type"
             options={TYPE_OPTIONS}
             value={newCourt.type}
-            onChange={(e) => setNewCourt({ ...newCourt, type: e.target.value as CourtType })}
+            onChange={(v) => setNewCourt({ ...newCourt, type: v as CourtType })}
           />
         </div>
 
@@ -152,7 +152,7 @@ export default function CourtsStep({ data, onUpdate, onNext, onBack }: CourtsSte
           Back
         </Button>
         <Button onClick={handleNext} size="lg">
-          Next: Set Pricing
+          Next
         </Button>
       </div>
     </div>

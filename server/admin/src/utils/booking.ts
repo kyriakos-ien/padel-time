@@ -1,4 +1,4 @@
-import { formatDate } from './date';
+import { formatDate, getTimeInTimezone, formatDateInTimezone } from './date';
 import type { CalendarBooking } from '../types';
 
 export function generateTimeOptions(startHour: number, endHour: number): { value: string; label: string }[] {
@@ -17,10 +17,14 @@ export function isTimeSlotBooked(
   duration: number,
   courtId: string,
   bookings: CalendarBooking[],
-  selectedDate: Date
+  selectedDate: Date,
+  timezone?: string
 ): boolean {
   if (!courtId) return false;
 
+  // selectedDate is a conceptual calendar date (user clicked "March 7") stored in browser-local time.
+  // Always use formatDate (browser-local) for it, not formatDateInTimezone (club tz),
+  // because the browser and club may be in different timezones.
   const dateStr = formatDate(selectedDate);
   const [hours, minutes] = time.split(':').map(Number);
   const slotStartMinutes = hours * 60 + minutes;
@@ -35,12 +39,14 @@ export function isTimeSlotBooked(
     const bookingStart = new Date(booking.start_at);
     const bookingEnd = new Date(booking.end_at);
 
-    // Check if booking is on the same date (timezone-safe)
-    const bookingDateStr = formatDate(bookingStart);
+    // Booking timestamps are real UTC instants — convert to club timezone for date comparison
+    const bookingDateStr = timezone ? formatDateInTimezone(bookingStart, timezone) : formatDate(bookingStart);
     if (bookingDateStr !== dateStr) return false;
 
-    const bookingStartMinutes = bookingStart.getHours() * 60 + bookingStart.getMinutes();
-    const bookingEndMinutes = bookingEnd.getHours() * 60 + bookingEnd.getMinutes();
+    const bStart = getTimeInTimezone(bookingStart, timezone);
+    const bEnd = getTimeInTimezone(bookingEnd, timezone);
+    const bookingStartMinutes = bStart.hours * 60 + bStart.minutes;
+    const bookingEndMinutes = bEnd.hours * 60 + bEnd.minutes;
 
     // Check for overlap: new slot would conflict if it starts before existing ends AND ends after existing starts
     return slotStartMinutes < bookingEndMinutes && slotEndMinutes > bookingStartMinutes;

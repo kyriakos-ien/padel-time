@@ -1,5 +1,6 @@
 import api from './client';
-import type { CalendarBooking, DashboardStats, DashboardPeriod } from '../types';
+import { getTimezoneOffsetFor } from '../utils/date';
+import type { CalendarBooking, DashboardStats, DashboardPeriod, RecurrencePattern, RecurringBookingResult, BookingPlayer } from '../types';
 
 interface BackendBooking {
   id: string;
@@ -17,6 +18,9 @@ interface BackendBooking {
   user: { id: string; first_name: string; last_name: string } | null;
   guest: { id: string; name: string; phone: string } | null;
   event_id?: string;
+  series_id?: string;
+  filled_count?: number;
+  roster_names?: string[];
 }
 
 function mapBookingSource(type: string, status: string): 'MANUAL' | 'ONLINE' | 'PENDING' {
@@ -54,6 +58,9 @@ function mapBackendBooking(b: BackendBooking): CalendarBooking {
     customer_phone: b.guest?.phone || '',
     booking_source: mapBookingSource(b.type, b.status),
     event_id: b.event_id,
+    series_id: b.series_id,
+    filled_count: b.filled_count,
+    roster_names: b.roster_names,
   };
 }
 
@@ -61,11 +68,39 @@ interface StatsResponse {
   stats: DashboardStats;
 }
 
-export async function getCalendarBookings(clubId: string, date: string): Promise<CalendarBooking[]> {
+export async function getCalendarBookings(clubId: string, date: string, timezone?: string): Promise<CalendarBooking[]> {
+  let from = date;
+  let to = date;
+
+  // When a club timezone is provided, send timezone-aware boundaries so
+  // midnight-boundary bookings are correctly included/excluded.
+  if (timezone) {
+    const offset = getTimezoneOffsetFor(timezone, new Date(date + 'T12:00:00'));
+    from = `${date}T00:00:00${offset}`;
+    to = `${date}T23:59:59.999${offset}`;
+  }
+
   const { data } = await api.get(`/club-owner/clubs/${clubId}/bookings`, {
-    params: { from: date, to: date },
+    params: { from, to },
   });
   // Backend returns a plain array of BookingWithDetails
+  const bookings: BackendBooking[] = Array.isArray(data) ? data : data.bookings || [];
+  return bookings.map(mapBackendBooking);
+}
+
+export async function getWeekBookings(clubId: string, fromDate: string, toDate: string, timezone?: string): Promise<CalendarBooking[]> {
+  let from = fromDate;
+  let to = toDate;
+
+  if (timezone) {
+    const offset = getTimezoneOffsetFor(timezone, new Date(fromDate + 'T12:00:00'));
+    from = `${fromDate}T00:00:00${offset}`;
+    to = `${toDate}T23:59:59.999${offset}`;
+  }
+
+  const { data } = await api.get(`/club-owner/clubs/${clubId}/bookings`, {
+    params: { from, to },
+  });
   const bookings: BackendBooking[] = Array.isArray(data) ? data : data.bookings || [];
   return bookings.map(mapBackendBooking);
 }
@@ -83,7 +118,8 @@ export async function createManualBooking(
     court_id: string;
     start_at: string;
     duration_minutes?: number;
-    customer_name: string;
+    guest_id?: string;
+    customer_name?: string;
     customer_phone?: string;
     notes?: string;
     players_count?: number;
@@ -133,4 +169,76 @@ export async function getCancellationAlerts(clubId: string): Promise<Cancellatio
 
 export async function dismissCancellationAlert(clubId: string, bookingId: string): Promise<void> {
   await api.post(`/club-owner/clubs/${clubId}/bookings/${bookingId}/dismiss-alert`);
+}
+
+// Recurring bookings
+
+export async function createRecurringBooking(
+  clubId: string,
+  data: {
+    court_id: string;
+    label: string;
+    time: string;
+    duration_minutes: number;
+    start_date: string;
+    recurrence: RecurrencePattern;
+    guest_id?: string;
+    customer_name?: string;
+    customer_phone?: string;
+    notes?: string;
+    players_count?: number;
+    skip_dates?: string[];
+  }
+): Promise<RecurringBookingResult> {
+  const { data: result } = await api.post(`/club-owner/clubs/${clubId}/bookings/recurring`, data);
+  return result;
+}
+
+export async function cancelBookingSeries(
+  clubId: string,
+  seriesId: string,
+  scope: 'all' | 'future',
+  fromDate?: string
+): Promise<{ cancelled_count: number }> {
+  const { data } = await api.post(`/club-owner/clubs/${clubId}/bookings/series/${seriesId}/cancel`, {
+    scope,
+    from_date: fromDate,
+  });
+  return data;
+}
+
+// Booking Players (Roster)
+
+export async function getBookingPlayers(clubId: string, bookingId: string): Promise<BookingPlayer[]> {
+  const { data } = await api.get(`/club-owner/clubs/${clubId}/bookings/${bookingId}/players`);
+  return data;
+}
+
+export async function addPlayerToBooking(
+  clubId: string,
+  bookingId: string,
+  playerData: { name: string; phone: string; email?: string; seat_number?: number }
+): Promise<BookingPlayer> {
+  const { data } = await api.post(`/club-owner/clubs/${clubId}/bookings/${bookingId}/players`, playerData);
+  return data;
+}
+
+export async function removePlayerFromBooking(
+  clubId: string,
+  bookingId: string,
+  seatNumber: number,
+  action: 'empty' | 'reserve'
+): Promise<void> {
+  await api.delete(`/club-owner/clubs/${clubId}/bookings/${bookingId}/players/${seatNumber}`, {
+    data: { action },
+  });
+}
+
+export async function claimBookingSeats(
+  clubId: string,
+  bookingId: string,
+  data: { name: string; phone: string; seat_count: number }
+): Promise<BookingPlayer[]> {
+  const { data: result } = await api.post(`/club-owner/clubs/${clubId}/bookings/${bookingId}/players/claim`, data);
+  return result;
 }

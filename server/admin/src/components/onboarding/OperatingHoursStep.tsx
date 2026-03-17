@@ -160,7 +160,7 @@ export default function OperatingHoursStep({ data, onUpdate, onNext, onBack }: O
           Back
         </Button>
         <Button onClick={handleNext} size="lg">
-          Next: Add Courts
+          Next
         </Button>
       </div>
     </div>

@@ -1,6 +1,6 @@
 import supabase from '../db/client';
 import { BadRequestError, NotFoundError, ForbiddenError, ConflictError } from '../utils/errors';
-import { Club, Court, ClubOpenHours, PricingRule, CourtType, SportType, SlotDuration, Booking, ClubGuest, ClubStaff, StaffInvite, Gender } from '../types/database';
+import { Club, Court, ClubOpenHours, PricingRule, CourtType, SportType, SlotDuration, Booking, ClubGuest, ClubStaff, StaffInvite, Gender, RecurrencePattern, RecurringBookingSeries, BookingPlayer, ClubGalleryImage } from '../types/database';
 import { randomUUID } from 'crypto';
 import { createAuditLog } from '../utils/audit';
 import { calculateSlotPrice } from '../payments/pricing.service';
@@ -720,6 +720,7 @@ interface BookingWithDetails {
     user: { id: string; first_name: string; last_name: string } | null;
     guest: { id: string; name: string; phone: string } | null;
     event_id?: string;
+    series_id?: string;
 }
 
 export async function getClubBookings(
@@ -1148,7 +1149,11 @@ export async function updateBookingWithAccess(params: UpdateBookingParams): Prom
     }
 
     // Handle move (court and/or time change)
+    // Detach from recurring series when moving a booking
     const updates: Record<string, any> = { updated_at: new Date().toISOString() };
+    if (booking.series_id) {
+        updates.series_id = null;
+    }
     const oldCourtId = booking.court_id;
     const oldStartAt = booking.start_at;
     const oldEndAt = booking.end_at;
@@ -1913,11 +1918,12 @@ export async function getClubBookingsWithAccess(
         .from('bookings')
         .select(`
             id, type, status, start_at, end_at, price_total, currency, created_at,
-            players_count, checked_in_at, reminder_sent_at,
+            players_count, checked_in_at, reminder_sent_at, series_id,
             courts!inner(id, name),
             users(id, first_name, last_name),
             club_guests(id, name, phone),
-            events(id, status, slots_filled, slots_total)
+            events(id, status, slots_filled, slots_total),
+            booking_players(status, seat_number, guest:club_guests!booking_players_guest_id_fkey(name))
         `)
         .eq('club_id', clubId)
         .order('start_at', { ascending: false });
@@ -1959,6 +1965,16 @@ export async function getClubBookingsWithAccess(
             user: b.users ? { id: b.users.id, first_name: b.users.first_name, last_name: b.users.last_name } : null,
             guest: b.club_guests ? { id: b.club_guests.id, name: b.club_guests.name, phone: b.club_guests.phone } : null,
             event_id: event?.id || undefined,
+            series_id: b.series_id || undefined,
+            filled_count: Array.isArray(b.booking_players)
+                ? b.booking_players.length
+                : undefined,
+            roster_names: Array.isArray(b.booking_players)
+                ? b.booking_players
+                    .filter((p: any) => p.status === 'filled' && p.guest?.name)
+                    .sort((a: any, b: any) => a.seat_number - b.seat_number)
+                    .map((p: any) => p.guest.name)
+                : undefined,
         };
     });
 }
@@ -1968,8 +1984,9 @@ interface CreateManualBookingWithAccessParams {
     courtId: string;
     startAt: string;
     durationMinutes: number;
-    customerName: string;
-    customerPhone: string;
+    guestId?: string;
+    customerName?: string;
+    customerPhone?: string;
     customerEmail?: string;
     notes?: string;
     playersCount?: number;
@@ -1996,45 +2013,83 @@ export async function createManualBookingWithAccess(params: CreateManualBookingW
         throw new BadRequestError('Invalid start time');
     }
 
-    const normalizedPhone = params.customerPhone.replace(/\s+/g, '');
-
-    // Find or create guest
+    // Resolve guest: use guest_id if provided, otherwise find-or-create by phone
     let guest: ClubGuest;
-    const { data: existingGuest } = await supabase
-        .from('club_guests')
-        .select('*')
-        .eq('club_id', params.clubId)
-        .eq('phone', normalizedPhone)
-        .single();
 
-    if (existingGuest) {
-        guest = existingGuest;
-        if (existingGuest.name !== params.customerName) {
-            await supabase
-                .from('club_guests')
-                .update({ name: params.customerName, email: params.customerEmail || existingGuest.email })
-                .eq('id', existingGuest.id);
-        }
-    } else {
-        const { data: newGuest, error: guestError } = await supabase
+    if (params.guestId) {
+        const { data: existingGuest, error: guestErr } = await supabase
             .from('club_guests')
-            .insert({
-                club_id: params.clubId,
-                name: params.customerName,
-                phone: normalizedPhone,
-                email: params.customerEmail || null,
-                notes: params.notes || null
-            })
-            .select()
+            .select('*')
+            .eq('id', params.guestId)
+            .eq('club_id', params.clubId)
             .single();
 
-        if (guestError || !newGuest) {
-            throw new BadRequestError(`Failed to create guest: ${guestError?.message}`);
+        if (guestErr || !existingGuest) {
+            throw new NotFoundError('Guest not found');
         }
-        guest = newGuest;
+        guest = existingGuest;
+    } else if (params.customerPhone) {
+        const normalizedPhone = params.customerPhone.replace(/\s+/g, '');
+
+        const { data: existingGuest } = await supabase
+            .from('club_guests')
+            .select('*')
+            .eq('club_id', params.clubId)
+            .eq('phone', normalizedPhone)
+            .single();
+
+        if (existingGuest) {
+            guest = existingGuest;
+            if (params.customerName && existingGuest.name !== params.customerName) {
+                await supabase
+                    .from('club_guests')
+                    .update({ name: params.customerName, email: params.customerEmail || existingGuest.email })
+                    .eq('id', existingGuest.id);
+            }
+        } else {
+            const { data: newGuest, error: guestError } = await supabase
+                .from('club_guests')
+                .insert({
+                    club_id: params.clubId,
+                    name: params.customerName || 'Unknown',
+                    phone: normalizedPhone,
+                    email: params.customerEmail || null,
+                    notes: params.notes || null
+                })
+                .select()
+                .single();
+
+            if (guestError || !newGuest) {
+                throw new BadRequestError(`Failed to create guest: ${guestError?.message}`);
+            }
+            guest = newGuest;
+        }
+    } else {
+        throw new BadRequestError('Either guest_id or customer_phone is required');
     }
 
-    // Check for existing slot
+    // Check for overlapping slots on this court
+    const { data: overlappingSlots } = await supabase
+        .from('court_slots')
+        .select('*, bookings!court_slots_booking_id_fkey(status)')
+        .eq('court_id', params.courtId)
+        .lt('start_at', endTime.toISOString())
+        .gt('end_at', startTime.toISOString());
+
+    // Filter out slots whose bookings are cancelled/expired/refunded (those are reclaimable)
+    const blockingSlots = (overlappingSlots || []).filter(s => {
+        if (s.status === 'AVAILABLE') return false;
+        // If slot is BOOKED but booking is cancelled/expired, it's not blocking
+        const booking = (s as any).bookings;
+        if (booking && ['CANCELLED', 'EXPIRED', 'REFUNDED'].includes(booking.status)) return false;
+        return true;
+    });
+
+    if (blockingSlots.length > 0) {
+        throw new ConflictError('This time slot is not available');
+    }
+
+    // Check for exact start_at match to reuse existing slot
     const { data: existingSlot } = await supabase
         .from('court_slots')
         .select('*')
@@ -2045,8 +2100,12 @@ export async function createManualBookingWithAccess(params: CreateManualBookingW
     let slot: any;
 
     if (existingSlot) {
+        // Reset slot to AVAILABLE if it was from a cancelled booking
         if (existingSlot.status !== 'AVAILABLE') {
-            throw new ConflictError('This time slot is not available');
+            await supabase
+                .from('court_slots')
+                .update({ status: 'AVAILABLE', booking_id: null })
+                .eq('id', existingSlot.id);
         }
         slot = existingSlot;
     } else {
@@ -2107,6 +2166,46 @@ export async function createManualBookingWithAccess(params: CreateManualBookingW
             booking_id: booking.id
         })
         .eq('id', slot.id);
+
+    // Ensure booker guest is marked as a player
+    if (!guest.is_player) {
+        await supabase
+            .from('club_guests')
+            .update({ is_player: true })
+            .eq('id', guest.id);
+    }
+
+    // Auto-create booking_players rows
+    const playersCount = params.playersCount ?? 4;
+    const playerRows: Array<{
+        booking_id: string;
+        guest_id: string | null;
+        seat_number: number;
+        status: 'filled' | 'reserved';
+        reserved_by: string | null;
+    }> = [];
+
+    // Seat 1 = the booker (filled)
+    playerRows.push({
+        booking_id: booking.id,
+        guest_id: guest.id,
+        seat_number: 1,
+        status: 'filled',
+        reserved_by: guest.id,
+    });
+
+    // Seats 2..N = reserved by the booker
+    for (let i = 2; i <= playersCount; i++) {
+        playerRows.push({
+            booking_id: booking.id,
+            guest_id: null,
+            seat_number: i,
+            status: 'reserved',
+            reserved_by: guest.id,
+        });
+    }
+
+    await supabase.from('booking_players').insert(playerRows);
 
     logger.info(`Manual booking created: ${booking.id} for guest ${guest.id}`);
 
@@ -2916,6 +3015,31 @@ export async function getClubPlayers(
     };
 }
 
+/**
+ * Search all club guests (not just is_player) by name or phone.
+ * Used by the roster builder to find any guest.
+ */
+export async function searchClubGuests(
+    clubId: string,
+    search: string,
+    limit: number = 8
+): Promise<ClubGuest[]> {
+    // Search by name OR phone using PostgREST or() filter
+    const { data, error } = await supabase
+        .from('club_guests')
+        .select('*')
+        .eq('club_id', clubId)
+        .or(`name.ilike.%${search}%,phone.ilike.%${search}%`)
+        .order('name')
+        .limit(limit);
+
+    if (error) {
+        throw new BadRequestError(`Failed to search guests: ${error.message}`);
+    }
+
+    return data || [];
+}
+
 interface CreateClubPlayerParams {
     clubId: string;
     name: string;
@@ -3429,5 +3553,956 @@ export async function dismissCancellationAlert(clubId: string, bookingId: string
     if (error) {
         logger.error('Failed to dismiss cancellation alert', error);
         throw new BadRequestError('Failed to dismiss alert');
+    }
+}
+
+// ============================================
+// Recurring Bookings
+// ============================================
+
+/**
+ * Generate all occurrence dates for a recurrence pattern.
+ * Dates are YYYY-MM-DD strings. Capped at 1 year from startDate.
+ */
+function generateOccurrenceDates(
+    startDate: string,
+    pattern: RecurrencePattern
+): string[] {
+    const dates: string[] = [];
+    const start = new Date(startDate + 'T00:00:00');
+    const oneYearLater = new Date(start);
+    oneYearLater.setFullYear(oneYearLater.getFullYear() + 1);
+
+    let effectiveEnd: Date;
+    if (pattern.end_type === 'date' && pattern.end_date) {
+        const endDate = new Date(pattern.end_date + 'T23:59:59');
+        effectiveEnd = endDate < oneYearLater ? endDate : oneYearLater;
+    } else {
+        effectiveEnd = oneYearLater;
+    }
+
+    const maxCount = pattern.end_type === 'count' && pattern.count ? pattern.count : 365;
+
+    if (pattern.frequency === 'daily') {
+        const current = new Date(start);
+        while (current <= effectiveEnd && dates.length < maxCount) {
+            dates.push(formatLocalDate(current));
+            current.setDate(current.getDate() + 1);
+        }
+    } else {
+        // weekly or biweekly
+        const daysOfWeek = pattern.days_of_week || [start.getDay()];
+        const weekIncrement = pattern.frequency === 'biweekly' ? 14 : 7;
+
+        // Find the Sunday of the start week
+        const weekStart = new Date(start);
+        weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+
+        while (weekStart <= effectiveEnd && dates.length < maxCount) {
+            for (const day of [...daysOfWeek].sort((a, b) => a - b)) {
+                const dateForDay = new Date(weekStart);
+                dateForDay.setDate(weekStart.getDate() + day);
+
+                if (dateForDay >= start && dateForDay <= effectiveEnd && dates.length < maxCount) {
+                    dates.push(formatLocalDate(dateForDay));
+                }
+            }
+            weekStart.setDate(weekStart.getDate() + weekIncrement);
+        }
+    }
+
+    return dates;
+}
+
+function formatLocalDate(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Build a timezone-aware ISO string from a date (YYYY-MM-DD) and time (HH:MM) in a given timezone.
+ */
+function buildISOForClub(dateStr: string, time: string, timezone: string): string {
+    // Get the UTC offset for this timezone on this date
+    const refDate = new Date(dateStr + 'T12:00:00Z');
+    const utcParts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'UTC',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hour12: false,
+    }).formatToParts(refDate);
+    const tzParts = new Intl.DateTimeFormat('en-US', {
+        timeZone: timezone,
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hour12: false,
+    }).formatToParts(refDate);
+
+    const toNum = (parts: Intl.DateTimeFormatPart[], type: string) =>
+        parseInt(parts.find((p) => p.type === type)?.value ?? '0', 10);
+
+    const utcDate = new Date(Date.UTC(
+        toNum(utcParts, 'year'), toNum(utcParts, 'month') - 1, toNum(utcParts, 'day'),
+        toNum(utcParts, 'hour') === 24 ? 0 : toNum(utcParts, 'hour'), toNum(utcParts, 'minute')
+    ));
+    const tzDate = new Date(Date.UTC(
+        toNum(tzParts, 'year'), toNum(tzParts, 'month') - 1, toNum(tzParts, 'day'),
+        toNum(tzParts, 'hour') === 24 ? 0 : toNum(tzParts, 'hour'), toNum(tzParts, 'minute')
+    ));
+
+    const diffMinutes = Math.round((tzDate.getTime() - utcDate.getTime()) / 60000);
+    const sign = diffMinutes >= 0 ? '+' : '-';
+    const abs = Math.abs(diffMinutes);
+    const h = Math.floor(abs / 60).toString().padStart(2, '0');
+    const m = (abs % 60).toString().padStart(2, '0');
+    const offset = `${sign}${h}:${m}`;
+
+    return `${dateStr}T${time}:00${offset}`;
+}
+
+interface RecurringBookingConflict {
+    date: string;           // YYYY-MM-DD
+    reason: string;         // e.g. "Slot already booked"
+    existing_booking?: string; // customer name if applicable
+}
+
+interface CreateRecurringBookingParams {
+    clubId: string;
+    courtId: string;
+    label: string;
+    time: string;           // HH:MM
+    durationMinutes: number;
+    startDate: string;      // YYYY-MM-DD
+    recurrence: RecurrencePattern;
+    guestId?: string;
+    customerName?: string;
+    customerPhone?: string;
+    notes?: string;
+    playersCount?: number;
+    skipDates?: string[];   // YYYY-MM-DD dates to skip
+    createdBy?: string;
+}
+
+interface RecurringBookingResult {
+    status: 'created' | 'conflicts';
+    series_id?: string;
+    bookings_created?: number;
+    conflicts?: RecurringBookingConflict[];
+    all_dates?: string[];
+}
+
+export async function createRecurringBookingWithAccess(
+    params: CreateRecurringBookingParams
+): Promise<RecurringBookingResult> {
+    // Verify court belongs to club
+    const { data: court, error: courtError } = await supabase
+        .from('courts')
+        .select('*')
+        .eq('id', params.courtId)
+        .eq('club_id', params.clubId)
+        .eq('is_active', true)
+        .single();
+
+    if (courtError || !court) {
+        throw new NotFoundError('Court not found or does not belong to this club');
+    }
+
+    // Get club timezone
+    const { data: club } = await supabase
+        .from('clubs')
+        .select('timezone')
+        .eq('id', params.clubId)
+        .single();
+
+    const timezone = club?.timezone || 'Europe/Athens';
+
+    // Generate all occurrence dates
+    const allDates = generateOccurrenceDates(params.startDate, params.recurrence);
+
+    if (allDates.length === 0) {
+        throw new BadRequestError('No dates generated for the given recurrence pattern');
+    }
+
+    // Filter out skipped dates
+    const skipSet = new Set(params.skipDates || []);
+    const datesToBook = allDates.filter(d => !skipSet.has(d));
+
+    // Check for conflicts on each date
+    const conflicts: RecurringBookingConflict[] = [];
+    const validDates: string[] = [];
+
+    for (const dateStr of datesToBook) {
+        const startAt = buildISOForClub(dateStr, params.time, timezone);
+        const startTime = new Date(startAt);
+        const endTime = new Date(startTime.getTime() + params.durationMinutes * 60 * 1000);
+
+        // Check for existing booked slots that overlap
+        const { data: existingSlots } = await supabase
+            .from('court_slots')
+            .select('id, status, start_at, end_at, booking_id')
+            .eq('court_id', params.courtId)
+            .lt('start_at', endTime.toISOString())
+            .gt('end_at', startTime.toISOString())
+            .neq('status', 'AVAILABLE');
+
+        if (existingSlots && existingSlots.length > 0) {
+            // Get the booking name for the conflicting slot
+            let existingName = 'Existing booking';
+            const bookedSlot = existingSlots.find(s => s.booking_id);
+            if (bookedSlot?.booking_id) {
+                const { data: existingBooking } = await supabase
+                    .from('bookings')
+                    .select('id, club_guests(name), users(first_name, last_name)')
+                    .eq('id', bookedSlot.booking_id)
+                    .single();
+                if (existingBooking) {
+                    const eb = existingBooking as any;
+                    existingName = eb.club_guests?.name
+                        || (eb.users ? `${eb.users.first_name} ${eb.users.last_name}` : 'Existing booking');
+                }
+            }
+            conflicts.push({
+                date: dateStr,
+                reason: 'Time slot already booked',
+                existing_booking: existingName,
+            });
+        } else {
+            validDates.push(dateStr);
+        }
+    }
+
+    // If there are conflicts and no skipDates were provided, return conflicts for review
+    if (conflicts.length > 0 && !params.skipDates) {
+        return {
+            status: 'conflicts',
+            conflicts,
+            all_dates: allDates,
+        };
+    }
+
+    // Resolve guest: use guest_id if provided, otherwise find-or-create by phone
+    let guest: ClubGuest;
+
+    if (params.guestId) {
+        const { data: existingGuest, error: guestErr } = await supabase
+            .from('club_guests')
+            .select('*')
+            .eq('id', params.guestId)
+            .eq('club_id', params.clubId)
+            .single();
+
+        if (guestErr || !existingGuest) {
+            throw new NotFoundError('Guest not found');
+        }
+        guest = existingGuest;
+    } else if (params.customerPhone) {
+        const normalizedPhone = params.customerPhone.replace(/\s+/g, '');
+
+        const { data: existingGuest } = await supabase
+            .from('club_guests')
+            .select('*')
+            .eq('club_id', params.clubId)
+            .eq('phone', normalizedPhone)
+            .single();
+
+        if (existingGuest) {
+            guest = existingGuest;
+            if (params.customerName && existingGuest.name !== params.customerName) {
+                await supabase
+                    .from('club_guests')
+                    .update({ name: params.customerName })
+                    .eq('id', existingGuest.id);
+            }
+        } else {
+            const { data: newGuest, error: guestError } = await supabase
+                .from('club_guests')
+                .insert({
+                    club_id: params.clubId,
+                    name: params.customerName || 'Unknown',
+                    phone: normalizedPhone,
+                    notes: params.notes || null,
+                })
+                .select()
+                .single();
+
+            if (guestError || !newGuest) {
+                throw new BadRequestError(`Failed to create guest: ${guestError?.message}`);
+            }
+            guest = newGuest;
+        }
+    } else {
+        throw new BadRequestError('Either guest_id or customer_phone is required');
+    }
+
+    // Create the series record
+    const { data: series, error: seriesError } = await supabase
+        .from('recurring_booking_series')
+        .insert({
+            club_id: params.clubId,
+            court_id: params.courtId,
+            label: params.label,
+            recurrence_pattern: params.recurrence,
+            time: params.time,
+            duration_minutes: params.durationMinutes,
+            start_date: params.startDate,
+            customer_name: guest.name,
+            customer_phone: guest.phone,
+            notes: params.notes || null,
+            players_count: params.playersCount ?? 4,
+            created_by: params.createdBy || null,
+        })
+        .select()
+        .single();
+
+    if (seriesError || !series) {
+        throw new BadRequestError(`Failed to create recurring series: ${seriesError?.message}`);
+    }
+
+    // Create bookings for all valid dates
+    let bookingsCreated = 0;
+    for (const dateStr of validDates) {
+        const startAt = buildISOForClub(dateStr, params.time, timezone);
+        const startTime = new Date(startAt);
+        const endTime = new Date(startTime.getTime() + params.durationMinutes * 60 * 1000);
+
+        // Create slot
+        const { data: slot, error: slotError } = await supabase
+            .from('court_slots')
+            .insert({
+                court_id: params.courtId,
+                start_at: startTime.toISOString(),
+                end_at: endTime.toISOString(),
+                status: 'AVAILABLE',
+            })
+            .select()
+            .single();
+
+        if (slotError || !slot) {
+            logger.warn(`Failed to create slot for recurring booking on ${dateStr}: ${slotError?.message}`);
+            continue;
+        }
+
+        // Calculate price
+        let priceTotal = 0;
+        let currency = 'EUR';
+        try {
+            const price = await calculateSlotPrice(params.clubId, params.courtId, startTime, params.durationMinutes);
+            priceTotal = price.amount;
+            currency = price.currency;
+        } catch {
+            logger.warn(`No pricing rule for recurring booking on ${dateStr}`);
+        }
+
+        // Create booking
+        const { data: booking, error: bookingError } = await supabase
+            .from('bookings')
+            .insert({
+                type: 'MANUAL',
+                user_id: null,
+                guest_id: guest.id,
+                club_id: params.clubId,
+                court_id: params.courtId,
+                slot_id: slot.id,
+                start_at: startTime.toISOString(),
+                end_at: endTime.toISOString(),
+                status: 'CONFIRMED',
+                price_total: priceTotal,
+                currency,
+                players_count: params.playersCount ?? 4,
+                series_id: series.id,
+            })
+            .select()
+            .single();
+
+        if (bookingError || !booking) {
+            logger.warn(`Failed to create recurring booking on ${dateStr}: ${bookingError?.message}`);
+            continue;
+        }
+
+        // Mark slot as booked
+        await supabase
+            .from('court_slots')
+            .update({ status: 'BOOKED', booking_id: booking.id })
+            .eq('id', slot.id);
+
+        bookingsCreated++;
+    }
+
+    logger.info(`Recurring series ${series.id} created: ${bookingsCreated} bookings for club ${params.clubId}`);
+
+    return {
+        status: 'created',
+        series_id: series.id,
+        bookings_created: bookingsCreated,
+    };
+}
+
+/**
+ * Cancel bookings in a recurring series.
+ * scope: 'all' = cancel all future bookings, 'future' = cancel from a specific date onward
+ */
+export async function cancelSeriesBookings(
+    clubId: string,
+    seriesId: string,
+    scope: 'all' | 'future',
+    fromDate?: string
+): Promise<{ cancelled_count: number }> {
+    // Verify series belongs to club
+    const { data: series, error: seriesError } = await supabase
+        .from('recurring_booking_series')
+        .select('*')
+        .eq('id', seriesId)
+        .eq('club_id', clubId)
+        .single();
+
+    if (seriesError || !series) {
+        throw new NotFoundError('Recurring series not found');
+    }
+
+    const now = new Date().toISOString();
+
+    let query = supabase
+        .from('bookings')
+        .update({ status: 'CANCELLED' })
+        .eq('series_id', seriesId)
+        .eq('status', 'CONFIRMED')
+        .gte('start_at', now); // Only cancel future bookings
+
+    if (scope === 'future' && fromDate) {
+        query = query.gte('start_at', fromDate);
+    }
+
+    const { data: cancelled, error } = await query.select('id, slot_id');
+
+    if (error) {
+        throw new BadRequestError(`Failed to cancel series bookings: ${error.message}`);
+    }
+
+    // Release slots
+    if (cancelled && cancelled.length > 0) {
+        const slotIds = cancelled.map((b: any) => b.slot_id).filter(Boolean);
+        if (slotIds.length > 0) {
+            await supabase
+                .from('court_slots')
+                .update({ status: 'AVAILABLE', booking_id: null })
+                .in('id', slotIds);
+        }
+    }
+
+    const cancelledCount = cancelled?.length || 0;
+    logger.info(`Cancelled ${cancelledCount} bookings from series ${seriesId}`);
+
+    return { cancelled_count: cancelledCount };
+}
+
+/**
+ * Detach a single booking from its series (used when editing a single occurrence).
+ */
+export async function detachBookingFromSeries(bookingId: string, clubId: string): Promise<void> {
+    const { error } = await supabase
+        .from('bookings')
+        .update({ series_id: null })
+        .eq('id', bookingId)
+        .eq('club_id', clubId);
+
+    if (error) {
+        throw new BadRequestError(`Failed to detach booking: ${error.message}`);
+    }
+}
+
+// ============================================
+// Booking Players (Roster)
+// ============================================
+
+interface BookingPlayerWithGuest extends BookingPlayer {
+    guest_name?: string;
+    guest_phone?: string;
+    reserved_by_name?: string;
+}
+
+export async function getBookingPlayers(bookingId: string): Promise<BookingPlayerWithGuest[]> {
+    const { data, error } = await supabase
+        .from('booking_players')
+        .select(`
+            id, booking_id, guest_id, seat_number, status, reserved_by, created_at,
+            guest:club_guests!booking_players_guest_id_fkey(id, name, phone),
+            reserver:club_guests!booking_players_reserved_by_fkey(id, name)
+        `)
+        .eq('booking_id', bookingId)
+        .order('seat_number');
+
+    if (error) {
+        throw new BadRequestError(`Failed to fetch booking players: ${error.message}`);
+    }
+
+    return (data || []).map((row: any) => ({
+        id: row.id,
+        booking_id: row.booking_id,
+        guest_id: row.guest_id,
+        seat_number: row.seat_number,
+        status: row.status,
+        reserved_by: row.reserved_by,
+        created_at: row.created_at,
+        guest_name: row.guest?.name || undefined,
+        guest_phone: row.guest?.phone || undefined,
+        reserved_by_name: row.reserver?.name || undefined,
+    }));
+}
+
+interface AddPlayerData {
+    name: string;
+    phone: string;
+    email?: string;
+}
+
+export async function addPlayerToBooking(
+    bookingId: string,
+    clubId: string,
+    seatNumber: number | undefined,
+    guestData: AddPlayerData
+): Promise<BookingPlayerWithGuest> {
+    // Find or create guest
+    const normalizedPhone = guestData.phone.replace(/\s+/g, '');
+
+    let guest: ClubGuest;
+    const { data: existingGuest } = await supabase
+        .from('club_guests')
+        .select('*')
+        .eq('club_id', clubId)
+        .eq('phone', normalizedPhone)
+        .single();
+
+    if (existingGuest) {
+        guest = existingGuest;
+        // Update name if different, ensure is_player
+        if (existingGuest.name !== guestData.name || !existingGuest.is_player) {
+            await supabase
+                .from('club_guests')
+                .update({ name: guestData.name, is_player: true })
+                .eq('id', existingGuest.id);
+        }
+    } else {
+        const { data: newGuest, error: guestError } = await supabase
+            .from('club_guests')
+            .insert({
+                club_id: clubId,
+                name: guestData.name,
+                phone: normalizedPhone,
+                email: guestData.email || null,
+                is_player: true,
+            })
+            .select()
+            .single();
+
+        if (guestError || !newGuest) {
+            throw new BadRequestError(`Failed to create guest: ${guestError?.message}`);
+        }
+        guest = newGuest;
+    }
+
+    if (seatNumber !== undefined) {
+        // Try to update existing seat row
+        const { data: existing } = await supabase
+            .from('booking_players')
+            .select('*')
+            .eq('booking_id', bookingId)
+            .eq('seat_number', seatNumber)
+            .single();
+
+        if (existing) {
+            const { data: updated, error } = await supabase
+                .from('booking_players')
+                .update({
+                    guest_id: guest.id,
+                    status: 'filled',
+                })
+                .eq('id', existing.id)
+                .select()
+                .single();
+
+            if (error || !updated) {
+                throw new BadRequestError('Failed to assign player to seat');
+            }
+
+            return {
+                ...updated,
+                guest_name: guestData.name,
+                guest_phone: normalizedPhone,
+            };
+        }
+
+        // Seat row doesn't exist — create it (adding a new seat to the booking)
+        // Also update booking players_count if needed
+        const { data: booking } = await supabase
+            .from('bookings')
+            .select('players_count')
+            .eq('id', bookingId)
+            .single();
+
+        if (booking && seatNumber > (booking.players_count || 4)) {
+            await supabase
+                .from('bookings')
+                .update({ players_count: seatNumber })
+                .eq('id', bookingId);
+        }
+
+        const { data: inserted, error: insertError } = await supabase
+            .from('booking_players')
+            .insert({
+                booking_id: bookingId,
+                guest_id: guest.id,
+                seat_number: seatNumber,
+                status: 'filled',
+                reserved_by: null,
+            })
+            .select()
+            .single();
+
+        if (insertError || !inserted) {
+            throw new BadRequestError(`Failed to add player: ${insertError?.message}`);
+        }
+
+        return {
+            ...inserted,
+            guest_name: guestData.name,
+            guest_phone: normalizedPhone,
+        };
+    } else {
+        // Fill first reserved seat
+        const { data: reservedSeats } = await supabase
+            .from('booking_players')
+            .select('*')
+            .eq('booking_id', bookingId)
+            .eq('status', 'reserved')
+            .order('seat_number')
+            .limit(1);
+
+        if (!reservedSeats || reservedSeats.length === 0) {
+            throw new BadRequestError('No available seats');
+        }
+
+        const { data: updated, error } = await supabase
+            .from('booking_players')
+            .update({
+                guest_id: guest.id,
+                status: 'filled',
+            })
+            .eq('id', reservedSeats[0].id)
+            .select()
+            .single();
+
+        if (error || !updated) {
+            throw new BadRequestError('Failed to assign player to seat');
+        }
+
+        return {
+            ...updated,
+            guest_name: guestData.name,
+            guest_phone: normalizedPhone,
+        };
+    }
+}
+
+export async function removePlayerFromBooking(
+    bookingId: string,
+    seatNumber: number,
+    action: 'empty' | 'reserve'
+): Promise<void> {
+    // If removing seat 1 (the booker), promote the next filled player
+    if (seatNumber === 1) {
+        const { data: allPlayers, error: fetchErr } = await supabase
+            .from('booking_players')
+            .select('*')
+            .eq('booking_id', bookingId)
+            .order('seat_number');
+
+        const nextFilled = allPlayers?.find(p => p.seat_number > 1 && p.status === 'filled' && p.guest_id);
+        if (!nextFilled) {
+            throw new BadRequestError('Cannot remove the only player in the booking');
+        }
+
+        // Promote: overwrite seat 1 with the next filled player's data
+        const { error: promoteErr } = await supabase
+            .from('booking_players')
+            .update({
+                guest_id: nextFilled.guest_id,
+                status: 'filled',
+                reserved_by: nextFilled.reserved_by,
+            })
+            .eq('booking_id', bookingId)
+            .eq('seat_number', 1);
+
+        // Handle the vacated seat
+        if (action === 'empty') {
+            const { error: delErr } = await supabase
+                .from('booking_players')
+                .delete()
+                .eq('booking_id', bookingId)
+                .eq('seat_number', nextFilled.seat_number);
+        } else {
+            const { error: resErr } = await supabase
+                .from('booking_players')
+                .update({ guest_id: null, status: 'reserved' })
+                .eq('booking_id', bookingId)
+                .eq('seat_number', nextFilled.seat_number);
+        }
+
+        // Update booking guest_id to the promoted player
+        const { error: bookingErr } = await supabase
+            .from('bookings')
+            .update({ guest_id: nextFilled.guest_id })
+            .eq('id', bookingId);
+
+        return;
+    }
+
+    if (action === 'empty') {
+        const { error } = await supabase
+            .from('booking_players')
+            .delete()
+            .eq('booking_id', bookingId)
+            .eq('seat_number', seatNumber);
+
+        if (error) {
+            throw new BadRequestError(`Failed to remove player: ${error.message}`);
+        }
+    } else {
+        // Keep the row but clear the guest
+        const { error } = await supabase
+            .from('booking_players')
+            .update({
+                guest_id: null,
+                status: 'reserved',
+            })
+            .eq('booking_id', bookingId)
+            .eq('seat_number', seatNumber);
+
+        if (error) {
+            throw new BadRequestError(`Failed to reserve seat: ${error.message}`);
+        }
+    }
+}
+
+export async function claimSeatsForBooking(
+    bookingId: string,
+    clubId: string,
+    guestData: AddPlayerData,
+    seatCount: number
+): Promise<BookingPlayerWithGuest[]> {
+    // Find or create the claiming guest
+    const normalizedPhone = guestData.phone.replace(/\s+/g, '');
+
+    let guest: ClubGuest;
+    const { data: existingGuest } = await supabase
+        .from('club_guests')
+        .select('*')
+        .eq('club_id', clubId)
+        .eq('phone', normalizedPhone)
+        .single();
+
+    if (existingGuest) {
+        guest = existingGuest;
+        if (!existingGuest.is_player) {
+            await supabase
+                .from('club_guests')
+                .update({ is_player: true })
+                .eq('id', existingGuest.id);
+        }
+    } else {
+        const { data: newGuest, error: guestError } = await supabase
+            .from('club_guests')
+            .insert({
+                club_id: clubId,
+                name: guestData.name,
+                phone: normalizedPhone,
+                is_player: true,
+            })
+            .select()
+            .single();
+
+        if (guestError || !newGuest) {
+            throw new BadRequestError(`Failed to create guest: ${guestError?.message}`);
+        }
+        guest = newGuest;
+    }
+
+    // Get all existing booking_players rows
+    const { data: existingSeats } = await supabase
+        .from('booking_players')
+        .select('*')
+        .eq('booking_id', bookingId)
+        .order('seat_number');
+
+    const takenSeatNumbers = (existingSeats || []).map(s => s.seat_number);
+
+    // Find truly empty seat numbers (no row at all) — use these first
+    const emptySeatNumbers = [1, 2, 3, 4].filter(n => !takenSeatNumbers.includes(n));
+
+    if (emptySeatNumbers.length === 0) {
+        throw new BadRequestError('No available seats to claim');
+    }
+
+    if (seatCount > emptySeatNumbers.length) {
+        throw new BadRequestError(`Only ${emptySeatNumbers.length} seats available`);
+    }
+
+    const results: BookingPlayerWithGuest[] = [];
+    let remaining = seatCount;
+    let isFirst = true; // First seat gets filled with the player, rest are reserved
+
+    for (const seatNum of emptySeatNumbers) {
+        if (remaining <= 0) break;
+        const { data: inserted, error } = await supabase
+            .from('booking_players')
+            .insert({
+                booking_id: bookingId,
+                guest_id: isFirst ? guest.id : null,
+                seat_number: seatNum,
+                status: isFirst ? 'filled' : 'reserved',
+                reserved_by: guest.id,
+            })
+            .select()
+            .single();
+
+        if (!error && inserted) {
+            results.push({
+                ...inserted,
+                ...(isFirst ? { guest_name: guestData.name, guest_phone: guestData.phone } : { reserved_by_name: guestData.name }),
+            });
+            remaining--;
+            isFirst = false;
+        }
+    }
+
+    // Update booking players_count if we added seats beyond original count
+    const { data: booking } = await supabase
+        .from('bookings')
+        .select('players_count')
+        .eq('id', bookingId)
+        .single();
+
+    if (booking) {
+        const { count } = await supabase
+            .from('booking_players')
+            .select('*', { count: 'exact', head: true })
+            .eq('booking_id', bookingId);
+
+        if (count && count > (booking.players_count || 0)) {
+            await supabase
+                .from('bookings')
+                .update({ players_count: count })
+                .eq('id', bookingId);
+        }
+    }
+
+    return results;
+}
+
+// ============================================
+// Club Gallery
+// ============================================
+
+export async function getClubGallery(clubId: string): Promise<ClubGalleryImage[]> {
+    const { data, error } = await supabase
+        .from('club_gallery')
+        .select('*')
+        .eq('club_id', clubId)
+        .order('position', { ascending: true });
+
+    if (error) throw new BadRequestError(`Failed to fetch gallery: ${error.message}`);
+    return data || [];
+}
+
+export async function uploadGalleryImage(params: {
+    clubId: string;
+    buffer: Buffer;
+    mimeType: string;
+    originalName: string;
+}): Promise<ClubGalleryImage> {
+    const { clubId, buffer, mimeType, originalName } = params;
+    const ext = originalName.split('.').pop() || 'jpg';
+    const fileName = `${clubId}/gallery_${Date.now()}_${randomUUID().slice(0, 8)}.${ext}`;
+    const bucket = 'club-images';
+
+    const { error: uploadError } = await supabase.storage
+        .from(bucket)
+        .upload(fileName, buffer, {
+            contentType: mimeType,
+            upsert: false,
+        });
+
+    if (uploadError) {
+        throw new BadRequestError(`Failed to upload image: ${uploadError.message}`);
+    }
+
+    const { data: urlData } = supabase.storage
+        .from(bucket)
+        .getPublicUrl(fileName);
+
+    // Get next position
+    const { data: existing } = await supabase
+        .from('club_gallery')
+        .select('position')
+        .eq('club_id', clubId)
+        .order('position', { ascending: false })
+        .limit(1);
+
+    const nextPosition = (existing && existing.length > 0) ? existing[0].position + 1 : 0;
+
+    const { data, error } = await supabase
+        .from('club_gallery')
+        .insert({
+            club_id: clubId,
+            url: urlData.publicUrl,
+            position: nextPosition,
+        })
+        .select()
+        .single();
+
+    if (error) throw new BadRequestError(`Failed to save gallery image: ${error.message}`);
+    return data;
+}
+
+export async function deleteGalleryImage(clubId: string, imageId: string): Promise<void> {
+    // Fetch the image to get the URL for storage cleanup
+    const { data: image, error: fetchError } = await supabase
+        .from('club_gallery')
+        .select('*')
+        .eq('id', imageId)
+        .eq('club_id', clubId)
+        .single();
+
+    if (fetchError || !image) throw new NotFoundError('Gallery image not found');
+
+    // Delete from database
+    const { error } = await supabase
+        .from('club_gallery')
+        .delete()
+        .eq('id', imageId)
+        .eq('club_id', clubId);
+
+    if (error) throw new BadRequestError(`Failed to delete gallery image: ${error.message}`);
+
+    // Try to delete from storage (best-effort)
+    try {
+        const url = new URL(image.url);
+        const pathParts = url.pathname.split('/club-images/');
+        if (pathParts[1]) {
+            await supabase.storage.from('club-images').remove([decodeURIComponent(pathParts[1])]);
+        }
+    } catch {
+        // Storage cleanup is best-effort
+    }
+}
+
+export async function reorderGalleryImages(clubId: string, imageIds: string[]): Promise<void> {
+    // Update positions based on the order of IDs provided
+    for (let i = 0; i < imageIds.length; i++) {
+        const { error } = await supabase
+            .from('club_gallery')
+            .update({ position: i })
+            .eq('id', imageIds[i])
+            .eq('club_id', clubId);
+
+        if (error) throw new BadRequestError(`Failed to reorder gallery: ${error.message}`);
     }
 }

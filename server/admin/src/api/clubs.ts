@@ -1,5 +1,5 @@
 import api from './client';
-import type { Club, ClubOpenHours, CreateClubData, PricingRule } from '../types';
+import type { Club, ClubOpenHours, CreateClubData, PricingRule, GalleryImage } from '../types';
 
 export async function getClubs(): Promise<Club[]> {
   const { data } = await api.get('/club-owner/clubs');
@@ -62,7 +62,7 @@ export async function onboardClub(payload: OnboardClubPayload): Promise<Club> {
   return data;
 }
 
-// Image Upload
+// Image Upload (legacy — kept for backwards compat)
 export async function uploadClubImage(
   clubId: string,
   file: File,
@@ -77,4 +77,29 @@ export async function uploadClubImage(
     { headers: { 'Content-Type': 'multipart/form-data' } }
   );
   return data.url;
+}
+
+// Gallery
+export async function getGalleryImages(clubId: string): Promise<GalleryImage[]> {
+  const { data } = await api.get(`/club-owner/clubs/${clubId}/gallery`);
+  return data || [];
+}
+
+export async function uploadGalleryImage(clubId: string, file: File): Promise<GalleryImage> {
+  const formData = new FormData();
+  formData.append('image', file);
+  const { data } = await api.post(
+    `/club-owner/clubs/${clubId}/gallery`,
+    formData,
+    { headers: { 'Content-Type': 'multipart/form-data' } }
+  );
+  return data;
+}
+
+export async function deleteGalleryImage(clubId: string, imageId: string): Promise<void> {
+  await api.delete(`/club-owner/clubs/${clubId}/gallery/${imageId}`);
+}
+
+export async function reorderGalleryImages(clubId: string, imageIds: string[]): Promise<void> {
+  await api.put(`/club-owner/clubs/${clubId}/gallery/reorder`, { image_ids: imageIds });
 }

@@ -73,6 +73,10 @@ export default function OnboardingWizard({ onComplete }: OnboardingWizardProps) 
         club: {
           ...clubDetails,
           slot_durations: pricing.slot_durations,
+          // Convert empty optional URL strings to null (Zod rejects empty strings for .url())
+          website: clubDetails.website || null,
+          facebook_url: clubDetails.facebook_url || null,
+          instagram_url: clubDetails.instagram_url || null,
         } as CreateClubData,
         hours: hoursToSet,
         courts,
@@ -85,7 +89,10 @@ export default function OnboardingWizard({ onComplete }: OnboardingWizardProps) 
       // Move to success step
       setCurrentStep(5);
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to create club. Please try again.');
+      const errData = err.response?.data;
+      const msg = typeof errData?.error === 'string' ? errData.error
+        : errData?.error?.message || errData?.message || 'Failed to create club. Please try again.';
+      setError(msg);
     } finally {
       setLoading(false);
     }
