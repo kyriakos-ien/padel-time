@@ -172,6 +172,7 @@ export default function CalendarPage() {
     customer_phone?: string;
     notes?: string;
     players_count?: number;
+    additional_players?: Array<{ name: string; phone: string }>;
   }) => {
     try {
       await createBookingMutation.mutateAsync(data);

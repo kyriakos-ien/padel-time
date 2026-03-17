@@ -4,7 +4,7 @@ import { getGalleryImages } from '../api/clubs';
 import { getOperatingHours, getClubDetails, getPricingRules } from '../api/settings';
 import { getCalendarBookings, getWeekBookings, getDashboardStats, getCancellationAlerts, getBookingPlayers } from '../api/bookings';
 import { getStaff, getStaffInvites } from '../api/staff';
-import { getPlayers } from '../api/players';
+import { getPlayers, getPlayerHistory } from '../api/players';
 import { getRevenue, getPayouts, type RevenueParams } from '../api/revenue';
 import { getPendingInvites } from '../api/admin';
 import { listUsers, listClubs, getPlatformStats } from '../api/superadmin';
@@ -151,6 +151,19 @@ export function usePlayers(clubId: string | undefined, filters: PlayerFilters) {
     queryKey: ['players', clubId, filters],
     queryFn: () => getPlayers(clubId!, filters),
     enabled: !!clubId,
+    ...VOLATILE_CACHE,
+  });
+}
+
+// ============================================
+// Player History
+// ============================================
+
+export function usePlayerHistory(clubId: string | undefined, guestId: string | undefined, page: number = 1) {
+  return useQuery({
+    queryKey: ['player-history', clubId, guestId, page],
+    queryFn: () => getPlayerHistory(clubId!, guestId!, page),
+    enabled: !!clubId && !!guestId,
     ...VOLATILE_CACHE,
   });
 }

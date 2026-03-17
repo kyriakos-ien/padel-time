@@ -26,6 +26,7 @@ export function useCreateBooking(clubId: string | undefined) {
       customer_phone?: string;
       notes?: string;
       players_count?: number;
+      additional_players?: Array<{ name: string; phone: string }>;
     }) => createManualBooking(clubId!, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });

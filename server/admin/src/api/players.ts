@@ -1,5 +1,5 @@
 import api from './client';
-import type { ClubPlayer, PaginatedPlayers, ImportResult, EventDetails } from '../types';
+import type { ClubPlayer, PaginatedPlayers, ImportResult, EventDetails, PlayerHistoryResult } from '../types';
 
 // ============================================
 // Club Players
@@ -67,6 +67,17 @@ interface ImportPlayerRow {
 
 export async function importPlayers(clubId: string, players: ImportPlayerRow[]): Promise<ImportResult> {
   const response = await api.post(`/club-owner/clubs/${clubId}/players/import`, { players });
+  return response.data;
+}
+
+// ============================================
+// Player History
+// ============================================
+
+export async function getPlayerHistory(clubId: string, guestId: string, page: number = 1): Promise<PlayerHistoryResult> {
+  const response = await api.get(`/club-owner/clubs/${clubId}/players/${guestId}/history`, {
+    params: { page, limit: 20 },
+  });
   return response.data;
 }
 

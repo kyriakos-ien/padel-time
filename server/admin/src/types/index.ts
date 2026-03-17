@@ -483,6 +483,34 @@ export interface EventParticipant {
   gender: string | null;
 }
 
+// Player History types
+export interface PlayerHistoryBooking {
+  id: string;
+  type: string;
+  court_name: string;
+  start_at: string;
+  end_at: string;
+  status: string;
+  players_count: number | null;
+  co_players: Array<{ id: string; name: string }>;
+}
+
+export interface PlayerHistoryStats {
+  total_games: number;
+  most_frequent_co_player: { name: string; count: number } | null;
+  preferred_court: { name: string; count: number } | null;
+  preferred_hour: number | null;
+}
+
+export interface PlayerHistoryResult {
+  bookings: PlayerHistoryBooking[];
+  stats: PlayerHistoryStats;
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+}
+
 // Google Places types
 export interface PlacePrediction {
   place_id: string;

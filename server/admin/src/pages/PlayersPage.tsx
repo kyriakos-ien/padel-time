@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { UserPlus, Trash2, Pencil, Upload, Download, Search } from 'lucide-react';
+import { UserPlus, Trash2, Pencil, Import, Download, Search, History } from 'lucide-react';
 import Header from '../components/layout/Header';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
@@ -9,6 +9,7 @@ import Modal from '../components/ui/Modal';
 import Badge from '../components/ui/Badge';
 import Tooltip from '../components/ui/Tooltip';
 import PhoneInput from '../components/ui/PhoneInput';
+import PlayerHistoryModal from '../components/players/PlayerHistoryModal';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
 import { getCountryByName, countries } from '../utils/countries';
@@ -111,6 +112,9 @@ export default function PlayersPage() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importData, setImportData] = useState<Array<{ name: string; phone: string; level?: number; gender?: string }>>([]);
   const [importError, setImportError] = useState('');
+
+  // History modal state
+  const [historyPlayer, setHistoryPlayer] = useState<ClubPlayer | null>(null);
 
   const openAddModal = () => {
     setEditingPlayer(null);
@@ -295,7 +299,7 @@ export default function PlayersPage() {
                 setImportModalOpen(true);
               }}
             >
-              <Upload className="w-4 h-4 mr-2" />
+              <Import className="w-4 h-4 mr-2" />
               Import CSV
             </Button>
             <Button onClick={openAddModal}>
@@ -378,6 +382,15 @@ export default function PlayersPage() {
                       <td className="px-4 py-3 text-text-secondary">{player.email || '-'}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
+                          <Tooltip content="History">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setHistoryPlayer(player)}
+                            >
+                              <History className="w-4 h-4" />
+                            </Button>
+                          </Tooltip>
                           <Tooltip content="Edit">
                             <Button
                               variant="ghost"
@@ -540,6 +553,16 @@ export default function PlayersPage() {
         </div>
       </Modal>
 
+      {/* Player History Modal */}
+      {historyPlayer && club && (
+        <PlayerHistoryModal
+          isOpen={!!historyPlayer}
+          onClose={() => setHistoryPlayer(null)}
+          player={historyPlayer}
+          clubId={club.id}
+        />
+      )}
+
       {/* CSV Import Modal */}
       <Modal
         isOpen={importModalOpen}
@@ -628,7 +651,7 @@ export default function PlayersPage() {
               loading={importPlayersMutation.isPending}
               disabled={importData.length === 0}
             >
-              <Upload className="w-4 h-4 mr-2" />
+              <Import className="w-4 h-4 mr-2" />
               Import {importData.length > 0 ? `(${importData.length})` : ''}
             </Button>
           </div>

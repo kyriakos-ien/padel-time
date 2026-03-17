@@ -1990,6 +1990,7 @@ interface CreateManualBookingWithAccessParams {
     customerEmail?: string;
     notes?: string;
     playersCount?: number;
+    additionalPlayers?: Array<{ name: string; phone: string }>;
 }
 
 export async function createManualBookingWithAccess(params: CreateManualBookingWithAccessParams): Promise<ManualBookingResult> {
@@ -2194,20 +2195,64 @@ export async function createManualBookingWithAccess(params: CreateManualBookingW
         reserved_by: guest.id,
     });
 
-    // Seats 2..N = reserved by the booker
+    // Resolve additional players (find or create guests by phone)
+    const resolvedAdditional: Array<{ id: string; name: string }> = [];
+    if (params.additionalPlayers?.length) {
+        for (const ap of params.additionalPlayers) {
+            const normalizedPhone = ap.phone.replace(/\s+/g, '');
+            const { data: existing } = await supabase
+                .from('club_guests')
+                .select('id, name')
+                .eq('club_id', params.clubId)
+                .eq('phone', normalizedPhone)
+                .single();
+
+            if (existing) {
+                resolvedAdditional.push({ id: existing.id, name: existing.name });
+            } else {
+                const { data: created } = await supabase
+                    .from('club_guests')
+                    .insert({
+                        club_id: params.clubId,
+                        name: ap.name,
+                        phone: normalizedPhone,
+                        is_player: true,
+                    })
+                    .select('id, name')
+                    .single();
+                if (created) {
+                    resolvedAdditional.push({ id: created.id, name: created.name });
+                }
+            }
+        }
+    }
+
+    // Seats 2..N = fill with additional players if available, otherwise reserved by booker
     for (let i = 2; i <= playersCount; i++) {
-        playerRows.push({
-            booking_id: booking.id,
-            guest_id: null,
-            seat_number: i,
-            status: 'reserved',
-            reserved_by: guest.id,
-        });
+        const additionalIdx = i - 2;
+        const additionalGuest = resolvedAdditional[additionalIdx];
+        if (additionalGuest) {
+            playerRows.push({
+                booking_id: booking.id,
+                guest_id: additionalGuest.id,
+                seat_number: i,
+                status: 'filled',
+                reserved_by: guest.id,
+            });
+        } else {
+            playerRows.push({
+                booking_id: booking.id,
+                guest_id: null,
+                seat_number: i,
+                status: 'reserved',
+                reserved_by: guest.id,
+            });
+        }
     }
 
     await supabase.from('booking_players').insert(playerRows);
 
-    logger.info(`Manual booking created: ${booking.id} for guest ${guest.id}`);
+    logger.info(`Manual booking created: ${booking.id} for guest ${guest.id} with ${resolvedAdditional.length} additional players`);
 
     return { booking, guest, slot };
 }
@@ -4492,6 +4537,251 @@ export async function deleteGalleryImage(clubId: string, imageId: string): Promi
     } catch {
         // Storage cleanup is best-effort
     }
+}
+
+// ============================================
+// Player History
+// ============================================
+
+interface PlayerHistoryOptions {
+    page?: number;
+    limit?: number;
+}
+
+interface PlayerHistoryBooking {
+    id: string;
+    type: string;
+    court_name: string;
+    start_at: string;
+    end_at: string;
+    status: string;
+    players_count: number | null;
+    co_players: Array<{ id: string; name: string }>;
+}
+
+interface PlayerHistoryResult {
+    bookings: PlayerHistoryBooking[];
+    stats: {
+        total_games: number;
+        most_frequent_co_player: { name: string; count: number } | null;
+        preferred_court: { name: string; count: number } | null;
+        preferred_hour: number | null;
+    };
+    total: number;
+    page: number;
+    limit: number;
+    total_pages: number;
+}
+
+export async function getPlayerHistory(
+    clubId: string,
+    guestId: string,
+    options: PlayerHistoryOptions = {}
+): Promise<PlayerHistoryResult> {
+    const page = options.page || 1;
+    const limit = Math.min(options.limit || 20, 100);
+    const offset = (page - 1) * limit;
+
+    // Verify guest belongs to this club
+    const { data: guest, error: guestError } = await supabase
+        .from('club_guests')
+        .select('id')
+        .eq('id', guestId)
+        .eq('club_id', clubId)
+        .single();
+
+    if (guestError || !guest) {
+        throw new NotFoundError('Player not found in this club');
+    }
+
+    // Find all bookings where this guest is a booking_player (filled seat)
+    const { data: playerRows, error: playerError } = await supabase
+        .from('booking_players')
+        .select('booking_id')
+        .eq('guest_id', guestId)
+        .eq('status', 'filled');
+
+    if (playerError) {
+        throw new BadRequestError(`Failed to fetch player history: ${playerError.message}`);
+    }
+
+    // Also find bookings where this guest is the direct booker (guest_id on booking)
+    const { data: directBookings, error: directError } = await supabase
+        .from('bookings')
+        .select('id')
+        .eq('club_id', clubId)
+        .eq('guest_id', guestId);
+
+    if (directError) {
+        throw new BadRequestError(`Failed to fetch player history: ${directError.message}`);
+    }
+
+    // Combine unique booking IDs
+    const bookingIdSet = new Set<string>();
+    for (const row of (playerRows || [])) bookingIdSet.add(row.booking_id);
+    for (const row of (directBookings || [])) bookingIdSet.add(row.id);
+
+    const allBookingIds = Array.from(bookingIdSet);
+
+    if (allBookingIds.length === 0) {
+        return {
+            bookings: [],
+            stats: {
+                total_games: 0,
+                most_frequent_co_player: null,
+                preferred_court: null,
+                preferred_hour: null,
+            },
+            total: 0,
+            page,
+            limit,
+            total_pages: 0,
+        };
+    }
+
+    // Fetch the paginated bookings with court name
+    const { data: bookings, error: bookingsError, count } = await supabase
+        .from('bookings')
+        .select(`
+            id,
+            type,
+            court_id,
+            start_at,
+            end_at,
+            status,
+            players_count,
+            courts!inner ( name )
+        `, { count: 'exact' })
+        .in('id', allBookingIds)
+        .eq('club_id', clubId)
+        .order('start_at', { ascending: false })
+        .range(offset, offset + limit - 1);
+
+    if (bookingsError) {
+        throw new BadRequestError(`Failed to fetch bookings: ${bookingsError.message}`);
+    }
+
+    // Get co-players for each booking
+    const bookingIds = (bookings || []).map(b => b.id);
+    const { data: allPlayers, error: playersError } = await supabase
+        .from('booking_players')
+        .select(`
+            booking_id,
+            guest_id,
+            club_guests!booking_players_guest_id_fkey ( id, name )
+        `)
+        .in('booking_id', bookingIds)
+        .eq('status', 'filled');
+
+    if (playersError) {
+        throw new BadRequestError(`Failed to fetch co-players: ${playersError.message}`);
+    }
+
+    // Build co-players map (exclude the queried guest)
+    const coPlayersMap = new Map<string, Array<{ id: string; name: string }>>();
+    for (const p of (allPlayers || [])) {
+        if (p.guest_id === guestId) continue;
+        const guest = p.club_guests as any;
+        if (!guest) continue;
+        if (!coPlayersMap.has(p.booking_id)) coPlayersMap.set(p.booking_id, []);
+        coPlayersMap.get(p.booking_id)!.push({ id: guest.id, name: guest.name });
+    }
+
+    const total = count || 0;
+    const historyBookings: PlayerHistoryBooking[] = (bookings || []).map(b => ({
+        id: b.id,
+        type: b.type,
+        court_name: (b.courts as any)?.name || 'Unknown',
+        start_at: b.start_at,
+        end_at: b.end_at,
+        status: b.status,
+        players_count: b.players_count,
+        co_players: coPlayersMap.get(b.id) || [],
+    }));
+
+    // --- Compute stats from ALL bookings (not just current page) ---
+
+    // Fetch all bookings for stats (just the fields we need)
+    const { data: allBookingsForStats } = await supabase
+        .from('bookings')
+        .select('id, court_id, start_at, courts!inner ( name )')
+        .in('id', allBookingIds)
+        .eq('club_id', clubId)
+        .in('status', ['CONFIRMED', 'PENDING_PAYMENT']);
+
+    // Fetch all co-players for stats
+    const { data: allCoPlayersForStats } = await supabase
+        .from('booking_players')
+        .select('booking_id, guest_id, club_guests!booking_players_guest_id_fkey ( id, name )')
+        .in('booking_id', allBookingIds)
+        .eq('status', 'filled')
+        .neq('guest_id', guestId);
+
+    // Most frequent co-player
+    const coPlayerCounts = new Map<string, { name: string; count: number }>();
+    for (const p of (allCoPlayersForStats || [])) {
+        const g = p.club_guests as any;
+        if (!g) continue;
+        const existing = coPlayerCounts.get(g.id);
+        if (existing) {
+            existing.count++;
+        } else {
+            coPlayerCounts.set(g.id, { name: g.name, count: 1 });
+        }
+    }
+    let mostFrequentCoPlayer: { name: string; count: number } | null = null;
+    for (const entry of coPlayerCounts.values()) {
+        if (!mostFrequentCoPlayer || entry.count > mostFrequentCoPlayer.count) {
+            mostFrequentCoPlayer = entry;
+        }
+    }
+
+    // Preferred court
+    const courtCounts = new Map<string, { name: string; count: number }>();
+    for (const b of (allBookingsForStats || [])) {
+        const courtName = (b.courts as any)?.name || 'Unknown';
+        const existing = courtCounts.get(b.court_id);
+        if (existing) {
+            existing.count++;
+        } else {
+            courtCounts.set(b.court_id, { name: courtName, count: 1 });
+        }
+    }
+    let preferredCourt: { name: string; count: number } | null = null;
+    for (const entry of courtCounts.values()) {
+        if (!preferredCourt || entry.count > preferredCourt.count) {
+            preferredCourt = entry;
+        }
+    }
+
+    // Preferred hour
+    const hourCounts = new Map<number, number>();
+    for (const b of (allBookingsForStats || [])) {
+        const hour = new Date(b.start_at).getUTCHours();
+        hourCounts.set(hour, (hourCounts.get(hour) || 0) + 1);
+    }
+    let preferredHour: number | null = null;
+    let maxHourCount = 0;
+    for (const [hour, c] of hourCounts.entries()) {
+        if (c > maxHourCount) {
+            maxHourCount = c;
+            preferredHour = hour;
+        }
+    }
+
+    return {
+        bookings: historyBookings,
+        stats: {
+            total_games: allBookingIds.length,
+            most_frequent_co_player: mostFrequentCoPlayer,
+            preferred_court: preferredCourt,
+            preferred_hour: preferredHour,
+        },
+        total,
+        page,
+        limit,
+        total_pages: Math.ceil(total / limit),
+    };
 }
 
 export async function reorderGalleryImages(clubId: string, imageIds: string[]): Promise<void> {

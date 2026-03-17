@@ -551,7 +551,11 @@ const createManualBookingSchema = z.object({
     customer_phone: z.string().min(5).max(30).optional(),
     customer_email: z.string().email().max(200).optional(),
     notes: z.string().max(500).optional(),
-    players_count: z.number().int().min(1).max(8).optional()
+    players_count: z.number().int().min(1).max(8).optional(),
+    additional_players: z.array(z.object({
+        name: z.string().min(1).max(200),
+        phone: z.string().min(5).max(30),
+    })).max(7).optional(),
 }).refine(data => data.guest_id || data.customer_phone, {
     message: 'Either guest_id or customer_phone is required'
 });
@@ -576,7 +580,8 @@ router.post(
                 customerPhone: data.customer_phone,
                 customerEmail: data.customer_email,
                 notes: data.notes,
-                playersCount: data.players_count
+                playersCount: data.players_count,
+                additionalPlayers: data.additional_players,
             });
             res.status(201).json(booking);
         } catch (error) {
@@ -1304,6 +1309,21 @@ router.post(
             }
             throw error;
         }
+    })
+);
+
+/**
+ * GET /club-owner/clubs/:clubId/players/:guestId/history
+ * Get a player's booking history at this club with stats
+ */
+router.get(
+    '/clubs/:clubId/players/:guestId/history',
+    requireClubAccess('staff_allowed'),
+    asyncHandler(async (req: ClubAccessRequest, res: Response) => {
+        const page = req.query.page ? Number(req.query.page) : 1;
+        const limit = req.query.limit ? Number(req.query.limit) : 20;
+        const result = await clubOwnerService.getPlayerHistory(req.clubId!, req.params.guestId, { page, limit });
+        res.json(result);
     })
 );
 

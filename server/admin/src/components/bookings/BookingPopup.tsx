@@ -5,12 +5,13 @@ import Button from '../ui/Button';
 import Badge from '../ui/Badge';
 import PlayerPickerModal from '../players/PlayerPickerModal';
 import PlayerSearchInput from '../players/PlayerSearchInput';
+import PlayerHistoryModal from '../players/PlayerHistoryModal';
 import { formatTimeInTimezone } from '../../utils/date';
 import { getEventDetails } from '../../api/players';
 import { useCheckInBooking, useAddPlayerToBooking, useRemovePlayerFromBooking, useClaimBookingSeats } from '../../hooks/mutations';
 import { useBookingPlayers } from '../../hooks/queries';
 import { toast } from '../../store/toast';
-import type { CalendarBooking, EventDetails } from '../../types';
+import type { CalendarBooking, EventDetails, ClubPlayer } from '../../types';
 
 interface BookingPopupProps {
   booking: CalendarBooking | null;
@@ -53,6 +54,7 @@ export default function BookingPopup({ booking, onClose, onCancel, onCancelSerie
   const [addingSeat, setAddingSeat] = useState<number | null>(null);
   const [removingSeat, setRemovingSeat] = useState<number | null>(null);
   const [claimingSeats, setClaimingSeats] = useState(false);
+  const [historyPlayer, setHistoryPlayer] = useState<ClubPlayer | null>(null);
   const rosterGuestIds = useMemo(() =>
     (rosterPlayers || []).filter(p => p.status === 'filled' && p.guest_id).map(p => p.guest_id!),
     [rosterPlayers]
@@ -369,7 +371,17 @@ export default function BookingPopup({ booking, onClose, onCancel, onCancelSerie
                             </span>
                           </div>
                           <div className="flex-1 min-w-0">
-                            <span className="text-sm text-text block truncate">{player.guest_name}</span>
+                            <button
+                              type="button"
+                              onClick={() => player.guest_id && setHistoryPlayer({
+                                id: player.guest_id,
+                                name: player.guest_name || '',
+                                phone: player.guest_phone || '',
+                              } as ClubPlayer)}
+                              className="text-sm text-text block truncate hover:text-primary hover:underline transition-colors text-left"
+                            >
+                              {player.guest_name}
+                            </button>
                             {player.guest_phone && (
                               <span className="text-xs text-text-secondary">{player.guest_phone}</span>
                             )}
@@ -618,6 +630,16 @@ export default function BookingPopup({ booking, onClose, onCancel, onCancelSerie
           eventId={booking.event_id}
           event={eventDetails}
           onPlayerAdded={handlePlayerAdded}
+        />
+      )}
+
+      {/* Player History Modal */}
+      {historyPlayer && clubId && (
+        <PlayerHistoryModal
+          isOpen={!!historyPlayer}
+          onClose={() => setHistoryPlayer(null)}
+          player={historyPlayer}
+          clubId={clubId}
         />
       )}
     </>

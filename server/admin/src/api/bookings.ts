@@ -123,9 +123,11 @@ export async function createManualBooking(
     customer_phone?: string;
     notes?: string;
     players_count?: number;
+    additional_players?: Array<{ name: string; phone: string }>;
   }
-): Promise<void> {
-  await api.post(`/club-owner/clubs/${clubId}/bookings`, booking);
+): Promise<{ id: string }> {
+  const { data } = await api.post(`/club-owner/clubs/${clubId}/bookings`, booking);
+  return data;
 }
 
 export async function cancelBooking(bookingId: string): Promise<void> {

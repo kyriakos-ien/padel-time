@@ -37,6 +37,7 @@ interface BookingSidebarProps {
     customer_phone?: string;
     notes?: string;
     players_count?: number;
+    additional_players?: Array<{ name: string; phone: string }>;
   }) => Promise<void>;
   onSubmitRecurring?: (data: {
     court_id: string;
@@ -250,6 +251,9 @@ export default function BookingSidebar({
           customer_phone: booker.id ? undefined : booker.phone,
           notes: notes.trim() || undefined,
           players_count: playersCount,
+          additional_players: additionalPlayers.length > 0
+            ? additionalPlayers.map(p => ({ name: p.name, phone: p.phone }))
+            : undefined,
         });
 
         // Reset form
