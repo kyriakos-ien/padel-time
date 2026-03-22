@@ -19,23 +19,25 @@ interface BackendBooking {
   guest: { id: string; name: string; phone: string } | null;
   event_id?: string;
   series_id?: string;
+  series_label?: string;
+  notes?: string;
   filled_count?: number;
   roster_names?: string[];
 }
 
-function mapBookingSource(type: string, status: string): 'MANUAL' | 'ONLINE' | 'PENDING' {
-  if (type === 'MANUAL') return 'MANUAL';
-  if (type === 'PUBLIC_EVENT' && (status === 'PENDING_PAYMENT' || status === 'CONFIRMED')) return 'PENDING';
-  return 'ONLINE';
+function mapBookingSource(type: string): 'ONLINE' | 'MANUAL' {
+  return type === 'MANUAL' ? 'MANUAL' : 'ONLINE';
 }
 
 function mapBackendBooking(b: BackendBooking): CalendarBooking {
   const customerName =
-    b.type === 'PUBLIC_EVENT'
-      ? `Open Game (${b.event_id ? '' : '?/4'})`
-      : b.user
-        ? `${b.user.first_name} ${b.user.last_name}`
-        : b.guest?.name || 'Unknown';
+    b.series_id && b.series_label
+      ? b.series_label
+      : b.type === 'PUBLIC_EVENT'
+        ? `Open Game (${b.event_id ? '' : '?/4'})`
+        : b.user
+          ? `${b.user.first_name} ${b.user.last_name}`
+          : b.guest?.name || 'Unknown';
 
   return {
     id: b.id,
@@ -56,9 +58,10 @@ function mapBackendBooking(b: BackendBooking): CalendarBooking {
     updated_at: b.created_at,
     customer_name: customerName,
     customer_phone: b.guest?.phone || '',
-    booking_source: mapBookingSource(b.type, b.status),
+    booking_source: mapBookingSource(b.type),
     event_id: b.event_id,
     series_id: b.series_id,
+    notes: b.notes,
     filled_count: b.filled_count,
     roster_names: b.roster_names,
   };

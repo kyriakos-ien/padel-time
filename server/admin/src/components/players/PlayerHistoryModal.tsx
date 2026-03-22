@@ -36,12 +36,12 @@ function statusBadge(status: string) {
 }
 
 function typeBadge(type: string) {
-  const variant = type === 'MANUAL' ? 'success'
-    : type === 'PUBLIC_EVENT' ? 'warning'
+  const variant = type === 'PUBLIC_EVENT' ? 'warning'
+    : type === 'COACHING' ? 'default'
     : 'primary';
-  const label = type === 'PUBLIC_EVENT' ? 'Open Game'
-    : type === 'MANUAL' ? 'Walk-in'
-    : 'Online';
+  const label = type === 'PUBLIC_EVENT' ? 'Open Match'
+    : type === 'COACHING' ? 'Coaching'
+    : 'Match';
   return <Badge variant={variant}>{label}</Badge>;
 }
 

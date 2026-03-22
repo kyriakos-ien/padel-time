@@ -477,19 +477,19 @@ export default function CalendarPage() {
             {/* Legend */}
             <div className="flex flex-wrap items-center gap-3 sm:gap-6 mb-4">
               <div className="flex items-center gap-2">
-                <div className="w-4 h-4 rounded bg-booking-manual border-l-4 border-booking-manual-border" />
-                <span className="text-sm text-text-secondary">Walk-in</span>
+                <div className="w-4 h-4 rounded bg-booking-pending border-l-4 border-booking-pending-accent" />
+                <span className="text-sm text-text-secondary">Pending</span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-4 h-4 rounded bg-booking-online border-l-4 border-booking-online-border" />
-                <span className="text-sm text-text-secondary">Online</span>
+                <div className="w-4 h-4 rounded bg-booking-confirmed border-l-4 border-booking-confirmed-accent" />
+                <span className="text-sm text-text-secondary">Confirmed</span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-4 h-4 rounded bg-booking-pending border-l-4 border-booking-pending-border" />
-                <span className="text-sm text-text-secondary">Open Game</span>
+                <div className="w-4 h-4 rounded bg-booking-coaching border-l-4 border-booking-coaching-accent" />
+                <span className="text-sm text-text-secondary">Coaching</span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-4 h-4 rounded bg-[#EDE9FE] border-l-4 border-[#7C3AED]" />
+                <div className="w-4 h-4 rounded bg-booking-recurring border-l-4 border-booking-recurring-accent" />
                 <span className="text-sm text-text-secondary">Recurring</span>
               </div>
               <div className="hidden sm:flex items-center gap-2 ml-4 text-xs text-text-tertiary">

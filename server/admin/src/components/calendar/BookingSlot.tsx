@@ -1,4 +1,4 @@
-import { Check, CheckCircle, Circle, CircleDot, GripVertical, Repeat, Users } from 'lucide-react';
+import { Check, CheckCircle, Circle, CircleDot, ClipboardList, GraduationCap, Globe, GripVertical, Repeat, Users } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import type { CalendarBooking } from '../../types';
 
@@ -12,26 +12,24 @@ interface BookingSlotProps {
 
 export default function BookingSlot({ booking, style, onClick, onDragStart, isDragging }: BookingSlotProps) {
   const isRecurring = !!booking.series_id;
+  const isPending = booking.status === 'PENDING_PAYMENT'
+    || (booking.filled_count !== undefined && booking.filled_count < 4);
 
   const getBookingColors = () => {
-    if (isRecurring) {
-      return 'bg-[#EDE9FE] border-[#7C3AED]';
-    }
-    switch (booking.booking_source) {
-      case 'MANUAL':
-        return 'bg-booking-manual border-booking-manual-border';
-      case 'ONLINE':
-        return 'bg-booking-online border-booking-online-border';
-      case 'PENDING':
-        return 'bg-booking-pending border-booking-pending-border';
-      default:
-        return 'bg-background-tertiary border-border';
-    }
+    if (isPending) return 'bg-booking-pending border-booking-pending-accent';
+    if (isRecurring) return 'bg-booking-recurring border-booking-recurring-accent';
+    if ((booking.type as string) === 'COACHING') return 'bg-booking-coaching border-booking-coaching-accent';
+    return 'bg-booking-confirmed border-booking-confirmed-accent';
+  };
+
+  const getAccentColor = () => {
+    if (isPending) return 'text-booking-pending-accent';
+    if (isRecurring) return 'text-booking-recurring-accent';
+    if ((booking.type as string) === 'COACHING') return 'text-booking-coaching-accent';
+    return 'text-booking-confirmed-accent';
   };
 
   const getPaymentIcon = () => {
-    if (booking.booking_source !== 'ONLINE') return null;
-
     switch (booking.payment_status) {
       case 'PAID':
         return <Check className="w-3.5 h-3.5 text-secondary" />;
@@ -42,6 +40,22 @@ export default function BookingSlot({ booking, style, onClick, onDragStart, isDr
       default:
         return null;
     }
+  };
+
+  const getSlotIcon = () => {
+    const accentClass = getAccentColor();
+    // Type icons for recurring and coaching
+    if (isRecurring) {
+      return <Repeat className={cn('w-5 h-5', accentClass)} />;
+    }
+    if ((booking.type as string) === 'COACHING') {
+      return <GraduationCap className={cn('w-5 h-5', accentClass)} />;
+    }
+    // Source icons for regular matches (including pending)
+    if (booking.booking_source === 'ONLINE') {
+      return <Globe className={cn('w-5 h-5', accentClass)} />;
+    }
+    return <ClipboardList className={cn('w-5 h-5', accentClass)} />;
   };
 
   const handleDragStart = (e: React.DragEvent) => {
@@ -78,17 +92,14 @@ export default function BookingSlot({ booking, style, onClick, onDragStart, isDr
           </span>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
-          {booking.booking_source === 'MANUAL' && booking.filled_count !== undefined && (
+          {booking.type === 'MANUAL' && booking.filled_count !== undefined && (
             <span className={cn(
               'inline-flex items-center gap-0.5 text-md font-semibold',
-              booking.filled_count >= 4 ? 'text-secondary' : 'text-orange-500'
+              getAccentColor()
             )}>
               <Users className="w-3.5 h-3.5" />
               {booking.filled_count}/4
             </span>
-          )}
-          {isRecurring && (
-            <Repeat className="w-3 h-3 text-[#7C3AED]" />
           )}
           {booking.checked_in_at && (
             <CheckCircle className="w-3.5 h-3.5 text-secondary" />
@@ -96,15 +107,20 @@ export default function BookingSlot({ booking, style, onClick, onDragStart, isDr
           {getPaymentIcon()}
         </div>
       </div>
-      {style.height > 50 && booking.booking_source === 'MANUAL' && booking.roster_names && booking.roster_names.length > 1 && (
+      {style.height > 50 && booking.type === 'MANUAL' && booking.roster_names && booking.roster_names.length > 0 && (
         <p className="text-xs text-text-secondary truncate mt-0.5 ml-4">
-          {booking.roster_names.slice(1).join(', ')}
+          {(isRecurring ? booking.roster_names : booking.roster_names.slice(1)).join(', ')}
         </p>
       )}
       {style.height > 60 && booking.notes && (
         <p className="text-xs text-text-secondary truncate mt-0.5 ml-4">
           {booking.notes}
         </p>
+      )}
+      {getSlotIcon() && (
+        <div className="absolute bottom-3 right-2">
+          {getSlotIcon()}
+        </div>
       )}
     </div>
   );

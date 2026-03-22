@@ -444,12 +444,8 @@ export default function DashboardPage() {
                       <p className="text-sm text-text-secondary">{booking.court_name}</p>
                     </div>
                   </div>
-                  <span className={`px-2 py-1 rounded text-xs font-medium ${
-                    booking.type === 'MANUAL'
-                      ? 'bg-booking-manual/20 text-booking-manual-border'
-                      : 'bg-booking-online/20 text-booking-online-border'
-                  }`}>
-                    {booking.type === 'MANUAL' ? 'Walk-in' : 'Online'}
+                  <span className="px-2 py-1 rounded text-xs font-medium bg-booking-confirmed/20 text-booking-confirmed-accent">
+                    {booking.type === 'MANUAL' ? 'Manual' : 'Online'}
                   </span>
                 </div>
               ))}

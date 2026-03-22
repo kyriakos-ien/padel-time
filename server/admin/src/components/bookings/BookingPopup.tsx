@@ -43,7 +43,7 @@ export default function BookingPopup({ booking, onClose, onCancel, onCancelSerie
   const checkInMutation = useCheckInBooking();
 
   // Booking players (roster) for manual bookings
-  const isManualBooking = booking?.booking_source === 'MANUAL';
+  const isManualBooking = booking?.type === 'MANUAL';
   const { data: rosterPlayers } = useBookingPlayers(
     clubId,
     isManualBooking ? booking?.id : undefined
@@ -138,7 +138,7 @@ export default function BookingPopup({ booking, onClose, onCancel, onCancelSerie
   useEffect(() => {
     let cancelled = false;
 
-    if (booking?.booking_source === 'PENDING' && booking.event_id && clubId) {
+    if (booking?.type === 'PUBLIC_EVENT' && booking.event_id && clubId) {
       setLoadingEvent(true);
       getEventDetails(clubId, booking.event_id)
         .then((details) => {
@@ -158,20 +158,27 @@ export default function BookingPopup({ booking, onClose, onCancel, onCancelSerie
   const getSourceBadge = () => {
     if (!booking) return null;
     const badges = [];
+    // Status badge — pending if awaiting payment or roster incomplete
+    const isPending = booking.status === 'PENDING_PAYMENT'
+      || (booking.filled_count !== undefined && booking.filled_count < 4);
+    if (isPending) {
+      badges.push(<Badge key="status" variant="warning">Pending</Badge>);
+    } else {
+      badges.push(<Badge key="status" variant="success">Confirmed</Badge>);
+    }
+    // Type badges
     if (booking.series_id) {
       badges.push(<Badge key="recurring" variant="default"><Repeat className="w-3 h-3 mr-1 inline" />Recurring</Badge>);
     }
-    switch (booking.booking_source) {
-      case 'MANUAL':
-        badges.push(<Badge key="source" variant="success">Walk-in</Badge>);
-        break;
-      case 'ONLINE':
-        badges.push(<Badge key="source" variant="primary">Online</Badge>);
-        break;
-      case 'PENDING':
-        badges.push(<Badge key="source" variant="warning">Open Game</Badge>);
-        break;
+    if (booking.type === 'PUBLIC_EVENT') {
+      badges.push(<Badge key="type" variant="primary">Open Match</Badge>);
     }
+    // Source badge
+    badges.push(
+      <Badge key="source" variant="default">
+        {booking.booking_source === 'ONLINE' ? 'Online' : 'Manual'}
+      </Badge>
+    );
     return <>{badges}</>;
   };
 
@@ -188,7 +195,7 @@ export default function BookingPopup({ booking, onClose, onCancel, onCancelSerie
   };
 
   const getPaymentBadge = () => {
-    if (!booking || booking.booking_source !== 'ONLINE') return null;
+    if (!booking || booking.booking_source !== 'ONLINE' || !booking.payment_status) return null;
 
     switch (booking.payment_status) {
       case 'PAID':
@@ -539,7 +546,7 @@ export default function BookingPopup({ booking, onClose, onCancel, onCancelSerie
             )}
 
             {/* Event Participants Section */}
-            {booking.booking_source === 'PENDING' && (
+            {booking.type === 'PUBLIC_EVENT' && (
               <div className="pt-3 border-t border-border">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">

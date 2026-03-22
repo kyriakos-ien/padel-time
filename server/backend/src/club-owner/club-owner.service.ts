@@ -721,6 +721,10 @@ interface BookingWithDetails {
     guest: { id: string; name: string; phone: string } | null;
     event_id?: string;
     series_id?: string;
+    series_label?: string;
+    notes?: string;
+    filled_count?: number;
+    roster_names?: string[];
 }
 
 export async function getClubBookings(
@@ -1923,7 +1927,8 @@ export async function getClubBookingsWithAccess(
             users(id, first_name, last_name),
             club_guests(id, name, phone),
             events(id, status, slots_filled, slots_total),
-            booking_players(status, seat_number, guest:club_guests!booking_players_guest_id_fkey(name))
+            booking_players(status, seat_number, guest:club_guests!booking_players_guest_id_fkey(name)),
+            recurring_booking_series(label)
         `)
         .eq('club_id', clubId)
         .order('start_at', { ascending: false });
@@ -1966,6 +1971,9 @@ export async function getClubBookingsWithAccess(
             guest: b.club_guests ? { id: b.club_guests.id, name: b.club_guests.name, phone: b.club_guests.phone } : null,
             event_id: event?.id || undefined,
             series_id: b.series_id || undefined,
+            series_label: b.recurring_booking_series?.label || undefined,
+            // TODO: uncomment after running migration 024_booking_notes.sql
+            // notes: b.notes || undefined,
             filled_count: Array.isArray(b.booking_players)
                 ? b.booking_players.length
                 : undefined,
@@ -2151,7 +2159,9 @@ export async function createManualBookingWithAccess(params: CreateManualBookingW
             status: 'CONFIRMED',
             price_total: priceTotal,
             currency: currency,
-            players_count: params.playersCount ?? 4
+            players_count: params.playersCount ?? 4,
+            // TODO: uncomment after running migration 024_booking_notes.sql
+            // notes: params.notes || null,
         })
         .select()
         .single();
@@ -3771,47 +3781,73 @@ export async function createRecurringBookingWithAccess(
     const skipSet = new Set(params.skipDates || []);
     const datesToBook = allDates.filter(d => !skipSet.has(d));
 
-    // Check for conflicts on each date
-    const conflicts: RecurringBookingConflict[] = [];
-    const validDates: string[] = [];
-
-    for (const dateStr of datesToBook) {
+    // Build time ranges for all dates
+    const dateTimeRanges = datesToBook.map(dateStr => {
         const startAt = buildISOForClub(dateStr, params.time, timezone);
         const startTime = new Date(startAt);
         const endTime = new Date(startTime.getTime() + params.durationMinutes * 60 * 1000);
+        return { dateStr, startTime, endTime };
+    });
 
-        // Check for existing booked slots that overlap
-        const { data: existingSlots } = await supabase
-            .from('court_slots')
-            .select('id, status, start_at, end_at, booking_id')
-            .eq('court_id', params.courtId)
-            .lt('start_at', endTime.toISOString())
-            .gt('end_at', startTime.toISOString())
-            .neq('status', 'AVAILABLE');
+    // Single batch query: fetch all non-AVAILABLE slots on this court for the entire date range
+    const earliestStart = dateTimeRanges[0].startTime.toISOString();
+    const latestEnd = dateTimeRanges[dateTimeRanges.length - 1].endTime.toISOString();
 
-        if (existingSlots && existingSlots.length > 0) {
-            // Get the booking name for the conflicting slot
-            let existingName = 'Existing booking';
-            const bookedSlot = existingSlots.find(s => s.booking_id);
-            if (bookedSlot?.booking_id) {
-                const { data: existingBooking } = await supabase
-                    .from('bookings')
-                    .select('id, club_guests(name), users(first_name, last_name)')
-                    .eq('id', bookedSlot.booking_id)
-                    .single();
-                if (existingBooking) {
-                    const eb = existingBooking as any;
-                    existingName = eb.club_guests?.name
-                        || (eb.users ? `${eb.users.first_name} ${eb.users.last_name}` : 'Existing booking');
-                }
+    const { data: allExistingSlots } = await supabase
+        .from('court_slots')
+        .select('id, status, start_at, end_at, booking_id')
+        .eq('court_id', params.courtId)
+        .lt('start_at', latestEnd)
+        .gt('end_at', earliestStart)
+        .neq('status', 'AVAILABLE');
+
+    const bookedSlots = allExistingSlots || [];
+
+    // Collect conflicting booking IDs for batch name lookup
+    const conflictBookingIds = new Set<string>();
+    const dateConflictMap = new Map<string, string>(); // dateStr -> booking_id
+
+    const conflicts: RecurringBookingConflict[] = [];
+    const validDates: string[] = [];
+
+    for (const { dateStr, startTime, endTime } of dateTimeRanges) {
+        const overlapping = bookedSlots.filter(s =>
+            new Date(s.start_at) < endTime && new Date(s.end_at) > startTime
+        );
+
+        if (overlapping.length > 0) {
+            const withBooking = overlapping.find(s => s.booking_id);
+            if (withBooking?.booking_id) {
+                conflictBookingIds.add(withBooking.booking_id);
+                dateConflictMap.set(dateStr, withBooking.booking_id);
             }
-            conflicts.push({
-                date: dateStr,
-                reason: 'Time slot already booked',
-                existing_booking: existingName,
-            });
+            conflicts.push({ date: dateStr, reason: 'Time slot already booked', existing_booking: 'Existing booking' });
         } else {
             validDates.push(dateStr);
+        }
+    }
+
+    // Single batch query: fetch names for all conflicting bookings
+    if (conflictBookingIds.size > 0) {
+        const { data: conflictBookings } = await supabase
+            .from('bookings')
+            .select('id, club_guests(name), users(first_name, last_name)')
+            .in('id', Array.from(conflictBookingIds));
+
+        if (conflictBookings) {
+            const nameMap = new Map<string, string>();
+            for (const eb of conflictBookings as any[]) {
+                const name = eb.club_guests?.name
+                    || (eb.users ? `${eb.users.first_name} ${eb.users.last_name}` : 'Existing booking');
+                nameMap.set(eb.id, name);
+            }
+            // Update conflict entries with actual names
+            for (const conflict of conflicts) {
+                const bookingId = dateConflictMap.get(conflict.date);
+                if (bookingId && nameMap.has(bookingId)) {
+                    conflict.existing_booking = nameMap.get(bookingId)!;
+                }
+            }
         }
     }
 
@@ -3909,21 +3945,37 @@ export async function createRecurringBookingWithAccess(
         const startTime = new Date(startAt);
         const endTime = new Date(startTime.getTime() + params.durationMinutes * 60 * 1000);
 
-        // Create slot
-        const { data: slot, error: slotError } = await supabase
+        // Find existing AVAILABLE slot or create a new one
+        let slot: { id: string } | null = null;
+
+        const { data: existingAvailable } = await supabase
             .from('court_slots')
-            .insert({
-                court_id: params.courtId,
-                start_at: startTime.toISOString(),
-                end_at: endTime.toISOString(),
-                status: 'AVAILABLE',
-            })
-            .select()
+            .select('id')
+            .eq('court_id', params.courtId)
+            .eq('start_at', startTime.toISOString())
+            .eq('end_at', endTime.toISOString())
+            .eq('status', 'AVAILABLE')
             .single();
 
-        if (slotError || !slot) {
-            logger.warn(`Failed to create slot for recurring booking on ${dateStr}: ${slotError?.message}`);
-            continue;
+        if (existingAvailable) {
+            slot = existingAvailable;
+        } else {
+            const { data: newSlot, error: slotError } = await supabase
+                .from('court_slots')
+                .insert({
+                    court_id: params.courtId,
+                    start_at: startTime.toISOString(),
+                    end_at: endTime.toISOString(),
+                    status: 'AVAILABLE',
+                })
+                .select()
+                .single();
+
+            if (slotError || !newSlot) {
+                logger.warn(`Failed to create slot for recurring booking on ${dateStr}: ${slotError?.message}`);
+                continue;
+            }
+            slot = newSlot;
         }
 
         // Calculate price
@@ -3954,6 +4006,8 @@ export async function createRecurringBookingWithAccess(
                 currency,
                 players_count: params.playersCount ?? 4,
                 series_id: series.id,
+                // TODO: uncomment after running migration 024_booking_notes.sql
+                // notes: params.notes || null,
             })
             .select()
             .single();
@@ -3968,6 +4022,36 @@ export async function createRecurringBookingWithAccess(
             .from('court_slots')
             .update({ status: 'BOOKED', booking_id: booking.id })
             .eq('id', slot.id);
+
+        // Create booking_players (roster) — seat 1 = booker, rest reserved
+        const playersCount = params.playersCount ?? 4;
+        const playerRows: Array<{
+            booking_id: string;
+            guest_id: string | null;
+            seat_number: number;
+            status: 'filled' | 'reserved';
+            reserved_by: string | null;
+        }> = [];
+
+        playerRows.push({
+            booking_id: booking.id,
+            guest_id: guest.id,
+            seat_number: 1,
+            status: 'filled',
+            reserved_by: guest.id,
+        });
+
+        for (let i = 2; i <= playersCount; i++) {
+            playerRows.push({
+                booking_id: booking.id,
+                guest_id: null,
+                seat_number: i,
+                status: 'reserved',
+                reserved_by: guest.id,
+            });
+        }
+
+        await supabase.from('booking_players').insert(playerRows);
 
         bookingsCreated++;
     }
@@ -4003,17 +4087,18 @@ export async function cancelSeriesBookings(
         throw new NotFoundError('Recurring series not found');
     }
 
-    const now = new Date().toISOString();
-
     let query = supabase
         .from('bookings')
         .update({ status: 'CANCELLED' })
         .eq('series_id', seriesId)
-        .eq('status', 'CONFIRMED')
-        .gte('start_at', now); // Only cancel future bookings
+        .eq('status', 'CONFIRMED');
 
     if (scope === 'future' && fromDate) {
+        // Cancel from the specified date onward
         query = query.gte('start_at', fromDate);
+    } else {
+        // Cancel all future bookings from now
+        query = query.gte('start_at', new Date().toISOString());
     }
 
     const { data: cancelled, error } = await query.select('id, slot_id');

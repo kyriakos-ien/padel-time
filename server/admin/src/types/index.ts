@@ -104,13 +104,13 @@ export interface Booking {
   customer_name?: string;
   customer_phone?: string;
   payment_status?: PaymentStatus;
-  booking_source?: 'MANUAL' | 'ONLINE' | 'PENDING';
+  booking_source?: 'ONLINE' | 'MANUAL';
   notes?: string;
 }
 
 export interface CalendarBooking extends Booking {
   customer_name: string;
-  booking_source: 'MANUAL' | 'ONLINE' | 'PENDING';
+  booking_source: 'ONLINE' | 'MANUAL';
   payment_status?: PaymentStatus;
   event_id?: string;
   players_count: number;
